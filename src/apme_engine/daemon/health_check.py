@@ -12,6 +12,7 @@ import grpc
 import httpx
 
 from apme.v1 import common_pb2, engine_pb2_grpc, validate_pb2_grpc
+from apme_engine.daemon.health_status import status_is_ok
 
 
 def _http_health_body_ok(body: str) -> bool:
@@ -114,7 +115,7 @@ def check_grpc_health(
     else:
         elapsed_ms = (time.perf_counter() - start) * 1000
         return {
-            "ok": (getattr(resp, "status", "") or "").strip().lower() == "ok",
+            "ok": status_is_ok(getattr(resp, "status", None)),
             "status": getattr(resp, "status", None) or "ok",
             "error": None,
             "latency_ms": round(elapsed_ms, 2),

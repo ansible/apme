@@ -93,13 +93,13 @@ message File {
 message HealthRequest {}
 
 message HealthResponse {
-  string status = 1;  // "ok" or error description
+  string status = 1;  // "ok", "ok (diagnostic)", or error description
   repeated ServiceHealth downstream = 2;  // Engine populates with downstream service status
 }
 
 message ServiceHealth {
   string name = 1;
-  string status = 2;     // "ok" or error description
+  string status = 2;     // "ok", "ok (diagnostic)", or error description
   string address = 3;
 }
 

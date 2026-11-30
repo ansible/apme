@@ -431,7 +431,7 @@ The CLI `health-check` subcommand calls `Health` on all services and reports sta
 APME_ENGINE_ADDRESS=127.0.0.1:50051 apme health-check
 ```
 
-Engine, Native, OPA, Ansible, Gitleaks, Collection Health, and Dep Audit all implement the gRPC `Health` RPC. Galaxy Proxy is probed separately via HTTP `GET http://<host>:8765/health` (expects JSON `{"status": "ok"}`). A gRPC service returning `status: "ok"` or a successful Galaxy Proxy HTTP health response is healthy; any gRPC error or failed HTTP probe marks that service degraded.
+Engine, Native, OPA, Ansible, Gitleaks, Collection Health, and Dep Audit all implement the gRPC `Health` RPC. Galaxy Proxy is probed separately via HTTP `GET http://<host>:8765/health` (expects JSON `{"status": "ok"}`). A gRPC service returning `status: "ok"` or `status: "ok (diagnostic)"` (classified via `status_is_ok`) or a successful Galaxy Proxy HTTP health response is healthy; any gRPC error or failed HTTP probe marks that service degraded.
 
 ---
 

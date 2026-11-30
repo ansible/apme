@@ -359,7 +359,7 @@ apme health-check
 
 The CLI discovers the Engine via `APME_ENGINE_ADDRESS` env var, a running daemon, or auto-starts one locally.
 
-Engine, Native, OPA, Ansible, and Gitleaks all implement the `Health` RPC. A service returning `status: "ok"` is healthy; any gRPC error marks it degraded.
+Engine, Native, OPA, Ansible, and Gitleaks all implement the `Health` RPC. A service returning `status: "ok"` or `status: "ok (diagnostic)"` (classified via `status_is_ok`) is healthy; any gRPC error marks it degraded.
 
 ## Decision records
 

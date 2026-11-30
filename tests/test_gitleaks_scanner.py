@@ -331,6 +331,28 @@ class TestGitleaksServicer:
         assert "ok" in resp.status
         assert "8.18.0" in resp.status
 
+    async def test_health_binary_present_unusual_version_output(self) -> None:
+        """Health stays ok when the version command prints unusual output.
+
+        Regression for the automated review finding on PR #952: tool
+        output with extra lines or parentheses must not turn a healthy
+        probe into a failed one. The status is built via ``ok_status``.
+        """
+        from apme.v1 import common_pb2
+        from apme_engine.daemon.gitleaks_validator_server import GitleaksValidatorServicer
+        from apme_engine.daemon.health_status import status_is_ok
+
+        servicer = GitleaksValidatorServicer()
+
+        mock_proc = MagicMock()
+        mock_proc.returncode = 0
+        mock_proc.communicate = AsyncMock(return_value=(b"8.18.0 (Ubuntu 24.04)\nWARNING: rules cache is stale", b""))
+
+        with patch("asyncio.create_subprocess_exec", new_callable=AsyncMock, return_value=mock_proc):
+            resp = await servicer.Health(common_pb2.HealthRequest(), None)  # type: ignore[arg-type]
+        assert resp.status == "ok (gitleaks 8.18.0 [Ubuntu 24.04])"
+        assert status_is_ok(resp.status) is True
+
     async def test_health_binary_missing(self) -> None:
         """Health when binary not found returns not found status."""
         from apme.v1 import common_pb2

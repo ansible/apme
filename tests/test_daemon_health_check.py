@@ -1,10 +1,10 @@
-"""Tests for daemon HTTP health-check body validation."""
+"""Tests for daemon health-check status classification."""
 
 from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
 
-from apme_engine.daemon.health_check import _http_health_body_ok, check_http_health
+from apme_engine.daemon.health_check import _http_health_body_ok, check_grpc_health, check_http_health
 
 
 def test_http_health_body_ok_accepts_documented_json() -> None:
@@ -38,3 +38,17 @@ def test_check_http_health_rejects_not_ok_body() -> None:
         result = check_http_health("http://127.0.0.1:8765")
 
     assert result["ok"] is False
+
+
+def test_check_grpc_health_accepts_diagnostic_ok_suffix() -> None:
+    """``ok (…)`` success statuses map to ok True (issue #936)."""
+    channel = MagicMock()
+    channel.close = MagicMock()
+    stub = MagicMock()
+    stub.Health.return_value = MagicMock(status="ok (gitleaks v8.30.1)")
+    with patch("apme_engine.daemon.health_check.grpc.insecure_channel", return_value=channel):
+        result = check_grpc_health("127.0.0.1:50056", lambda _ch: stub, timeout=0.1)
+
+    assert result["ok"] is True
+    assert result["status"] == "ok (gitleaks v8.30.1)"
+    channel.close.assert_called_once()
