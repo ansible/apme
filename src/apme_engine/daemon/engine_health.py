@@ -16,6 +16,7 @@ import httpx
 
 from apme.v1 import validate_pb2_grpc
 from apme.v1.common_pb2 import HealthRequest, ServiceHealth
+from apme_engine.daemon.health_status import status_is_ok
 
 # Health fan-out bounds (PE-23): per-probe timeout plus a single overall
 # deadline so one slow validator cannot stall the aggregate Health response.
@@ -71,7 +72,7 @@ async def _probe_validator_health(name: str, addr: str, *, required: bool) -> tu
             )
             status = resp.status
             return (
-                required and status != "ok",
+                required and not status_is_ok(status),
                 ServiceHealth(name=name, status=status, address=addr),
             )
         finally:

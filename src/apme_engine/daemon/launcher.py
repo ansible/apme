@@ -27,6 +27,8 @@ from importlib.metadata import version as pkg_version
 from pathlib import Path
 from types import FrameType
 
+from apme_engine.daemon.health_status import status_is_ok
+
 _DATA_DIR = Path(os.environ.get("APME_DATA_DIR", "~/.apme-data")).expanduser()
 _STATE_FILE = _DATA_DIR / "daemon.json"
 _MARKER_FILE = _DATA_DIR / "daemon.marker"
@@ -300,7 +302,8 @@ def _health_check(address: str, timeout: float = 3.0) -> bool:
         timeout: Seconds to wait before giving up.
 
     Returns:
-        True if the service responds with status "ok".
+        True if the service responds with a healthy status (see
+        :func:`apme_engine.daemon.health_status.status_is_ok`).
     """
     import grpc
 
@@ -312,7 +315,7 @@ def _health_check(address: str, timeout: float = 3.0) -> bool:
         channel = grpc.insecure_channel(address)
         stub = engine_pb2_grpc.EngineStub(channel)  # type: ignore[no-untyped-call]
         resp = stub.Health(HealthRequest(), timeout=timeout)
-        return bool(resp.status == "ok")
+        return status_is_ok(resp.status)
     except Exception:  # noqa: BLE001 - health probe must degrade to False
         return False
     finally:

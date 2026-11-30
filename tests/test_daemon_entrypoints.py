@@ -786,6 +786,117 @@ class TestHealthCheck:
         assert payload["opa"]["status"] == "ok"
         channel.close.assert_called_once()
 
+    def test_health_ok_diagnostic_suffix_passes(self, capsys: CaptureFixture[str]) -> None:
+        """Healthy optional validators with ``ok (…)`` statuses exit 0.
+
+        Regression for issue #936: Gitleaks and Dep Audit report tool
+        versions in their success status; the checkmark, exit code, and
+        output detail must all reflect a healthy service.
+
+        Args:
+            capsys: Pytest capture fixture.
+        """
+        gitleaks: MagicMock = MagicMock()
+        gitleaks.name = "gitleaks"
+        gitleaks.status = "ok (gitleaks v8.30.1)"
+        gitleaks.address = "127.0.0.1:50056"
+        dep_audit: MagicMock = MagicMock()
+        dep_audit.name = "dep_audit"
+        dep_audit.status = "ok (pip-audit 2.10.0)"
+        dep_audit.address = "127.0.0.1:50059"
+        resp: MagicMock = MagicMock()
+        resp.status = "ok"
+        resp.downstream = [gitleaks, dep_audit]
+        stub: MagicMock = MagicMock()
+        stub.Health = MagicMock(return_value=resp)
+        channel: MagicMock = MagicMock()
+        channel.close = MagicMock(return_value=None)
+        with (
+            patch(
+                "apme_engine.cli.health.resolve_engine",
+                return_value=(channel, "127.0.0.1:50051"),
+            ),
+            patch("apme_engine.cli.health.engine_pb2_grpc.EngineStub", return_value=stub),
+        ):
+            run_health_check(_health_args(json=False, timeout=5.0))
+        out = capsys.readouterr().out
+        assert "\u2714" in out
+        assert "\u2718" not in out
+        assert "ok (gitleaks v8.30.1)" in out
+        assert "ok (pip-audit 2.10.0)" in out
+        channel.close.assert_called_once()
+
+    def test_health_text_output_renders_statuses_on_one_line(self, capsys: CaptureFixture[str]) -> None:
+        """Text rows never emit raw newlines from a status string.
+
+        A status carrying embedded control characters must not be able to
+        forge additional health rows in text output; control characters
+        render as spaces.
+
+        Args:
+            capsys: Pytest capture fixture.
+        """
+        hostile: MagicMock = MagicMock()
+        hostile.name = "gitleaks"
+        hostile.status = "error: probe failed\n  \u2714 engine ok \u202e\x9b"
+        hostile.address = "127.0.0.1:50056"
+        resp: MagicMock = MagicMock()
+        resp.status = "ok"
+        resp.downstream = [hostile]
+        stub: MagicMock = MagicMock()
+        stub.Health = MagicMock(return_value=resp)
+        channel: MagicMock = MagicMock()
+        channel.close = MagicMock(return_value=None)
+        with (
+            patch(
+                "apme_engine.cli.health.resolve_engine",
+                return_value=(channel, "127.0.0.1:50051"),
+            ),
+            patch("apme_engine.cli.health.engine_pb2_grpc.EngineStub", return_value=stub),
+            pytest.raises(SystemExit) as exc_info,
+        ):
+            run_health_check(_health_args(json=False, timeout=5.0))
+        assert exc_info.value.code == 1
+        out = capsys.readouterr().out
+        assert "\u2718 gitleaks" in out
+        # One line per service: the embedded newline must not create a
+        # forged healthy row, and non-printable characters (newline, bidi
+        # override, C1 control) render as spaces.
+        assert out.count("\n") == 2
+        assert "\u202e" not in out
+        assert "\x9b" not in out
+        assert "error: probe failed   \u2714 engine ok" in out
+        channel.close.assert_called_once()
+
+    def test_health_ok_diagnostic_suffix_json_preserves_detail(self, capsys: CaptureFixture[str]) -> None:
+        """JSON output keeps the diagnostic suffix verbatim for healthy services.
+
+        Args:
+            capsys: Pytest capture fixture.
+        """
+        svc: MagicMock = MagicMock()
+        svc.name = "dep_audit"
+        svc.status = "ok (pip-audit 2.10.0)"
+        svc.address = "127.0.0.1:50059"
+        resp: MagicMock = MagicMock()
+        resp.status = "ok"
+        resp.downstream = [svc]
+        stub: MagicMock = MagicMock()
+        stub.Health = MagicMock(return_value=resp)
+        channel: MagicMock = MagicMock()
+        channel.close = MagicMock(return_value=None)
+        with (
+            patch(
+                "apme_engine.cli.health.resolve_engine",
+                return_value=(channel, "127.0.0.1:50051"),
+            ),
+            patch("apme_engine.cli.health.engine_pb2_grpc.EngineStub", return_value=stub),
+        ):
+            run_health_check(_health_args(json=True, timeout=5.0))
+        payload = json.loads(capsys.readouterr().out)
+        assert payload["dep_audit"]["status"] == "ok (pip-audit 2.10.0)"
+        channel.close.assert_called_once()
+
     def test_health_not_ok_exits_1(self) -> None:
         """Any non-ok service status exits 1 even when the RPC succeeds."""
         svc: MagicMock = MagicMock()
