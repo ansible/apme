@@ -770,6 +770,15 @@ Compare ADR/doc claims to what shipped. Label each finding
   "Empty" must use the same whitespace definition in every
   implementation of the check (`trim_space` / `str.strip()`, not a
   space-only cutset).
+- **Contract-field embedding** — when a producer builds a structured
+  string (status prefix, delimited field, identifier) by embedding
+  external output (tool stdout, user content), trace the producer's
+  *input*, not just the consumer's check: normalize the embedded text
+  to the field's grammar (single line, no delimiters or
+  metacharacters) at the construction site so every value the producer
+  can emit passes the consumer's validator. Verify with a round-trip
+  property (build → validate) over hostile inputs, not just the happy
+  -path value currently observed.
 - **Information exposure** — logs, errors, user-facing strings,
   persisted diffs/explanations: credentials, secrets, user content,
   internal paths? Capability grants, CORS origins, container caps —
