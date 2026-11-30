@@ -585,3 +585,110 @@ def test_images_file_lists_published_services() -> None:
     for image_name in ("engine", "gateway", "ui"):
         assert image_name in names
     assert "primary" not in names
+
+
+def _run_supply_chain_with_cosign_stub(tmpdir: Path, cosign_body: str) -> subprocess.CompletedProcess[str]:
+    """Run one signed image through supply-chain.sh with a stubbed cosign.
+
+    Args:
+        tmpdir: Scratch directory for stubs, tags, and SBOM output.
+        cosign_body: Shell body of the fake cosign executable.
+
+    Returns:
+        Completed process for the supply-chain.sh invocation.
+
+    """
+    bindir = tmpdir / "bin"
+    bindir.mkdir()
+    output_dir = tmpdir / "sboms"
+    images_file = tmpdir / "images.txt"
+    tags_file = tmpdir / "tags.txt"
+    attempt_file = tmpdir / "cosign-attempts"
+    images_file.write_text("engine\n", encoding="utf-8")
+    tags_file.write_text("sha-abc1234\n", encoding="utf-8")
+
+    docker_stub = """\
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "${1:-}" == "buildx" && "${2:-}" == "imagetools" && "${3:-}" == "inspect" ]]; then
+  echo "sha256:aaa111"
+  exit 0
+fi
+echo "unexpected docker invocation: $*" >&2
+exit 1
+"""
+    syft_stub = """\
+#!/usr/bin/env bash
+set -euo pipefail
+echo '{"bomFormat":"CycloneDX","specVersion":"1.5","version":1,"components":[]}'
+"""
+    for name, body in (
+        ("docker", docker_stub),
+        ("syft", syft_stub),
+        ("cosign", cosign_body),
+    ):
+        script = bindir / name
+        script.write_text(body, encoding="utf-8")
+        script.chmod(0o755)
+
+    return subprocess.run(
+        [
+            "bash",
+            "-c",
+            f"""
+            set -euo pipefail
+            export PATH="{bindir}:$PATH"
+            export SYFT_INSTALL_DIR="{bindir}"
+            export IMAGES_FILE="{images_file}"
+            export COSIGN_ATTEMPT_FILE="{attempt_file}"
+            export COSIGN_RETRY_DELAY=0
+            {SUPPLY_CHAIN_SH} \\
+              --owner ansible \\
+              --tags-file {tags_file} \\
+              --output-dir {output_dir}
+            """,
+        ],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_cosign_transient_oidc_error_is_retried() -> None:
+    """Issue #951: a flaky OIDC token endpoint must not fail the release job.
+
+    Run 46480900408 lost two images to "fetching ambient OIDC credentials:
+    invalid character 'u' looking for beginning of value", a non-JSON error page
+    from the runner token endpoint, while the other 22 signings succeeded.
+    """
+    cosign_stub = """\
+#!/usr/bin/env bash
+set -euo pipefail
+attempt=$(( $(cat "${COSIGN_ATTEMPT_FILE}" 2>/dev/null || echo 0) + 1 ))
+echo "${attempt}" > "${COSIGN_ATTEMPT_FILE}"
+if [[ "${attempt}" -le 2 ]]; then
+  echo "Error: fetching ambient OIDC credentials: invalid character 'u' looking for beginning of value" >&2
+  exit 1
+fi
+echo "cosign ok: $*"
+"""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        result = _run_supply_chain_with_cosign_stub(Path(tmpdir), cosign_stub)
+    assert result.returncode == 0, result.stderr or result.stdout
+    assert result.stderr.count("hit a transient error") == 2
+
+
+def test_cosign_non_transient_error_is_not_retried() -> None:
+    """Real failures (denied push) must fail fast instead of burning the timeout."""
+    cosign_stub = """\
+#!/usr/bin/env bash
+set -euo pipefail
+echo "Error: signing: GET https://ghcr.io/v2/: DENIED: permission_denied" >&2
+exit 1
+"""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        result = _run_supply_chain_with_cosign_stub(Path(tmpdir), cosign_stub)
+    assert result.returncode == 1
+    assert "hit a transient error" not in result.stderr
+    assert "after 1 attempt(s)" in result.stderr
