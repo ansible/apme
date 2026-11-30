@@ -14,6 +14,10 @@
 #
 # Locally runnable (lean CI): logic lives here, not only in workflow YAML.
 # Requires: docker buildx, cosign (for signing), syft (installed automatically if missing).
+#
+# Environment:
+#   COSIGN_RETRIES      attempts per cosign call (default 5)
+#   COSIGN_RETRY_DELAY  initial backoff in seconds, doubled each attempt (default 5)
 set -euo pipefail
 
 OWNER=""
@@ -27,14 +31,66 @@ QUAY_REGISTRY="${QUAY_REGISTRY:-quay.io}"
 ENGINE="${CONTAINER_ENGINE:-docker}"
 # Sequential by default: parallel cosign invocations race on TUF metadata cache.
 SUPPLY_CHAIN_PARALLELISM="${SUPPLY_CHAIN_PARALLELISM:-1}"
+# Keyless signing asks the CI platform for a fresh OIDC token on every cosign call;
+# that endpoint intermittently answers with a non-JSON error page, which cosign
+# reports as "fetching ambient OIDC credentials: invalid character 'u' looking for
+# beginning of value" (see run 46480900408). Retry such transient failures.
+COSIGN_RETRIES="${COSIGN_RETRIES:-5}"
+COSIGN_RETRY_DELAY="${COSIGN_RETRY_DELAY:-5}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 IMAGES_FILE="${IMAGES_FILE:-${SCRIPT_DIR}/images.txt}"
 
 usage() {
   local code="${1:-1}"
-  sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
+  # Print the leading comment block (skip the shebang), independent of line numbers.
+  awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0"
   exit "$code"
+}
+
+# Errors worth retrying: OIDC token fetch weirdness plus the usual registry/network
+# blips that cosign surfaces as exit 1 on an otherwise good image digest.
+is_transient_error() {
+  local msg="$1"
+  case "$msg" in
+    *"fetching ambient OIDC credentials"*) return 0 ;;
+    *"retrieving ID token"* | *"reading ID token"*) return 0 ;;
+    *"invalid character"*) return 0 ;;
+    *"connection reset"* | *"connection refused"*) return 0 ;;
+    *"unexpected EOF"* | *"i/o timeout"*) return 0 ;;
+    *"TLS handshake timeout"*) return 0 ;;
+    *"context deadline exceeded"*) return 0 ;;
+    *"502 Bad Gateway"* | *"503 Service Unavailable"* | *"504 Gateway Timeout"*) return 0 ;;
+    *"(try again later)"*) return 0 ;;
+  esac
+  return 1
+}
+
+# with_retry <label> <command...>: run command, retrying transient failures with
+# exponential backoff. Output is captured so a failed attempt can be classified;
+# it is replayed on stdout/stderr either way.
+with_retry() {
+  local label="$1"
+  shift
+  local attempt=1 delay="$COSIGN_RETRY_DELAY" rc output
+  while :; do
+    rc=0
+    output="$("$@" 2>&1)" || rc=$?
+    if [[ "$output" != "" ]]; then
+      printf '%s\n' "$output"
+    fi
+    if [[ "$rc" -eq 0 ]]; then
+      return 0
+    fi
+    if [[ "$attempt" -ge "$COSIGN_RETRIES" ]] || ! is_transient_error "$output"; then
+      echo "ERROR: ${label} failed (exit ${rc}) after ${attempt} attempt(s)" >&2
+      return "$rc"
+    fi
+    echo "WARN: ${label} attempt ${attempt}/${COSIGN_RETRIES} hit a transient error; retrying in ${delay}s" >&2
+    sleep "$delay"
+    attempt=$((attempt + 1))
+    delay=$((delay * 2))
+  done
 }
 
 load_images() {
@@ -173,14 +229,15 @@ process_ref() {
   echo "==> ${ref} @ ${digest}"
 
   if [[ "$SKIP_SIGN" -eq 0 ]]; then
-    cosign sign --yes "${ref}@${digest}"
+    with_retry "sign ${ref}@${digest}" cosign sign --yes "${ref}@${digest}"
   fi
 
   "${SYFT_BIN}" "${ref}@${digest}" -o cyclonedx-json@1.5 >"${sbom_file}"
   echo "OK SBOM: ${sbom_file}"
 
   if [[ "$SKIP_SIGN" -eq 0 ]]; then
-    cosign attest --yes \
+    with_retry "attest ${ref}@${digest}" \
+      cosign attest --yes \
       --predicate "${sbom_file}" \
       --type cyclonedx \
       "${ref}@${digest}"
