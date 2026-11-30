@@ -18,6 +18,7 @@ import grpc.aio
 from apme.v1 import common_pb2, validate_pb2_grpc
 from apme.v1.common_pb2 import HealthResponse, RuleTiming, ValidatorDiagnostics
 from apme.v1.validate_pb2 import ValidateRequest, ValidateResponse
+from apme_engine.daemon.health_status import ok_status
 from apme_engine.daemon.validator_errors import infra_error_response
 from apme_engine.daemon.violation_convert import violation_dict_to_proto
 from apme_engine.engine.models import ViolationDict
@@ -142,7 +143,7 @@ class DepAuditValidatorServicer(validate_pb2_grpc.ValidatorServicer):
         loop = asyncio.get_running_loop()
         available, info = await loop.run_in_executor(None, pip_audit_available)
         if available:
-            return HealthResponse(status=f"ok ({info})")
+            return HealthResponse(status=ok_status(info))
         return HealthResponse(status=f"pip-audit not available: {info}")
 
 

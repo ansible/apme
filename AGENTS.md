@@ -35,9 +35,11 @@ one needs to change, write an ADR first.
    implementing both RPCs, setting the env var, and wiring the local daemon
    (`_DEFAULT_PORTS` or `_OPTIONAL_SERVICES`, `env_map`, and a spawn block in
    `_run_daemon()`). Engine scan/orchestration code does not need changes.
-   Health success statuses are `ok` or `ok (diagnostic)`; consumers classify
-   them with `apme_engine.daemon.health_status.status_is_ok`, never an exact
-   `== "ok"` comparison.
+   Health success statuses are `ok` or `ok (diagnostic)`; consumers
+   classify them with `apme_engine.daemon.health_status.status_is_ok`,
+   never an exact `== "ok"` comparison, and producers embedding tool
+   output build the diagnostic form with
+   `apme_engine.daemon.health_status.ok_status`.
 
 5. **Stateless engine, persistence at the edge** (ADR-020, ADR-029). The engine
    pod has zero database code. Persistence lives in the Gateway (SQLAlchemy +

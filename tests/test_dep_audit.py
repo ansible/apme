@@ -256,6 +256,25 @@ class TestDepAuditServicer:
             resp = await servicer.Health(HealthRequest(), ctx)
         assert "ok" in resp.status
 
+    async def test_health_available_unusual_version_output(self) -> None:
+        """Health stays ok when pip-audit prints unusual version output.
+
+        Regression for the automated review finding on PR #952: multi-line
+        or parenthesized tool output must not turn a healthy probe into a
+        failed one. The status is built via ``ok_status``.
+        """
+        from apme.v1.common_pb2 import HealthRequest
+        from apme_engine.daemon.dep_audit_server import DepAuditValidatorServicer
+        from apme_engine.daemon.health_status import status_is_ok
+
+        servicer = DepAuditValidatorServicer()
+        ctx = MagicMock()
+        hostile = "pip-audit 2.7.0 (warning: audit DB is old)\nsecond line"
+        with patch("apme_engine.daemon.dep_audit_server.pip_audit_available", return_value=(True, hostile)):
+            resp = await servicer.Health(HealthRequest(), ctx)
+        assert resp.status == "ok (pip-audit 2.7.0 [warning: audit DB is old])"
+        assert status_is_ok(resp.status) is True
+
     async def test_health_unavailable(self) -> None:
         """Health reports unavailable when pip-audit is missing."""
         from apme.v1.common_pb2 import HealthRequest

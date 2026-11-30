@@ -20,6 +20,7 @@ import grpc.aio
 from apme.v1 import common_pb2, validate_pb2_grpc
 from apme.v1.common_pb2 import File, HealthResponse, RuleTiming, ValidatorDiagnostics
 from apme.v1.validate_pb2 import ValidateRequest, ValidateResponse
+from apme_engine.daemon.health_status import ok_status
 from apme_engine.daemon.validator_errors import infra_error_response
 from apme_engine.daemon.violation_convert import violation_dict_to_proto
 from apme_engine.engine.models import ViolationDict
@@ -228,7 +229,7 @@ class GitleaksValidatorServicer(validate_pb2_grpc.ValidatorServicer):
                 return HealthResponse(status="gitleaks health timeout")
             if proc.returncode == 0:
                 version = stdout.decode().strip()
-                return HealthResponse(status=f"ok (gitleaks {version})")
+                return HealthResponse(status=ok_status(f"gitleaks {version}"))
             return HealthResponse(status=f"gitleaks exited {proc.returncode}")
         except FileNotFoundError:
             return HealthResponse(status="gitleaks binary not found")

@@ -1,4 +1,4 @@
-"""Classification of gRPC ``HealthResponse.status`` strings.
+"""Classification and construction of gRPC ``HealthResponse.status`` strings.
 
 The base health contract (``proto/apme/v1/common.proto``) documents
 ``status`` as ``ok``, ``ok (diagnostic)``, or an error description.
@@ -10,7 +10,10 @@ balanced parenthesis group without nested parentheses.
 
 Consumers must classify success through :func:`status_is_ok` instead of
 comparing against ``"ok"`` directly; an exact comparison reports healthy
-validators as failed (issue #936).
+validators as failed (issue #936). Producers that embed raw tool output
+in a diagnostic must build the status through :func:`ok_status` so the
+emitted string always satisfies :func:`status_is_ok`, no matter what the
+underlying tool printed.
 """
 
 from __future__ import annotations
@@ -45,3 +48,28 @@ def status_is_ok(status: str | None) -> bool:
     if not text.isprintable():
         return False
     return _OK_STATUS_RE.fullmatch(text) is not None
+
+
+def ok_status(detail: str) -> str:
+    """Build an ``ok (…)`` health status from raw diagnostic text.
+
+    Producers embedding tool output (version strings and the like) must
+    use this helper so every emitted status satisfies
+    :func:`status_is_ok` regardless of what the tool printed: only the
+    first line is kept, non-printable characters become spaces, and
+    parentheses become square brackets (they would otherwise break the
+    single balanced diagnostic group). Emitters of a plain success with
+    no diagnostic can keep returning ``"ok"`` directly.
+
+    Args:
+        detail: Raw diagnostic text (for example a tool name plus its
+            version-command output).
+
+    Returns:
+        Healthy status string with a sanitized single-line diagnostic.
+    """
+    text = (detail or "").strip()
+    first_line = text.splitlines()[0] if text else ""
+    cleaned = "".join(ch if ch.isprintable() else " " for ch in first_line)
+    cleaned = cleaned.replace("(", "[").replace(")", "]").strip()
+    return f"ok ({cleaned})"
