@@ -13,7 +13,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import Enum
-from typing import Any
+from typing import Any, TypedDict
 
 
 def _new_approval_gate_id() -> str:
@@ -187,6 +187,40 @@ class OperationResult:
     patches: list[dict[str, str]] = field(default_factory=list)
 
 
+class OperationFinding(TypedDict):
+    """Finding fields sent to assessment and AI triage clients.
+
+    Attributes:
+        rule_id: Rule that emitted the finding.
+        severity: Gateway severity label.
+        message: Finding description.
+        file: Repository-relative source path.
+        line: One-based source line when available.
+        path: Content graph path or node identity.
+        node_type: Content graph node type when available.
+        remediation_class: Numeric protobuf remediation class.
+        source: Validator that emitted the finding.
+        original_yaml: Original node source.
+        fixed_yaml: Rewritten node source when available.
+        co_fixes: Other rules addressed by the same change.
+        node_line_start: One-based node start when available.
+    """
+
+    rule_id: str
+    severity: str
+    message: str
+    file: str
+    line: int | None
+    path: str
+    node_type: str
+    remediation_class: int
+    source: str
+    original_yaml: str
+    fixed_yaml: str
+    co_fixes: list[str]
+    node_line_start: int | None
+
+
 @dataclass
 class OperationState:
     """Full mutable state of a single project operation.
@@ -229,8 +263,8 @@ class OperationState:
     started_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     progress: list[ProgressEntry] = field(default_factory=list)
     proposals: list[Proposal] | None = None
-    findings: list[dict[str, Any]] | None = None
-    ai_triage_candidates: list[dict[str, Any]] | None = None
+    findings: list[dict[str, object]] | None = None
+    ai_triage_candidates: list[dict[str, object]] | None = None
     result: OperationResult | None = None
     pr_url: str | None = None
     error: str | None = None
