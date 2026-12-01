@@ -18,6 +18,7 @@ from apme.v1.engine_pb2 import (
     CloseRequest,
     ExtendRequest,
     FixReport,
+    ScanDiagnostics,
     SessionCommand,
 )
 from apme_engine.cli._exit_codes import EXIT_ERROR, EXIT_VIOLATIONS
@@ -36,6 +37,9 @@ from apme_engine.cli.ansi import dim, red, yellow
 from apme_engine.cli.discovery import resolve_engine
 from apme_engine.cli.output import (
     deduplicate_violations,
+    diag_to_dict,
+    print_diagnostics_v,
+    print_diagnostics_vv,
     render_check_results,
     sort_violations,
 )
@@ -212,6 +216,7 @@ def run_check(args: argparse.Namespace) -> None:
     stub = engine_pb2_grpc.EngineStub(channel)  # type: ignore[no-untyped-call]
 
     tier1_report: FixReport | None = None
+    diagnostics: ScanDiagnostics | None = None
     violations: list[ViolationDict] = []
     patches: list[object] = []
     got_result = False
@@ -259,6 +264,8 @@ def run_check(args: argparse.Namespace) -> None:
                 res = event.result
                 violations = [violation_proto_to_dict(v) for v in res.remaining_violations]
                 patches = list(res.patches)
+                if verbosity:
+                    diagnostics = res.diagnostics if res.HasField("diagnostics") else None
                 got_result = True
                 cmd_queue.put(SessionCommand(close=CloseRequest()))
                 continue
@@ -305,7 +312,14 @@ def run_check(args: argparse.Namespace) -> None:
         suppressed_count = len(suppression_result.suppressed)
         violations = suppression_result.active
 
-    if getattr(args, "sarif", False):
+    sarif = getattr(args, "sarif", False)
+    if diagnostics is not None and (sarif or not args.json):
+        if verbosity == 1:
+            print_diagnostics_v(diagnostics)
+        else:
+            print_diagnostics_vv(diagnostics)
+
+    if sarif:
         from apme_engine.engine._version import __version__ as _engine_version
 
         sarif_doc = violations_to_sarif(violations, tool_version=_engine_version)
@@ -335,6 +349,8 @@ def run_check(args: argparse.Namespace) -> None:
             "resolution_summary": dict(res_counts),
             "diffs": diffs,
         }
+        if diagnostics is not None:
+            out["diagnostics"] = diag_to_dict(diagnostics)
         print(json.dumps(out, indent=2))
         if violations:
             sys.exit(EXIT_VIOLATIONS)

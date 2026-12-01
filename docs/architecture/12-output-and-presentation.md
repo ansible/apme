@@ -86,8 +86,8 @@ actually modifying files:
 **`_render_tier1()`** — shows format diffs count, idempotency warning,
 remediation passes/fixed/remaining counts, applied patches.
 
-**`_render_remaining()`** — after patches are written, shows counts of
-remaining Tier 2 (fixable with `--ai`) and Tier 3 (manual review) violations.
+After writing patches and applying suppressions, the text output shows
+counts of remaining Tier 2 and Tier 3 findings.
 
 ## Patch Writing
 
@@ -120,7 +120,7 @@ Format: `  [phase] message` with color coding by level.
 
 ## Diagnostics
 
-With `-v`, `print_diagnostics_v()` shows a concise timing summary:
+With `apme check -v`, the CLI writes a concise timing summary to stderr.
 
 ```
   Engine:       45ms (parse: 12ms, annotate: 8ms)
@@ -148,7 +148,7 @@ With `-vv`, `print_diagnostics_vv()` adds per-rule timing breakdowns.
 |------|---------------|
 | `src/apme_engine/cli/output.py` | `render_check_results()`, `render_logs()`, `format_remediation_summary()`, `print_diagnostics_v()`, `print_diagnostics_vv()` |
 | `src/apme_engine/cli/check.py` | JSON output, diff output, exit codes |
-| `src/apme_engine/cli/remediate.py` | `_render_tier1()`, `_write_patches()`, `_safe_write()`, `_render_remaining()` |
+| `src/apme_engine/cli/remediate.py` | `_render_tier1()`, `_write_patches()`, `_safe_write()` |
 | `src/apme_engine/cli/ansi.py` | ANSI color helpers, box/table/badge formatters |
 | `src/apme_engine/cli/_exit_codes.py` | `EXIT_SUCCESS`, `EXIT_VIOLATIONS`, `EXIT_ERROR` |
 

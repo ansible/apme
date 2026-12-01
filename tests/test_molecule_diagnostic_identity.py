@@ -8,7 +8,6 @@ import pytest
 from google.protobuf.message import Message
 
 from apme.v1 import common_pb2, validate_pb2
-from apme_engine.cli._convert import violation_proto_to_dict as cli_violation_to_dict
 from apme_engine.cli.output import deduplicate_violations
 from apme_engine.daemon.engine_server import _deduplicate_violations, _sort_violations
 from apme_engine.daemon.native_validator_server import NativeValidatorServicer
@@ -81,7 +80,7 @@ async def test_flow_map_findings_survive_native_engine_and_cli(
     engine = _deduplicate_violations(_sort_violations(raw + [dict(finding) for finding in raw]))
     assert len(engine) == 2
     assert {finding["path"] for finding in engine} == paths
-    cli = [cli_violation_to_dict(violation_dict_to_proto(finding)) for finding in engine]
+    cli = [violation_proto_to_dict(violation_dict_to_proto(finding)) for finding in engine]
     output = deduplicate_violations(cli + [dict(finding) for finding in cli])
     assert len(output) == 2
     assert {finding["path"] for finding in output} == paths

@@ -72,19 +72,20 @@ Validator → ValidateResponse.diagnostics (ValidatorDiagnostics)
                     ↓
 Engine aggregates all ValidatorDiagnostics + engine timing
                     ↓
-            ScanDiagnostics (FixCompletedEvent.diagnostics)
-                    ↓
-            ┌───────┴────────┐
-            ▼                ▼
-    CLI renders          Gateway persists
-    with -v / -vv        as diagnostics_json
+               ScanDiagnostics
+                    │
+      ┌─────────────┴────────────────────┐
+      ▼                                  ▼
+SessionResult.diagnostics      FixCompletedEvent.diagnostics
+      ▼                                  ▼
+CLI renders with -v / -vv      Gateway persists as diagnostics_json
 ```
 
 Each validator returns its `ValidatorDiagnostics` in the
 `ValidateResponse`. The Engine collects all of them, adds engine-level
-timing, and assembles the `ScanDiagnostics`. This travels to the Gateway via
-`FixCompletedEvent` for persistence; the CLI surfaces pipeline timing through
-`-v` / `-vv` progress logs and JSON output when diagnostics are available.
+timing, and assembles the `ScanDiagnostics`. The Gateway persists diagnostics
+from `FixCompletedEvent`. The CLI renders diagnostics from `SessionResult`
+when `-v` or `-vv` is set.
 
 ## Per-Validator Instrumentation
 
@@ -138,8 +139,8 @@ instrumentation.
 
 ## CLI Verbosity
 
-The CLI uses `ScanDiagnostics` to render timing information at different
-verbosity levels:
+`apme check` uses `ScanDiagnostics` to render timing information at different
+verbosity levels.
 
 ### No flag — violations only
 
@@ -183,6 +184,11 @@ No diagnostics displayed.
 
 With `--json` and `-v`/`-vv`, the `diagnostics` key is included in the
 JSON output as a nested object matching the `ScanDiagnostics` structure.
+
+### SARIF output
+
+With `--sarif` and `-v`/`-vv`, the CLI writes timing diagnostics to stderr
+and the SARIF document to stdout.
 
 ## Gateway Persistence
 

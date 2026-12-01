@@ -19,7 +19,7 @@ from pathlib import Path
 
 import grpc
 
-from apme.v1 import common_pb2, engine_pb2_grpc
+from apme.v1 import engine_pb2_grpc
 from apme.v1.engine_pb2 import (
     AiEscalateRequest,
     AiEscalateTarget,
@@ -32,7 +32,6 @@ from apme.v1.engine_pb2 import (
     Proposal,
     ScanChunk,
     SessionCommand,
-    SessionResult,
     Tier1Summary,
 )
 from apme_engine.cli._exit_codes import EXIT_ERROR, EXIT_VIOLATIONS
@@ -599,23 +598,6 @@ def _write_patches(
             had_failures = True
     sys.stderr.write(f"\n{count} file(s) updated.\n")
     return count, had_failures
-
-
-def _render_remaining(result: SessionResult) -> None:
-    remaining = list(result.remaining_violations)
-    if not remaining:
-        return
-    ai_count = sum(
-        # Ignore tracks the stale checked-in stub (missing enum constant);
-        # same pattern as violation_convert.py. Proper fix is upstream #506.
-        v.remediation_class == common_pb2.REMEDIATION_CLASS_AI_CANDIDATE  # type: ignore[attr-defined]
-        for v in remaining
-    )
-    manual_count = len(remaining) - ai_count
-    if ai_count:
-        sys.stderr.write(f"\n{ai_count} violation(s) may be fixable with --ai (Tier 2)\n")
-    if manual_count:
-        sys.stderr.write(f"{manual_count} violation(s) require manual review (Tier 3)\n")
 
 
 def _safe_write(path: Path, expected_original: bytes, new_content: bytes) -> bool:
