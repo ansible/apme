@@ -169,9 +169,10 @@ async def test_report_fix_with_logs() -> None:
     await servicer.ReportFixCompleted(event, _mock_context())
 
     async with get_session() as db:
-        logs = await q.get_scan_logs(db, "s1")
-    assert len(logs) == 1
-    assert logs[0].phase == "engine"
+        scan = await q.get_scan(db, "s1")
+    assert scan is not None
+    assert len(scan.logs) == 1
+    assert scan.logs[0].phase == "engine"
 
 
 async def test_report_fix_completed_persists() -> None:

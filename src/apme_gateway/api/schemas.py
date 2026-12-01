@@ -864,22 +864,6 @@ class DepHealthSummary(BaseModel):  # type: ignore[misc]
     suppressed_count: int = 0
 
 
-class OperationRequestOptions(BaseModel):  # type: ignore[misc]
-    """Per-operation check/remediate options (ADR-037).
-
-    Attributes:
-        ansible_version: Target ansible-core version.
-        collection_specs: Galaxy collection install specs.
-        enable_ai: Enable AI remediation tier.
-        ai_model: Specific model identifier.
-    """
-
-    ansible_version: str = ""
-    collection_specs: list[str] = Field(default_factory=list)
-    enable_ai: bool = False
-    ai_model: str = ""
-
-
 # ── Galaxy server schemas (ADR-045) ──────────────────────────────────
 
 

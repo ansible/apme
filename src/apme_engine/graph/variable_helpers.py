@@ -1,6 +1,6 @@
 """Shared Jinja variable-extraction and sensitivity helpers for graph rules.
 
-Root-level Jinja reference extraction (``collect_strings``, ``extract_jinja_refs``,
+Root-level Jinja reference extraction (``collect_timed_strings``, ``extract_jinja_refs``,
 ``extract_bare_refs``) is used by L039 and R402.  L110 keeps a local
 path-aware extractor (``_extract_jinja_vars``) because it must match dotted
 paths such as ``vault.db_password``; the shared extractors intentionally return
@@ -338,33 +338,6 @@ def collect_timed_strings(
         _collect_dict_strings(variables, pre_templates)
 
     return pre_templates, pre_bare, post_bare
-
-
-def collect_strings(
-    node: object,
-    *,
-    include_loop: bool = True,
-    include_task_variables: bool = True,
-) -> tuple[list[str], list[str]]:
-    """Gather string fields from a node, split by expression type.
-
-    Args:
-        node: A ContentNode (duck-typed to avoid circular import in tests).
-        include_loop: When False, skip ``loop`` expressions (L039 avoids
-            flagging loop iteration sources as undefined uses).
-        include_task_variables: When False, skip task-level ``variables``.
-
-    Returns:
-        Tuple of (template_strings, bare_expression_strings).
-        Template strings may contain ``{{ }}``; bare expression strings
-        are implicitly Jinja (``when``, ``changed_when``, ``failed_when``).
-    """
-    pre_templates, pre_bare, post_bare = collect_timed_strings(
-        node,
-        include_loop=include_loop,
-        include_task_variables=include_task_variables,
-    )
-    return pre_templates, pre_bare + post_bare
 
 
 def _collect_dict_strings(d: dict[str, object], out: list[str]) -> None:

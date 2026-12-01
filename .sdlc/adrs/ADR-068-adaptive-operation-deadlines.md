@@ -136,7 +136,7 @@ raw_budget    = ai_budget + margin
 operation_budget = clamp(raw_budget, min_budget, max_budget)
 ```
 
-`estimate_operation_budget()` validates inputs before division and fails fast on
+`estimate_ai_budget()` validates inputs before division and fails fast on
 invalid operator configuration:
 
 - `concurrency` must be **> 0**
@@ -418,7 +418,7 @@ reliable; `extend` remains for **idle** approval waits (ADR-028).
 | File | Change |
 |------|--------|
 | `src/apme_engine/daemon/session.py` | Add `operation_budget_s`, `operation_started_at`, `last_progress_at`, `operation_generation`, `max_lifetime_deadline_mono` to `SessionState`; `begin_operation_phase()` sets anchors and increments generation |
-| `src/apme_engine/daemon/deadline.py` (new) | `estimate_operation_budget(...) -> int` (separate non-AI and AI formulas; validate inputs), `stall_window(budget) -> int`, `is_task_linked_progress(update, generation) -> bool` |
+| `src/apme_engine/daemon/deadline.py` (new) | `estimate_non_ai_budget()` and `estimate_ai_budget()` (phase-specific formulas and input validation), `stall_window(budget) -> int`, `is_task_linked_progress(update, generation) -> bool` |
 | `src/apme_engine/daemon/engine_server.py` | `begin_operation_phase` at `_session_process` start (non-AI); shared deadline/stall supervisor wraps full non-AI path; AI gate re-anchors and enforces in `_session_graph_remediate` drain loop |
 | `src/apme_engine/remediation/graph_engine.py` | Per-node `_progress("graph-ai", f"AI {i}/{n}: …", i/n)` in `_apply_ai_transforms` |
 | `proto/apme/v1/common.proto` | Add optional `int32 budget_seconds`, `int32 ai_completed`, `int32 ai_total` to `ProgressUpdate` (additive) |

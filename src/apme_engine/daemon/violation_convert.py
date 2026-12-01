@@ -20,28 +20,6 @@ from apme_engine.graph.severity import (
 )
 from apme_engine.version_defaults import get_version_spec_str
 
-_COMMON_KEYS = frozenset(
-    {
-        "rule_id",
-        "severity",
-        "message",
-        "file",
-        "line",
-        "path",
-        "remediation_class",
-        "remediation_resolution",
-        "scope",
-        "source",
-        "snippet",
-        "original_yaml",
-        "fixed_yaml",
-        "co_fixes",
-        "node_line_start",
-        "node_type",
-        "affected_children",
-    }
-)
-
 _METADATA_KEYS = frozenset(
     {
         "resolved_fqcn",

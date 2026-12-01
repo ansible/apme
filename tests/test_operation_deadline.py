@@ -15,7 +15,6 @@ from apme_engine.daemon.deadline import (
     count_ai_nodes,
     estimate_ai_budget,
     estimate_non_ai_budget,
-    estimate_operation_budget,
     estimate_tier1_margin,
     is_task_linked_progress,
     operation_deadline_mono,
@@ -82,26 +81,18 @@ def test_estimate_non_ai_budget_includes_tier1_margin() -> None:
     assert base_only >= 600
 
 
-def test_estimate_ai_budget_excludes_scan_base() -> None:
-    """AI-only budget is smaller than combined when nodes are few."""
-    ai_only = estimate_ai_budget(ai_node_count=5, concurrency=4, max_ai_attempts=1)
-    combined = estimate_operation_budget(ai_node_count=5, concurrency=4, max_ai_attempts=1)
-    assert ai_only < combined
-    assert ai_only >= 600
-
-
-def test_estimate_operation_budget_scales_with_ai_nodes() -> None:
+def test_estimate_ai_budget_scales_with_ai_nodes() -> None:
     """More AI nodes produce a larger budget."""
-    small = estimate_operation_budget(ai_node_count=5, concurrency=4, max_ai_attempts=1)
-    large = estimate_operation_budget(ai_node_count=645, concurrency=4, max_ai_attempts=2)
+    small = estimate_ai_budget(ai_node_count=5, concurrency=4, max_ai_attempts=1)
+    large = estimate_ai_budget(ai_node_count=645, concurrency=4, max_ai_attempts=2)
     assert large > small
     assert small >= 600
     assert large <= 7200
 
 
-def test_estimate_operation_budget_respects_floor_without_ai() -> None:
+def test_estimate_non_ai_budget_respects_floor() -> None:
     """Non-AI operations still get the minimum budget floor."""
-    assert estimate_operation_budget() == 600
+    assert estimate_non_ai_budget() == 600
 
 
 def test_estimate_ai_budget_rejects_zero_concurrency() -> None:

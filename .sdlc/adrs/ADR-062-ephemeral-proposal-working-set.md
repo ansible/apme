@@ -108,7 +108,7 @@ the fix without a human gate.
    always emits fixed_yaml “would fix” rows).
 2. **PR / commit / push completed** → flush + delete for the **published
    scan only** (scan-scoped). Phase 1 wires this into
-   `record_scan_scm_publish` when a PR URL is set (and `set_scan_pr_url`).
+   `record_scan_scm_publish` when a PR URL is set.
    Push-only publish without a PR URL does not flush (Phase 2).
    Project-wide flush remains for remediate→remediate replacement only.
 3. **Historical activity GET** → if no working-set rows, **rebuild** proposals

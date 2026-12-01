@@ -552,46 +552,6 @@ async def download_collections(
             logger.debug("Failed to record Galaxy download metrics", exc_info=True)
 
 
-def download_collections_sync(
-    collection_specs: list[str],
-    download_dir: Path,
-    *,
-    ansible_cfg_path: Path | None = None,
-    servers: list[GalaxyServerConfig] | None = None,
-    ansible_galaxy_bin: str | None = None,
-    timeout: float = 300.0,
-    include_dependencies: bool = False,
-) -> DownloadResult:
-    """Synchronous wrapper around :func:`download_collections`.
-
-    Intended for use in ``run_in_executor()`` contexts where an event loop
-    is not available.
-
-    Args:
-        collection_specs: Galaxy collection specifiers.
-        download_dir: Directory to download tarballs into.
-        ansible_cfg_path: Path to an existing ``ansible.cfg``.
-        servers: Galaxy server configs (generates a temp ansible.cfg).
-        ansible_galaxy_bin: Override for the ``ansible-galaxy`` binary path.
-        timeout: Subprocess timeout in seconds.
-        include_dependencies: Whether to download collection dependencies.
-
-    Returns:
-        DownloadResult with paths to downloaded tarballs and any failures.
-    """
-    return asyncio.run(
-        download_collections(
-            collection_specs,
-            download_dir,
-            ansible_cfg_path=ansible_cfg_path,
-            servers=servers,
-            ansible_galaxy_bin=ansible_galaxy_bin,
-            timeout=timeout,
-            include_dependencies=include_dependencies,
-        )
-    )
-
-
 def _spec_fqcn(spec: str) -> str:
     """Extract the FQCN portion from a collection spec.
 

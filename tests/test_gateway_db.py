@@ -191,9 +191,10 @@ async def test_proposals_stored() -> None:
         )
         await db.commit()
     async with get_session() as db:
-        props = await q.get_proposals(db, "scan-1")
-    assert len(props) == 1
-    assert props[0].status == "approved"
+        scan = await q.get_scan(db, "scan-1")
+    assert scan is not None
+    assert len(scan.proposals) == 1
+    assert scan.proposals[0].status == "approved"
 
 
 async def test_session_trend() -> None:

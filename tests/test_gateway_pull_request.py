@@ -534,7 +534,9 @@ class TestPatchedFileModel:
 
     async def test_store_and_retrieve(self) -> None:
         """PatchedFile rows are persisted and retrievable."""
-        from apme_gateway.db.queries import get_patched_files, store_patched_files
+        from apme.v1.engine_pb2 import FilePatch
+        from apme_gateway.db.queries import get_patched_files
+        from apme_gateway.grpc_reporting.servicer import _add_patches
 
         async with get_session() as db:
             db.add(Session(session_id="s1", project_path="/p", first_seen="t0", last_seen="t1"))
@@ -549,12 +551,12 @@ class TestPatchedFileModel:
             await db.commit()
 
         async with get_session() as db:
-            count = await store_patched_files(
+            _add_patches(
                 db,
                 "sc1",
-                {"a.yml": b"content-a", "b.yml": b"content-b"},
+                [FilePatch(path="a.yml", patched=b"content-a"), FilePatch(path="b.yml", patched=b"content-b")],
             )
-        assert count == 2
+            await db.commit()
 
         async with get_session() as db:
             files = await get_patched_files(db, "sc1")
@@ -590,41 +592,6 @@ class TestPatchedFileModel:
 
 class TestScanPrUrl:
     """Tests for the pr_url field on Scan."""
-
-    async def test_set_pr_url(self) -> None:
-        """PR URL can be recorded on a scan row."""
-        from apme_gateway.db.queries import set_scan_pr_url
-
-        async with get_session() as db:
-            db.add(Session(session_id="s1", project_path="/p", first_seen="t0", last_seen="t1"))
-            db.add(
-                Scan(
-                    scan_id="sc1",
-                    session_id="s1",
-                    project_path="/p",
-                    created_at="2026-01-01T00:00:00Z",
-                )
-            )
-            await db.commit()
-
-        async with get_session() as db:
-            ok = await set_scan_pr_url(db, "sc1", "https://github.com/org/repo/pull/42")
-        assert ok is True
-
-        from apme_gateway.db.queries import get_scan
-
-        async with get_session() as db:
-            scan = await get_scan(db, "sc1")
-        assert scan is not None
-        assert scan.pr_url == "https://github.com/org/repo/pull/42"
-
-    async def test_set_pr_url_not_found(self) -> None:
-        """set_scan_pr_url returns False for missing scan."""
-        from apme_gateway.db.queries import set_scan_pr_url
-
-        async with get_session() as db:
-            ok = await set_scan_pr_url(db, "nonexistent", "https://example.com")
-        assert ok is False
 
     async def test_record_scm_publish(self) -> None:
         """Branch, commit SHA, and PR URL are recorded on a scan row."""

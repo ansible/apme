@@ -320,9 +320,9 @@ async def test_link_scan_check_discards_check_proposals_and_stamps() -> None:
         assert props == []
 
 
-async def test_flush_proposals_for_scan_is_scan_scoped() -> None:
-    """Publish flush deletes only the published scan's proposals."""
-    from apme_gateway.proposals.flush import flush_proposals_for_scan
+async def test_record_scan_scm_publish_flushes_only_published_scan() -> None:
+    """Publish rolls up analytics and flushes only the published scan."""
+    from apme_gateway.db.queries import record_scan_scm_publish
 
     await _seed_project_scan(scan_id="pub-1")
     async with get_session() as db:
@@ -383,12 +383,24 @@ async def test_flush_proposals_for_scan_is_scan_scoped() -> None:
         await db.commit()
 
     async with get_session() as db:
-        deleted = await flush_proposals_for_scan(db, "pub-1", project_id="proj-1")
-        await db.commit()
-        assert deleted == 1
+        record = await record_scan_scm_publish(
+            db,
+            "pub-1",
+            branch_name="apme/remediate-pub-1",
+            commit_sha="abc123def",
+            pr_url="https://github.com/org/repo/pull/42",
+        )
+        assert record.pr_url == "https://github.com/org/repo/pull/42"
+
+    async with get_session() as db:
         remaining = list((await db.execute(select(Proposal))).scalars().all())
         assert len(remaining) == 1
         assert remaining[0].proposal_id == "prop-open"
+
+        analytics = (await db.execute(select(ProposalRuleAnalytics))).scalar_one()
+        assert analytics.project_id == "proj-1"
+        assert analytics.rule_id == "L001"
+        assert analytics.accepted_count == 1
 
 
 async def test_ai_acceptance_prefers_analytics_after_flush() -> None:

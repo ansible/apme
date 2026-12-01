@@ -12,7 +12,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import AsyncIterator, Iterable, Sequence
+from collections.abc import AsyncIterator, Sequence
 from datetime import UTC, datetime
 
 import grpc
@@ -120,45 +120,6 @@ def _merge_fix_completed_chunk(
     event.proposals.extend(chunk.proposals)
     if chunk.content_graph_json_fragment:
         graph_parts.append(chunk.content_graph_json_fragment)
-
-
-def _reassemble_fix_completed(
-    chunks: Iterable[reporting_pb2.FixCompletedChunk],
-) -> reporting_pb2.FixCompletedEvent | None:
-    """Merge streamed FixCompletedChunk messages into one FixCompletedEvent.
-
-    Args:
-        chunks: Ordered chunks ending with ``last=True``. Legacy typed chunks
-            are merged field by field; serialized fragments are parsed as one
-            event.
-
-    Returns:
-        Reassembled event, or None if the stream is empty / missing identity.
-    """
-    event = reporting_pb2.FixCompletedEvent()
-    serialized_parts: list[bytes] = []
-    graph_parts: list[str] = []
-    serialized_mode: bool | None = None
-    for chunk in chunks:
-        is_serialized = chunk.HasField("serialized_event_fragment")
-        if serialized_mode is None:
-            serialized_mode = is_serialized
-        elif serialized_mode != is_serialized:
-            return None
-        if is_serialized:
-            serialized_parts.append(chunk.serialized_event_fragment)
-        else:
-            _merge_fix_completed_chunk(event, graph_parts, chunk)
-    if serialized_mode:
-        try:
-            event.ParseFromString(b"".join(serialized_parts))
-        except DecodeError:
-            return None
-    elif graph_parts:
-        event.content_graph_json = "".join(graph_parts)
-    if not event.scan_id:
-        return None
-    return event
 
 
 class ReportingServicer(reporting_pb2_grpc.ReportingServicer):
