@@ -166,7 +166,7 @@ R501 is an **advisory/suggestion** rule (severity INFO, consistent with other re
 ## References
 
 - [Issue #247](https://github.com/ansible/apme/issues/247): Doc-only rules requiring implementation
-- [Rule R501 doc](src/apme_engine/validators/native/rules/R501_dependency_suggestion.md): Current stub documentation
+- [Rule R501 doc](../../src/apme_engine/graph/rules/R501_dependency_suggestion.md): Current stub documentation
 
 ---
 

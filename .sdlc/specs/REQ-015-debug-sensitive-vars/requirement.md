@@ -120,4 +120,4 @@ None currently. Rule follows established L047 pattern.
 
 - [ADR-008](/.sdlc/adrs/ADR-008-rule-id-conventions.md) - Rule ID conventions
 - [ADR-009](/.sdlc/adrs/ADR-009-remediation-engine.md) - Validators read-only
-- [L047_no_log_password_graph.py](/src/apme_engine/validators/native/rules/L047_no_log_password_graph.py) - Reference implementation
+- [L047_no_log_password_graph.py](../../../src/apme_engine/graph/rules/L047_no_log_password_graph.py) - Reference implementation

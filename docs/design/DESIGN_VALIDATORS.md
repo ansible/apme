@@ -239,4 +239,4 @@ The `Validator` gRPC contract (`validate.proto`) is unchanged — validators do 
 
 ## Decision records
 
-See [ADR.md](ADR.md) for the Architecture Decision Record covering all major design choices.
+See the [Architecture Decision Records](../../.sdlc/adrs/README.md) for the decisions governing validator design.

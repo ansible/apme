@@ -9,7 +9,7 @@
 
 Mine the ansible-core source code for all version-gated deprecation warnings to identify upcoming breaking changes before they ship. This enables APME to warn users **ahead of their upgrade**, not after things break.
 
-The existing [ANSIBLE_CORE_MIGRATION.md](/docs/ANSIBLE_CORE_MIGRATION.md) covers 2.19 and 2.20 changes. This document extends coverage to 2.21–2.24 and 2.27 (long-horizon).
+The existing [ANSIBLE_CORE_MIGRATION.md](../../docs/archive/ANSIBLE_CORE_MIGRATION.md) covers 2.19 and 2.20 changes. This document extends coverage to 2.21–2.24 and 2.27 (long-horizon).
 
 ## Methodology
 
@@ -281,7 +281,7 @@ The fix is mechanical: `ansible_hostname` → `ansible_facts["hostname"]` (drop 
 
 ### Relationship to module_metadata.json
 
-The [ANSIBLE_CORE_MIGRATION.md](/docs/ANSIBLE_CORE_MIGRATION.md) roadmap mentions `module_metadata.json` for data-driven M-rules. The deprecation patterns in this research should feed into that metadata file, enabling rules to be added by updating data rather than writing new code for each deprecation.
+The [ANSIBLE_CORE_MIGRATION.md](../../docs/archive/ANSIBLE_CORE_MIGRATION.md) roadmap mentions `module_metadata.json` for data-driven M-rules. The deprecation patterns in this research should feed into that metadata file, enabling rules to be added by updating data rather than writing new code for each deprecation.
 
 ---
 
@@ -339,7 +339,7 @@ Per ADR-009, validators are read-only — remediation is a separate engine. Each
 
 ## References
 
-- [ANSIBLE_CORE_MIGRATION.md](/docs/ANSIBLE_CORE_MIGRATION.md) — existing 2.19/2.20 migration rules
+- [ANSIBLE_CORE_MIGRATION.md](../../docs/archive/ANSIBLE_CORE_MIGRATION.md) — existing 2.19/2.20 migration rules
 - [ansible-core changelogs](https://github.com/ansible/ansible/tree/devel/changelogs) — porting guides and version-specific changes
 - ansible-core source: `lib/ansible/` on `devel` branch
 - ADR-008: Rule ID conventions (M = modernization)
