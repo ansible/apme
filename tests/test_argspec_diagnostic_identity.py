@@ -21,7 +21,7 @@ from apme_engine.argspec_coverage import (
     encode_argspec_coverage,
 )
 from apme_engine.cli.output import deduplicate_violations
-from apme_engine.daemon.engine_server import _apply_rule_configs, _deduplicate_violations, _sort_violations
+from apme_engine.daemon.engine_scan import _apply_rule_configs, _deduplicate_violations, _sort_violations
 from apme_engine.daemon.violation_convert import violation_dict_to_proto, violation_proto_to_dict
 from apme_engine.graph.content_graph import ContentGraph, ContentNode, NodeIdentity, NodeType, _violation_key
 from apme_engine.graph.types import ViolationDict, YAMLDict

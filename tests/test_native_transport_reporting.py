@@ -12,15 +12,14 @@ from apme.v1 import validate_pb2_grpc
 from apme.v1.common_pb2 import File
 from apme.v1.engine_pb2 import FixReport
 from apme.v1.validate_pb2 import ValidateRequest
-from apme_engine.daemon import engine_server, native_validator_server
-from apme_engine.daemon.engine_server import (
+from apme_engine.daemon import engine_scan, native_validator_server
+from apme_engine.daemon.engine_scan import (
     GraphTransportError,
     RequiredValidatorDependencyError,
     _bounded_transport_json,
     _call_validator,
-    _refresh_session_file_violations,
-    _sync_session_file_report,
 )
+from apme_engine.daemon.engine_server import _refresh_session_file_violations, _sync_session_file_report
 from apme_engine.daemon.session import SessionState
 from apme_engine.engine.models import ViolationDict
 
@@ -37,8 +36,8 @@ async def test_native_stream_and_infrastructure_failure(monkeypatch: pytest.Monk
     Args:
         monkeypatch: Reduce transport limits for a compact streamed request.
     """
-    monkeypatch.setattr(engine_server, "_GRPC_MAX_MSG", 1024)
-    monkeypatch.setattr(engine_server, "_GRPC_STREAM_CHUNK_BYTES", 512)
+    monkeypatch.setattr(engine_scan, "_GRPC_MAX_MSG", 1024)
+    monkeypatch.setattr(engine_scan, "_GRPC_STREAM_CHUNK_BYTES", 512)
     server = grpc.aio.server(options=[("grpc.max_receive_message_length", 1024)])
     validate_pb2_grpc.add_ValidatorServicer_to_server(  # type: ignore[no-untyped-call]
         native_validator_server.NativeValidatorServicer(), server
@@ -93,8 +92,8 @@ async def test_file_refresh_replaces_report_from_applied_snapshot(monkeypatch: p
     session.file_violations = [old]
     session.remaining_manual = [old]
     session.report = FixReport(remaining_manual=1)
-    dispatch = AsyncMock(return_value=engine_server._ValidatorResult(violations=[new]))
-    with patch.object(engine_server, "_call_validator", dispatch):
+    dispatch = AsyncMock(return_value=engine_scan._ValidatorResult(violations=[new]))
+    with patch.object(engine_scan, "_call_validator", dispatch):
         await _refresh_session_file_violations(session)
     awaited = dispatch.await_args
     assert awaited is not None
@@ -119,7 +118,7 @@ async def test_file_refresh_failure_preserves_previous_findings(monkeypatch: pyt
     session.file_violations = [old]
     with (
         patch.object(
-            engine_server, "_call_validator", AsyncMock(return_value=engine_server._ValidatorResult(error="failed"))
+            engine_scan, "_call_validator", AsyncMock(return_value=engine_scan._ValidatorResult(error="failed"))
         ),
         pytest.raises(RequiredValidatorDependencyError, match="file rescan failed"),
     ):

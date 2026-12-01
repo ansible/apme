@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from apme_engine.daemon.engine_server import GraphTransportError, _bounded_transport_json
+from apme_engine.daemon.engine_scan import GraphTransportError, _bounded_transport_json
 
 
 def test_transport_preserves_shared_literals_and_supported_values() -> None:
@@ -37,7 +37,7 @@ def test_transport_rejects_expanded_string_bytes(monkeypatch: pytest.MonkeyPatch
     Args:
         monkeypatch: Reduces the transport limit for a compact regression input.
     """
-    monkeypatch.setattr("apme_engine.daemon.engine_server._TRANSPORT_JSON_MAX_BYTES", 1024)
+    monkeypatch.setattr("apme_engine.daemon.engine_scan._TRANSPORT_JSON_MAX_BYTES", 1024)
     with pytest.raises(GraphTransportError, match="incomplete"):
         _bounded_transport_json({"module_defaults": ["é" * 300] * 2})
 

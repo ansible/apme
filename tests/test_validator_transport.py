@@ -14,13 +14,9 @@ import pytest_asyncio  # type: ignore[import-not-found]
 from apme.v1 import validate_pb2_grpc
 from apme.v1.common_pb2 import File, ValidatorDiagnostics
 from apme.v1.validate_pb2 import ValidateRequest, ValidateRequestChunk, ValidateResponse
-from apme_engine.daemon import engine_server
-from apme_engine.daemon.engine_server import (
-    EngineServicer,
-    GraphTransportError,
-    _call_validator,
-    _validator_request,
-)
+from apme_engine.daemon import engine_scan
+from apme_engine.daemon.engine_scan import GraphTransportError, _call_validator, _validator_request
+from apme_engine.daemon.engine_server import EngineServicer
 
 
 class _RecordingValidator(validate_pb2_grpc.ValidatorServicer):
@@ -86,13 +82,13 @@ async def validators(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[dict[str,
     Yields:
         dict[str, _RecordingValidator]: Recorders for each built-in validator.
     """
-    monkeypatch.setattr(engine_server, "_GRPC_MAX_MSG", 1024)
-    monkeypatch.setattr(engine_server, "_GRPC_STREAM_CHUNK_BYTES", 512)
-    monkeypatch.setattr(engine_server, "_MAX_STREAMED_VALIDATE_REQUEST_BYTES", 16_384)
+    monkeypatch.setattr(engine_scan, "_GRPC_MAX_MSG", 1024)
+    monkeypatch.setattr(engine_scan, "_GRPC_STREAM_CHUNK_BYTES", 512)
+    monkeypatch.setattr(engine_scan, "_MAX_STREAMED_VALIDATE_REQUEST_BYTES", 16_384)
     servers: list[grpc.aio.Server] = []
     recorders: dict[str, _RecordingValidator] = {}
     try:
-        for name, env_var in engine_server.VALIDATOR_ENV_VARS.items():
+        for name, env_var in engine_scan.VALIDATOR_ENV_VARS.items():
             recorder = _RecordingValidator(name)
             server = grpc.aio.server(options=[("grpc.max_receive_message_length", 1024)])
             validate_pb2_grpc.add_ValidatorServicer_to_server(recorder, server)  # type: ignore[no-untyped-call]
@@ -129,7 +125,7 @@ def pipeline(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> EngineServicer:
     manager.peek_warm.return_value = SimpleNamespace(
         venv_root=tmp_path, failed_collections=[], installed_collections=[]
     )
-    monkeypatch.setattr(engine_server, "run_scan", MagicMock(return_value=context))
+    monkeypatch.setattr(engine_scan, "run_scan", MagicMock(return_value=context))
     monkeypatch.setattr(EngineServicer, "_get_venv_manager", MagicMock(return_value=manager))
     return EngineServicer()
 
@@ -197,7 +193,7 @@ async def test_full_scan_dispatches_complete_backend_inputs_with_real_grpc_limit
     """
     files = [File(path="extensionless", content=b"f" * 300)]
     config = File(path="ansible.cfg", content=b"[defaults]\n")
-    outcome = await pipeline._execute_scan_pipeline(tmp_path, files, "wire", ansible_context_files=[config])
+    outcome = await pipeline._scan_pipeline(tmp_path, files, "wire", ansible_context_files=[config])
     diagnostics = outcome[1]
     assert diagnostics is not None
     assert {entry.validator_name for entry in diagnostics.validators} == set(validators)
@@ -269,8 +265,8 @@ async def test_complete_request_overflow_is_rejected_before_rpc(monkeypatch: pyt
         content_graph_data=b"g" * 15,
         files=[File(path="source", content=b"f" * 15)],
     )
-    monkeypatch.setattr(engine_server, "_GRPC_MAX_MSG", request.ByteSize() - 1)
-    monkeypatch.setattr(engine_server, "_MAX_STREAMED_VALIDATE_REQUEST_BYTES", request.ByteSize() - 1)
+    monkeypatch.setattr(engine_scan, "_GRPC_MAX_MSG", request.ByteSize() - 1)
+    monkeypatch.setattr(engine_scan, "_MAX_STREAMED_VALIDATE_REQUEST_BYTES", request.ByteSize() - 1)
     with (
         patch("apme_engine.daemon.engine_server.grpc.aio.insecure_channel") as channel,
         pytest.raises(GraphTransportError, match="request limit.*validation is incomplete"),
@@ -286,14 +282,14 @@ async def test_exact_unary_request_limit_is_accepted(monkeypatch: pytest.MonkeyP
         monkeypatch: Sets the unary allowance to the exact protobuf size.
     """
     request = ValidateRequest(request_id="exact", files=[File(path="source", content=b"f" * 40)])
-    monkeypatch.setattr(engine_server, "_GRPC_MAX_MSG", request.ByteSize())
+    monkeypatch.setattr(engine_scan, "_GRPC_MAX_MSG", request.ByteSize())
     channel = MagicMock()
     channel.close = AsyncMock()
     stub = MagicMock()
     stub.Validate = AsyncMock(return_value=ValidateResponse())
     with (
         patch("apme_engine.daemon.engine_server.grpc.aio.insecure_channel", return_value=channel),
-        patch("apme_engine.daemon.engine_server.validate_pb2_grpc.ValidatorStub", return_value=stub),
+        patch("apme_engine.daemon.engine_scan.validate_pb2_grpc.ValidatorStub", return_value=stub),
     ):
         result = await _call_validator("unused", request)
     assert not result.error
@@ -313,10 +309,10 @@ async def test_untransportable_backend_input_fails_scan_including_optional_valid
         tmp_path: Scan workspace.
         backend: Required or optional backend reporting unsupported transport.
     """
-    for name, env_var in engine_server.VALIDATOR_ENV_VARS.items():
+    for name, env_var in engine_scan.VALIDATOR_ENV_VARS.items():
         monkeypatch.setenv(env_var, name)
 
-    async def dispatch(address: str, request: ValidateRequest, **kwargs: object) -> engine_server._ValidatorResult:
+    async def dispatch(address: str, request: ValidateRequest, **kwargs: object) -> engine_scan._ValidatorResult:
         """Represent a pre-dispatch transport error from one backend.
 
         Args:
@@ -332,8 +328,8 @@ async def test_untransportable_backend_input_fails_scan_including_optional_valid
         """
         if address == backend:
             raise GraphTransportError("Complete request exceeds transport; validation is incomplete")
-        return engine_server._ValidatorResult()
+        return engine_scan._ValidatorResult()
 
-    monkeypatch.setattr(engine_server, "_call_validator", dispatch)
+    monkeypatch.setattr(engine_scan, "_call_validator", dispatch)
     with pytest.raises(GraphTransportError, match="validation is incomplete"):
-        await pipeline._execute_scan_pipeline(tmp_path, [File(path="main.yml", content=b"---")], "overflow")
+        await pipeline._scan_pipeline(tmp_path, [File(path="main.yml", content=b"---")], "overflow")

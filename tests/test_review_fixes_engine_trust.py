@@ -34,13 +34,9 @@ from apme.v1.engine_pb2 import (
     SessionError,
     SessionEvent,
 )
-from apme_engine.daemon.engine_server import (
-    EngineServicer,
-    RequiredValidatorDependencyError,
-    _apply_rule_configs,
-    _validate_rule_configs,
-    _ValidatorResult,
-)
+from apme_engine.daemon import engine_scan
+from apme_engine.daemon.engine_scan import RequiredValidatorDependencyError, _apply_rule_configs, _ValidatorResult
+from apme_engine.daemon.engine_server import EngineServicer, _validate_rule_configs
 from apme_engine.daemon.engine_upload import _normalize_upload_path, _session_upload_append
 from apme_engine.daemon.session import ResourceExhaustedError, SessionState
 from apme_engine.daemon.validator_errors import PUBLIC_VALIDATOR_ERROR, RULE_VALIDATOR_FAILURE
@@ -983,7 +979,7 @@ class TestHealthFanOut:
         Args:
             monkeypatch: Pytest monkeypatch fixture.
         """
-        for var in engine_server.VALIDATOR_ENV_VARS.values():
+        for var in engine_scan.VALIDATOR_ENV_VARS.values():
             monkeypatch.delenv(var, raising=False)
 
         async def _galaxy_ok(url: str) -> tuple[bool, ServiceHealth | None]:
@@ -1068,7 +1064,7 @@ class TestHealthFanOut:
 
         monkeypatch.setattr(engine_health, "_probe_validator_health", _flaky_probe)
         monkeypatch.setattr(engine_health, "_probe_galaxy_proxy_health", _galaxy_ok)
-        for var in engine_server.VALIDATOR_ENV_VARS.values():
+        for var in engine_scan.VALIDATOR_ENV_VARS.values():
             monkeypatch.setenv(var, "localhost:59998")
         monkeypatch.setenv("APME_GALAXY_PROXY_URL", "http://proxy:9999")
 
@@ -1264,7 +1260,7 @@ class TestDiagnosticsAggregation:
     async def test_scan_pipeline_merges_validator_diagnostics(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        """_execute_scan_pipeline merges stubbed validator diagnostics into ScanDiagnostics.
+        """_scan_pipeline merges stubbed validator diagnostics into ScanDiagnostics.
 
         Args:
             monkeypatch: Pytest monkeypatch fixture.
@@ -1316,11 +1312,11 @@ class TestDiagnosticsAggregation:
 
         servicer = EngineServicer()
         with (
-            patch("apme_engine.daemon.engine_server.run_scan", return_value=fake_ctx),
-            patch("apme_engine.daemon.engine_server._call_validator", side_effect=results) as mock_call,
+            patch("apme_engine.daemon.engine_scan.run_scan", return_value=fake_ctx),
+            patch("apme_engine.daemon.engine_scan._call_validator", side_effect=results) as mock_call,
             patch.object(EngineServicer, "_get_venv_manager", return_value=mgr),
         ):
-            outcome = await servicer._execute_scan_pipeline(
+            outcome = await servicer._scan_pipeline(
                 tmp_path,
                 [File(path="play.yml", content=b"---\n")],
                 "agg-real",

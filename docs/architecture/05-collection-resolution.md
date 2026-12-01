@@ -150,7 +150,7 @@ session directory are reaped, the session directory is removed entirely.
 
 | File | Key types/functions |
 |------|---------------------|
-| `src/apme_engine/daemon/engine_server.py` | `_discover_collection_specs()`, `merge_collection_specs()`, `_scan_pipeline()` step 2-3 |
+| `src/apme_engine/daemon/engine_scan.py` | `_discover_collection_specs()`, `merge_collection_specs()`, `execute_scan()` |
 | `src/apme_engine/venv_manager/session.py` | `VenvSessionManager`, `VenvSession`, `create_base_venv()`, `install_collections_incremental()` |
 | `src/galaxy_proxy/` | Galaxy Proxy PEP 503 implementation |
 

@@ -441,11 +441,11 @@ Three layers ensure continuous feedback:
 
 ### ProgressCallback
 
-A `Callable[[str, str, float, int], None]` (`phase`, `message`, `fraction`, `level`) is threaded into `GraphRemediationEngine` and `_scan_pipeline`. Each component calls back at key milestones:
+A `Callable[[str, str, float, int], None]` (`phase`, `message`, `fraction`, `level`) is passed to `GraphRemediationEngine`. For scans, `_scan_pipeline` forwards the callback to `execute_scan` in `engine_scan.py`. The callback reports these milestones.
 
 | Source | Phase | Example messages |
 |--------|-------|-----------------|
-| `_scan_pipeline` | `scan` | `Dispatching to 4 validators...`, `Gitleaks: 0 findings [...]` |
+| `execute_scan` | `scan` | `Dispatching to 4 validators...`, `Gitleaks: 0 findings [...]` |
 | `GraphRemediationEngine` | `graph-tier1` | `Pass 1/5: scanning...`, `Pass 1: 113 transforms applied` |
 | `GraphRemediationEngine` | `graph-ai` | `AI attempt 1/2: 12 candidates` |
 

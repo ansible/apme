@@ -158,7 +158,7 @@ Optional — skipped if `DEP_AUDIT_GRPC_ADDRESS` is unset or
 
 ## Fan-out Mechanics
 
-`_scan_pipeline()` in `engine_server.py` uses `asyncio.gather()` with
+`execute_scan()` in `engine_scan.py` uses `asyncio.gather()` with
 `return_exceptions=True` for graceful degradation:
 
 - Each validator call is wrapped in `_call_validator()` which opens an async
@@ -197,7 +197,7 @@ Displayed with `apme check -v` (summary) or `-vv` (per-rule breakdown).
 
 | File | Key types/functions |
 |------|---------------------|
-| `src/apme_engine/daemon/engine_server.py` | `_scan_pipeline()` step 4, `_call_validator()`, `VALIDATOR_ENV_VARS` |
+| `src/apme_engine/daemon/engine_scan.py` | `execute_scan()`, `_call_validator()`, `VALIDATOR_ENV_VARS` |
 | `src/apme_engine/validators/base.py` | `Validator` protocol, `ScanContext` |
 | `proto/apme/v1/validate.proto` | `Validator` service, `ValidateRequest`, `ValidateResponse` |
 | `src/apme_engine/graph/rules/` | Native graph rule implementations |

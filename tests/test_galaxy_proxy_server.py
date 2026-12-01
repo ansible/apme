@@ -981,7 +981,7 @@ class TestCollectionDependencyFailsScans:
 
     def test_scan_aborts_on_failed_collections(self) -> None:
         """CollectionDependencyError is raised when collections fail to install."""
-        from apme_engine.daemon.engine_server import CollectionDependencyError
+        from apme_engine.daemon.engine_scan import CollectionDependencyError
 
         err = CollectionDependencyError(["community.general", "ansible.posix:>=1.5"])
         assert "community.general" in str(err)
@@ -992,7 +992,7 @@ class TestCollectionDependencyFailsScans:
 
     def test_single_collection_failure_message(self) -> None:
         """Single failed collection produces correct error message."""
-        from apme_engine.daemon.engine_server import CollectionDependencyError
+        from apme_engine.daemon.engine_scan import CollectionDependencyError
 
         err = CollectionDependencyError(["ansible.netcommon"])
         assert "1 required collection(s)" in str(err)

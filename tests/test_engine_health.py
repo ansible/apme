@@ -81,7 +81,7 @@ async def test_health_ok_when_required_validators_healthy(
     with (
         patch("apme_engine.daemon.engine_server.grpc.aio.insecure_channel", return_value=_Channel()),
         patch(
-            "apme_engine.daemon.engine_server.validate_pb2_grpc.ValidatorStub",
+            "apme_engine.daemon.engine_scan.validate_pb2_grpc.ValidatorStub",
             return_value=_Stub(),
         ),
         patch("apme_engine.daemon.engine_health.httpx.AsyncClient", return_value=mock_client),
@@ -138,7 +138,7 @@ async def test_health_unhealthy_when_galaxy_proxy_status_not_ok(
     with (
         patch("apme_engine.daemon.engine_server.grpc.aio.insecure_channel", return_value=_Channel()),
         patch(
-            "apme_engine.daemon.engine_server.validate_pb2_grpc.ValidatorStub",
+            "apme_engine.daemon.engine_scan.validate_pb2_grpc.ValidatorStub",
             return_value=_Stub(),
         ),
         patch("apme_engine.daemon.engine_health.httpx.AsyncClient", return_value=mock_client),
@@ -177,7 +177,7 @@ async def test_health_unhealthy_when_galaxy_proxy_missing(
     with (
         patch("apme_engine.daemon.engine_server.grpc.aio.insecure_channel", return_value=_Channel()),
         patch(
-            "apme_engine.daemon.engine_server.validate_pb2_grpc.ValidatorStub",
+            "apme_engine.daemon.engine_scan.validate_pb2_grpc.ValidatorStub",
             return_value=_Stub(),
         ),
     ):
@@ -235,7 +235,7 @@ async def test_health_ok_when_required_validator_reports_diagnostic_suffix(
     with (
         patch("apme_engine.daemon.engine_server.grpc.aio.insecure_channel", return_value=_Channel()),
         patch(
-            "apme_engine.daemon.engine_server.validate_pb2_grpc.ValidatorStub",
+            "apme_engine.daemon.engine_scan.validate_pb2_grpc.ValidatorStub",
             return_value=_Stub(),
         ),
         patch("apme_engine.daemon.engine_health.httpx.AsyncClient", return_value=mock_client),

@@ -154,7 +154,8 @@ processed simultaneously.
 
 | File | Concurrency role |
 |------|-----------------|
-| `src/apme_engine/daemon/engine_server.py` | `FixSession` handler, `asyncio.gather()` fan-out |
+| `src/apme_engine/daemon/engine_server.py` | `FixSession` handler |
+| `src/apme_engine/daemon/engine_scan.py` | `asyncio.gather()` validator fan-out |
 | `src/apme_engine/daemon/native_validator_server.py` | `run_in_executor()` for graph rules |
 | `src/apme_engine/daemon/opa_validator_server.py` | `run_in_executor()` for `opa eval` subprocess |
 | `src/apme_engine/daemon/ansible_validator_server.py` | `run_in_executor()` for ansible subprocess |
