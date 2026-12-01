@@ -1,12 +1,14 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
-import type { ReactNode } from 'react';
+import type { ReactNode, SetStateAction } from 'react';
+import findingEvents from '../test-fixtures/operation-finding-events.json';
 import {
   ApmeApiProvider,
   createDefaultApmeApiAdapter,
   setApmeApiAdapter,
 } from '../api/apmeApiAdapter';
 import {
+  applyOperationSseEvent,
   useProjectOperationState,
   type ProjectOperationState,
 } from './useProjectOperationState';
@@ -176,6 +178,34 @@ describe('useProjectOperationState gateway lifecycle (#447)', () => {
       expect(result.current.state?.scan_id).toBe('s-A');
     } finally {
       unmount();
+    }
+  });
+});
+
+
+describe('Gateway finding SSE contract', () => {
+  it('applies assessment and AI triage events from the Gateway fixture', () => {
+    let state: ProjectOperationState | null = opSnapshot('scan', 'scanning');
+    const setState = (action: SetStateAction<ProjectOperationState | null>) => {
+      state = typeof action === 'function' ? action(state) : action;
+    };
+
+    for (const { event, data } of findingEvents) {
+      applyOperationSseEvent(setState, vi.fn(), {
+        event,
+        data: JSON.stringify(data),
+      });
+      if ('findings' in data) {
+        expect(state).toMatchObject({
+          status: 'assessed',
+          findings: data.findings,
+        });
+      } else {
+        expect(state).toMatchObject({
+          status: 'awaiting_ai_triage',
+          ai_triage_candidates: data.candidates,
+        });
+      }
     }
   });
 });

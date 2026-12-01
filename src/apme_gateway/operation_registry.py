@@ -15,7 +15,7 @@ import asyncio
 import contextlib
 import logging
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -336,7 +336,7 @@ class OperationRegistry:
             },
         )
 
-    def set_findings(self, operation_id: str, findings: list[dict[str, Any]]) -> None:
+    def set_findings(self, operation_id: str, findings: Sequence[Mapping[str, object]]) -> None:
         """Store assessment findings and transition to ASSESSED (ADR-064).
 
         Creates ``begin_remediate_future`` resolved by ``POST /begin-remediate``.
@@ -354,16 +354,16 @@ class OperationRegistry:
         # Terminal or past assess-pause: ignore out-of-order / replayed findings.
         if op.status not in _FINDINGS_ALLOWED_STATUSES:
             return
-        op.findings = findings
+        op.findings = [dict(finding) for finding in findings]
         # Resume may re-emit FindingsReady; do not replace a future the bridge
         # is already awaiting (would leave begin-remediate resolving a dead future).
         if op.begin_remediate_future is None:
             loop = asyncio.get_running_loop()
             op.begin_remediate_future = loop.create_future()
         self.transition(operation_id, OperationStatus.ASSESSED)
-        self._broadcast(op, SSEEventType.FINDINGS, {"findings": findings})
+        self._broadcast(op, SSEEventType.FINDINGS, {"findings": op.findings})
 
-    def set_ai_triage(self, operation_id: str, candidates: list[dict[str, Any]]) -> None:
+    def set_ai_triage(self, operation_id: str, candidates: Sequence[Mapping[str, object]]) -> None:
         """Store AI escalation candidates and transition to AWAITING_AI_TRIAGE.
 
         Creates ``escalate_ai_future`` resolved by ``POST /escalate-ai``.
@@ -386,7 +386,7 @@ class OperationRegistry:
                 return
         if op.begin_remediate_future is not None and not op.begin_remediate_future.done():
             op.begin_remediate_future.set_result(None)
-        op.ai_triage_candidates = candidates
+        op.ai_triage_candidates = [dict(candidate) for candidate in candidates]
         if op.escalate_ai_future is None:
             loop = asyncio.get_running_loop()
             op.escalate_ai_future = loop.create_future()
@@ -394,7 +394,7 @@ class OperationRegistry:
         self._broadcast(
             op,
             SSEEventType.AI_TRIAGE,
-            {"candidates": candidates},
+            {"candidates": op.ai_triage_candidates},
         )
 
     async def set_proposals(

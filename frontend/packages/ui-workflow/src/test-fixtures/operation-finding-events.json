@@ -1,0 +1,46 @@
+[
+  {
+    "event": "findings",
+    "data": {
+      "findings": [
+        {
+          "rule_id": "L001",
+          "severity": "medium",
+          "message": "Rename this task",
+          "file": "tasks/main.yml",
+          "line": 7,
+          "path": "task-1",
+          "node_type": "task",
+          "remediation_class": 0,
+          "source": "native",
+          "original_yaml": "- debug: {}",
+          "fixed_yaml": "",
+          "co_fixes": ["L002"],
+          "node_line_start": 6
+        }
+      ]
+    }
+  },
+  {
+    "event": "ai_triage",
+    "data": {
+      "candidates": [
+        {
+          "rule_id": "L004",
+          "severity": "medium",
+          "message": "Review this task",
+          "file": "tasks/main.yml",
+          "line": null,
+          "path": "$.tasks[2]",
+          "node_type": "",
+          "remediation_class": 0,
+          "source": "",
+          "original_yaml": "",
+          "fixed_yaml": "",
+          "co_fixes": [],
+          "node_line_start": null
+        }
+      ]
+    }
+  }
+]

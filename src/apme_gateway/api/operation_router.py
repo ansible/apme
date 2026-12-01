@@ -20,6 +20,8 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from apme.v1.common_pb2 import Violation
+from apme.v1.engine_pb2 import SessionEvent
 from apme_engine.graph.severity import severity_from_proto, severity_to_label
 from apme_gateway.api.schemas import SubmitRequest, SubmitResponse
 from apme_gateway.db import get_session
@@ -29,6 +31,7 @@ from apme_gateway.operation_registry import _now_iso, get_operation_registry
 from apme_gateway.operation_types import (
     TERMINAL_STATUSES,
     ApprovalGate,
+    OperationFinding,
     OperationResult,
     OperationState,
     OperationStatus,
@@ -1210,6 +1213,33 @@ async def finalize_operation_scan(
     )
 
 
+def _operation_finding(violation: Violation) -> OperationFinding:
+    """Translate an engine violation for assessment and AI triage events.
+
+    Args:
+        violation: Engine finding with an optional one-based source location.
+
+    Returns:
+        Finding fields used by the Gateway's REST and SSE clients.
+    """
+    line = violation.line_range.start if violation.HasField("line_range") else violation.line
+    return {
+        "rule_id": violation.rule_id,
+        "severity": severity_to_label(severity_from_proto(violation.severity)),
+        "message": violation.message,
+        "file": violation.file,
+        "line": line if line > 0 else None,
+        "path": violation.path or violation.node_id,
+        "node_type": violation.node_type,
+        "remediation_class": int(violation.remediation_class),
+        "source": violation.source,
+        "original_yaml": violation.original_yaml,
+        "fixed_yaml": violation.fixed_yaml,
+        "co_fixes": list(violation.co_fixes),
+        "node_line_start": violation.node_line_start or None,
+    }
+
+
 async def _drive_operation(
     *,
     operation_id: str,
@@ -1263,7 +1293,7 @@ async def _drive_operation(
         captured_patches: list[dict[str, str]] = []
         assess_pause = coerce_option_bool(options.get("assess_pause", False))
 
-        async def _progress_cb(event: object) -> None:
+        async def _progress_cb(event: SessionEvent) -> None:
             """Translate gRPC SessionEvent into registry updates.
 
             Args:
@@ -1271,17 +1301,15 @@ async def _drive_operation(
             """
             nonlocal ai_proposed_count, ai_declined_count, ai_accepted_count, awaiting_ai_approval
 
-            kind = None
-            with contextlib.suppress(Exception):
-                kind = event.WhichOneof("event")  # type: ignore[attr-defined]
+            kind = event.WhichOneof("event")
 
             if kind == "created":
-                created = event.created  # type: ignore[attr-defined]
+                created = event.created
                 if created.operation_budget_seconds:
                     registry.set_operation_budget(operation_id, created.operation_budget_seconds)
 
             elif kind == "progress":
-                prog = event.progress  # type: ignore[attr-defined]
+                prog = event.progress
                 entry = ProgressEntry(
                     phase=prog.phase or "processing",
                     message=prog.message or "",
@@ -1297,70 +1325,13 @@ async def _drive_operation(
                 registry.add_progress(operation_id, entry)
 
             elif kind == "findings":
-                findings_msg = event.findings  # type: ignore[attr-defined]
-
-                def _line_of(v: object) -> int | None:
-                    raw: int | None = None
-                    if v.HasField("line"):  # type: ignore[attr-defined]
-                        raw = v.line  # type: ignore[attr-defined]
-                    elif v.HasField("line_range"):  # type: ignore[attr-defined]
-                        raw = v.line_range.start  # type: ignore[attr-defined]
-                    # Frontend highlight is 1-based; proto defaults of 0 are unset.
-                    return raw if raw is not None and raw > 0 else None
-
-                finding_rows = [
-                    {
-                        "rule_id": v.rule_id,
-                        "severity": severity_to_label(severity_from_proto(v.severity)),
-                        "message": v.message,
-                        "file": v.file,
-                        "line": _line_of(v),
-                        "path": v.path or getattr(v, "node_id", "") or "",
-                        "node_type": getattr(v, "node_type", "") or "",
-                        "remediation_class": int(v.remediation_class) if v.remediation_class else 0,
-                        "source": v.source or "",
-                        "original_yaml": v.original_yaml or "",
-                        "fixed_yaml": v.fixed_yaml or "",
-                        "co_fixes": list(v.co_fixes) if v.co_fixes else [],
-                        "node_line_start": int(getattr(v, "node_line_start", 0) or 0) or None,
-                    }
-                    for v in findings_msg.violations
-                ]
-                registry.set_findings(operation_id, finding_rows)
+                registry.set_findings(operation_id, [_operation_finding(v) for v in event.findings.violations])
 
             elif kind == "ai_triage":
-                triage_msg = event.ai_triage  # type: ignore[attr-defined]
-
-                def _triage_line_of(v: object) -> int | None:
-                    raw: int | None = None
-                    if v.HasField("line"):  # type: ignore[attr-defined]
-                        raw = v.line  # type: ignore[attr-defined]
-                    elif v.HasField("line_range"):  # type: ignore[attr-defined]
-                        raw = v.line_range.start  # type: ignore[attr-defined]
-                    return raw if raw is not None and raw > 0 else None
-
-                candidate_rows = [
-                    {
-                        "rule_id": v.rule_id,
-                        "severity": severity_to_label(severity_from_proto(v.severity)),
-                        "message": v.message,
-                        "file": v.file,
-                        "line": _triage_line_of(v),
-                        "path": v.path or getattr(v, "node_id", "") or "",
-                        "node_type": getattr(v, "node_type", "") or "",
-                        "remediation_class": (int(v.remediation_class) if v.remediation_class else 0),
-                        "source": v.source or "",
-                        "original_yaml": v.original_yaml or "",
-                        "fixed_yaml": v.fixed_yaml or "",
-                        "co_fixes": list(v.co_fixes) if v.co_fixes else [],
-                        "node_line_start": (int(getattr(v, "node_line_start", 0) or 0) or None),
-                    }
-                    for v in triage_msg.candidates
-                ]
-                registry.set_ai_triage(operation_id, candidate_rows)
+                registry.set_ai_triage(operation_id, [_operation_finding(v) for v in event.ai_triage.candidates])
 
             elif kind == "proposals":
-                props = event.proposals  # type: ignore[attr-defined]
+                props = event.proposals
                 items = [
                     Proposal(
                         id=p.id,
@@ -1428,14 +1399,14 @@ async def _drive_operation(
                     )
 
             elif kind == "approval_ack":
-                ack = event.approval_ack  # type: ignore[attr-defined]
+                ack = event.approval_ack
                 if awaiting_ai_approval:
                     ai_accepted_count = getattr(ack, "applied_count", 0)
                     awaiting_ai_approval = False
                 registry.transition(operation_id, OperationStatus.APPLYING)
 
             elif kind == "error":
-                err = event.error  # type: ignore[attr-defined]
+                err = event.error
                 registry.transition(
                     operation_id,
                     OperationStatus.FAILED,
@@ -1444,18 +1415,18 @@ async def _drive_operation(
                 )
 
             elif kind == "result":
-                res = event.result  # type: ignore[attr-defined]
+                res = event.result
                 report = getattr(res, "report", None)
                 remaining = getattr(res, "remaining_violations", [])
                 fixed_viols = getattr(res, "fixed_violations", [])
                 fixed = report.fixed if report else 0
                 total = len(remaining) + fixed
 
-                def _extract_line(v: object) -> int | None:
-                    if v.HasField("line"):  # type: ignore[attr-defined]
-                        return v.line  # type: ignore[attr-defined, no-any-return]
-                    if v.HasField("line_range"):  # type: ignore[attr-defined]
-                        return v.line_range.start  # type: ignore[attr-defined, no-any-return]
+                def _extract_line(v: Violation) -> int | None:
+                    if v.HasField("line"):
+                        return v.line
+                    if v.HasField("line_range"):
+                        return v.line_range.start
                     return None
 
                 fixed_violations_json = [

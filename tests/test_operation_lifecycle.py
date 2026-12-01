@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 from collections.abc import AsyncIterator
+from pathlib import Path
 
 import pytest
 from httpx import ASGITransport, AsyncClient
 from starlette.requests import Request
 
-from apme_gateway.api.operation_router import operation_events
+from apme.v1.common_pb2 import SEVERITY_MEDIUM, LineRange, Violation
+from apme_gateway.api.operation_router import _operation_finding, operation_events
 from apme_gateway.app import create_app
 from apme_gateway.operation_registry import get_operation_registry
 from apme_gateway.operation_types import (
@@ -742,3 +745,61 @@ async def test_events_keepalive_on_queue_timeout(
     assert calls == 3
     assert registry.get(state.operation_id) is not None
     assert registry.get(state.operation_id).sse_subscribers == []  # type: ignore[union-attr]
+
+
+async def test_finding_events_match_shared_ui_contract() -> None:
+    """The Gateway emits the fixture consumed by the TypeScript SSE reducer."""
+    fixture = (
+        Path(__file__).resolve().parents[1]
+        / "frontend/packages/ui-workflow/src/test-fixtures/operation-finding-events.json"
+    )
+    expected = json.loads(fixture.read_text())
+    registry = get_operation_registry()
+    state = registry.create(operation_id="op", project_id="proj", scan_id="scan", scan_type="check")
+    events = registry.subscribe(state.operation_id)
+    assert events is not None
+    registry.set_findings(
+        state.operation_id,
+        [
+            _operation_finding(
+                Violation(
+                    rule_id="L001",
+                    severity=SEVERITY_MEDIUM,
+                    message="Rename this task",
+                    file="tasks/main.yml",
+                    line_range=LineRange(start=7, end=8),
+                    node_id="task-1",
+                    node_type="task",
+                    source="native",
+                    original_yaml="- debug: {}",
+                    co_fixes=["L002"],
+                    node_line_start=6,
+                )
+            )
+        ],
+    )
+    registry.set_ai_triage(
+        state.operation_id,
+        [
+            _operation_finding(
+                Violation(
+                    rule_id="L004",
+                    severity=SEVERITY_MEDIUM,
+                    message="Review this task",
+                    file="tasks/main.yml",
+                    line=0,
+                    path="$.tasks[2]",
+                    node_id="task-2",
+                )
+            )
+        ],
+    )
+    actual = []
+    while not events.empty():
+        event = events.get_nowait()
+        if event["event"] in {"findings", "ai_triage"}:
+            actual.append(event)
+    assert actual == expected
+    snapshot = state.to_snapshot()
+    assert snapshot["findings"] == expected[0]["data"]["findings"]
+    assert snapshot["ai_triage_candidates"] == expected[1]["data"]["candidates"]
