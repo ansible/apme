@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from apme.v1.engine_pb2 import RuleConfig
-from apme_engine.daemon.engine_server import _apply_rule_configs
+from apme_engine.daemon.engine_scan import _apply_rule_configs
 from apme_engine.engine.graph_builder import GraphBuilder
 from apme_engine.engine.graph_opa_payload import build_hierarchy_from_graph
 from apme_engine.engine.model_loader import load_repository

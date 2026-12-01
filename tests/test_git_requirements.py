@@ -21,8 +21,8 @@ from packaging.requirements import Requirement
 
 from apme.v1.common_pb2 import File
 from apme.v1.engine_pb2 import ScanChunk
-from apme_engine.daemon import engine_upload
-from apme_engine.daemon.engine_server import _discover_collection_specs
+from apme_engine.daemon import engine_scan, engine_upload
+from apme_engine.daemon.engine_scan import _discover_collection_specs
 from apme_engine.daemon.git_dependencies import build_git_collection_wheels, install_git_dependencies
 from apme_engine.daemon.session import SessionState
 from apme_engine.venv_manager.venv_collections import LocalCollectionWheel
@@ -729,7 +729,7 @@ async def test_git_snapshot_isolated_from_later_galaxy_requirements(
     monkeypatch.setattr(engine_server.EngineServicer, "_get_venv_manager", lambda _: manager)
     monkeypatch.setattr(venv_module, "_venv_site_packages", lambda _: tmp_path)
     monkeypatch.setattr(
-        engine_server,
+        engine_scan,
         "run_scan",
         lambda *args, **kwargs: SimpleNamespace(
             hierarchy_payload={"collection_set": ["example.new"]},
@@ -741,8 +741,8 @@ async def test_git_snapshot_isolated_from_later_galaxy_requirements(
         "ansible_collections/demo/custom/galaxy.yml": b"namespace: demo\nname: custom\nversion: 1.0.0\n",
         "ansible_collections/demo/custom/plugins/modules/a.py": b"git-version",
     }
-    with pytest.raises(engine_server.CollectionDependencyError):
-        await engine_server.EngineServicer()._execute_scan_pipeline(
+    with pytest.raises(engine_scan.CollectionDependencyError):
+        await engine_server.EngineServicer()._scan_pipeline(
             tmp_path,
             [],
             "scan",
@@ -761,9 +761,9 @@ async def test_git_snapshot_isolated_from_later_galaxy_requirements(
     def stop_after_install(*args: object, **kwargs: object) -> object:
         raise RuntimeError("validators not needed")
 
-    monkeypatch.setattr(engine_server, "ValidateRequest", stop_after_install)
+    monkeypatch.setattr(engine_scan, "ValidateRequest", stop_after_install)
     with pytest.raises(RuntimeError, match="validators not needed"):
-        await engine_server.EngineServicer()._execute_scan_pipeline(
+        await engine_server.EngineServicer()._scan_pipeline(
             tmp_path,
             [],
             "scan",
@@ -929,10 +929,10 @@ async def test_git_graph_uses_final_collection_environment(
         assert hierarchy["loaded_from"] == str(final_root if discovered else initial_root)
         raise RuntimeError("request captured")
 
-    monkeypatch.setattr(engine_server, "run_scan", scan)
-    monkeypatch.setattr(engine_server, "ValidateRequest", capture_request)
+    monkeypatch.setattr(engine_scan, "run_scan", scan)
+    monkeypatch.setattr(engine_scan, "ValidateRequest", capture_request)
     with pytest.raises(RuntimeError, match="request captured"):
-        await engine_server.EngineServicer()._execute_scan_pipeline(
+        await engine_server.EngineServicer()._scan_pipeline(
             tmp_path, [], "scan", session_id="project", dependency_files={"roles/demo/tasks/main.yml": b"[]"}
         )
     assert scan_dirs == ([str(initial_root), str(final_root)] if discovered else [str(initial_root)])

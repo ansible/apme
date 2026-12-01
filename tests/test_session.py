@@ -169,9 +169,9 @@ async def test_pipeline_explicit_native_skip_does_not_call_native(
     from unittest.mock import MagicMock
 
     from apme.v1.common_pb2 import File
-    from apme_engine.daemon import engine_server
+    from apme_engine.daemon import engine_scan, engine_server
 
-    for env_var in engine_server.VALIDATOR_ENV_VARS.values():
+    for env_var in engine_scan.VALIDATOR_ENV_VARS.values():
         monkeypatch.delenv(env_var, raising=False)
     monkeypatch.setenv("OPA_GRPC_ADDRESS", "opa")
     monkeypatch.setenv("ANSIBLE_GRPC_ADDRESS", "ansible")
@@ -187,11 +187,11 @@ async def test_pipeline_explicit_native_skip_does_not_call_native(
     manager.peek_warm.return_value = SimpleNamespace(
         venv_root=tmp_path, failed_collections=[], installed_collections=[]
     )
-    monkeypatch.setattr(engine_server, "run_scan", MagicMock(return_value=context))
+    monkeypatch.setattr(engine_scan, "run_scan", MagicMock(return_value=context))
     monkeypatch.setattr(engine_server.EngineServicer, "_get_venv_manager", MagicMock(return_value=manager))
-    dispatch = AsyncMock(return_value=engine_server._ValidatorResult())
-    monkeypatch.setattr(engine_server, "_call_validator", dispatch)
-    findings, *_ = await engine_server.EngineServicer()._execute_scan_pipeline(
+    dispatch = AsyncMock(return_value=engine_scan._ValidatorResult())
+    monkeypatch.setattr(engine_scan, "_call_validator", dispatch)
+    findings, *_ = await engine_server.EngineServicer()._scan_pipeline(
         tmp_path,
         [File(path="molecule/default/molecule.yml", content=b"---")],
         "skip-native",
@@ -1634,7 +1634,8 @@ class TestSessionApprovalGates:
         Args:
             monkeypatch: Configure a synthetic Native endpoint.
         """
-        from apme_engine.daemon.engine_server import EngineServicer, _ValidatorResult
+        from apme_engine.daemon.engine_scan import _ValidatorResult
+        from apme_engine.daemon.engine_server import EngineServicer
 
         monkeypatch.setenv("NATIVE_GRPC_ADDRESS", "native")
         session = SessionState(session_id="approval-rescan", status=1)
@@ -1664,7 +1665,7 @@ class TestSessionApprovalGates:
         with (
             patch.object(EngineServicer, "_session_apply_approved", side_effect=apply),
             patch.object(EngineServicer, "_session_build_result", build_result),
-            patch("apme_engine.daemon.engine_server._call_validator", dispatch),
+            patch("apme_engine.daemon.engine_scan._call_validator", dispatch),
         ):
             events = [event async for event in EngineServicer()._session_handle_approval(session, {"proposal"})]
 
@@ -1682,7 +1683,8 @@ class TestSessionApprovalGates:
         Args:
             monkeypatch: Remove the Native endpoint from the environment.
         """
-        from apme_engine.daemon.engine_server import EngineServicer, RequiredValidatorDependencyError
+        from apme_engine.daemon.engine_scan import RequiredValidatorDependencyError
+        from apme_engine.daemon.engine_server import EngineServicer
 
         monkeypatch.delenv("NATIVE_GRPC_ADDRESS", raising=False)
         session = SessionState(session_id="missing-native", working_files={"molecule/default/molecule.yml": b"---"})
@@ -1701,7 +1703,8 @@ class TestSessionApprovalGates:
         Args:
             run_ai: Whether approval should continue to the AI gate.
         """
-        from apme_engine.daemon.engine_server import EngineServicer, RequiredValidatorDependencyError
+        from apme_engine.daemon.engine_scan import RequiredValidatorDependencyError
+        from apme_engine.daemon.engine_server import EngineServicer
 
         session = SessionState(session_id="retry-file-assessment", status=1)
         session.awaiting_tier1_gate = run_ai
@@ -2952,7 +2955,7 @@ class TestSessionRescanBridge:
         import json
         import threading
 
-        from apme_engine.daemon.engine_server import _ValidatorResult
+        from apme_engine.daemon.engine_scan import _ValidatorResult
         from apme_engine.engine import graph_opa_payload
         from apme_engine.graph.content_graph import EdgeType
 
@@ -3002,7 +3005,7 @@ class TestSessionRescanBridge:
                 os.environ,
                 {"NATIVE_GRPC_ADDRESS": "native", "OPA_GRPC_ADDRESS": "opa", "ANSIBLE_GRPC_ADDRESS": "ansible"},
             ),
-            patch("apme_engine.daemon.engine_server._call_validator", new_callable=AsyncMock) as call_validator,
+            patch("apme_engine.daemon.engine_scan._call_validator", new_callable=AsyncMock) as call_validator,
             patch.object(graph_opa_payload, "_build_module_defaults_contexts", side_effect=record_context_builder),
         ):
             call_validator.return_value = _ValidatorResult(
@@ -3044,7 +3047,7 @@ class TestSessionRescanBridge:
         assert opa_request.hierarchy_payload and not opa_request.content_graph_data and not opa_request.files
 
         if coverage_state == "complete" and argspec_rule == "L058":
-            from apme_engine.daemon.engine_server import GraphTransportError
+            from apme_engine.daemon.engine_scan import GraphTransportError
 
             for backend in ("native", "gitleaks"):
 
@@ -3079,7 +3082,7 @@ class TestSessionRescanBridge:
                             "GITLEAKS_GRPC_ADDRESS": "gitleaks",
                         },
                     ),
-                    patch("apme_engine.daemon.engine_server._call_validator", side_effect=overflow),
+                    patch("apme_engine.daemon.engine_scan._call_validator", side_effect=overflow),
                     pytest.raises(GraphTransportError, match="validation is incomplete"),
                 ):
                     await captured_rescan_fn[0](graph, dirty_ids)

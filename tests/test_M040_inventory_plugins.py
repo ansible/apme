@@ -6,7 +6,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from apme.v1 import common_pb2, validate_pb2
-from apme_engine.daemon.engine_server import _deduplicate_violations
+from apme_engine.daemon.engine_scan import _deduplicate_violations
 from apme_engine.daemon.native_validator_server import NativeValidatorServicer
 from apme_engine.rule_catalog import _collect_native_rules
 from apme_engine.validators.native.rules import M040 as m040_module

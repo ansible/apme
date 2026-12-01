@@ -11,10 +11,8 @@ from packaging.specifiers import SpecifierSet
 from sqlalchemy import text
 
 from apme.v1 import common_pb2, engine_pb2, reporting_pb2
-from apme_engine.daemon.engine_server import (
-    _apply_rule_configs,
-    _validate_rule_configs,
-)
+from apme_engine.daemon.engine_scan import _apply_rule_configs
+from apme_engine.daemon.engine_server import _validate_rule_configs
 from apme_engine.engine.models import ViolationDict
 from apme_engine.rule_catalog import (
     _category_from_rule_id,

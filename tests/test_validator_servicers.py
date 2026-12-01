@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from apme.v1 import common_pb2, validate_pb2
+from apme_engine.daemon import engine_scan
 from apme_engine.engine.models import YAMLDict
 
 
@@ -532,7 +533,7 @@ class TestEngineFanOut:
 
     async def test_call_validator_uses_async_channel(self) -> None:
         """_call_validator uses grpc.aio channel and returns violations."""
-        from apme_engine.daemon.engine_server import _call_validator
+        from apme_engine.daemon.engine_scan import _call_validator
 
         mock_resp = MagicMock()
         mock_resp.violations = []
@@ -545,7 +546,7 @@ class TestEngineFanOut:
             mock_channel_instance = MagicMock()
             mock_channel_instance.close = AsyncMock()
             mock_channel.return_value = mock_channel_instance
-            with patch("apme_engine.daemon.engine_server.validate_pb2_grpc.ValidatorStub", return_value=mock_stub):
+            with patch("apme_engine.daemon.engine_scan.validate_pb2_grpc.ValidatorStub", return_value=mock_stub):
                 request = validate_pb2.ValidateRequest(request_id="engine-1")
                 result = await _call_validator("localhost:50055", request)
 
@@ -560,11 +561,10 @@ class TestEngineFanOut:
         Args:
             monkeypatch: Fixture used to lower the limits for this test.
         """
-        from apme_engine.daemon import engine_server
-        from apme_engine.daemon.engine_server import _call_validator
+        from apme_engine.daemon.engine_scan import _call_validator
 
-        monkeypatch.setattr(engine_server, "_GRPC_MAX_MSG", 16)
-        monkeypatch.setattr(engine_server, "_GRPC_STREAM_CHUNK_BYTES", 13)
+        monkeypatch.setattr(engine_scan, "_GRPC_MAX_MSG", 16)
+        monkeypatch.setattr(engine_scan, "_GRPC_STREAM_CHUNK_BYTES", 13)
         mock_resp = MagicMock()
         mock_resp.violations = []
         mock_resp.HasField = MagicMock(return_value=False)
@@ -576,7 +576,7 @@ class TestEngineFanOut:
             mock_channel_instance = MagicMock()
             mock_channel_instance.close = AsyncMock()
             mock_channel.return_value = mock_channel_instance
-            with patch("apme_engine.daemon.engine_server.validate_pb2_grpc.ValidatorStub", return_value=mock_stub):
+            with patch("apme_engine.daemon.engine_scan.validate_pb2_grpc.ValidatorStub", return_value=mock_stub):
                 request = validate_pb2.ValidateRequest(
                     request_id="large-ansible-context",
                     hierarchy_payload=b"hierarchy" * 8,
@@ -595,7 +595,7 @@ class TestEngineFanOut:
 
     async def test_call_validator_captures_diagnostics(self) -> None:
         """_call_validator captures diagnostics from response."""
-        from apme_engine.daemon.engine_server import _call_validator
+        from apme_engine.daemon.engine_scan import _call_validator
 
         diag = common_pb2.ValidatorDiagnostics(
             validator_name="native",
@@ -614,7 +614,7 @@ class TestEngineFanOut:
             mock_channel_instance = MagicMock()
             mock_channel_instance.close = AsyncMock()
             mock_channel.return_value = mock_channel_instance
-            with patch("apme_engine.daemon.engine_server.validate_pb2_grpc.ValidatorStub", return_value=mock_stub):
+            with patch("apme_engine.daemon.engine_scan.validate_pb2_grpc.ValidatorStub", return_value=mock_stub):
                 request = validate_pb2.ValidateRequest(request_id="engine-diag-1")
                 result = await _call_validator("localhost:50055", request)
 
@@ -624,7 +624,7 @@ class TestEngineFanOut:
 
     async def test_call_validator_propagates_dirty_node_ids(self) -> None:
         """_call_validator round-trips dirty_node_ids in the ValidateRequest."""
-        from apme_engine.daemon.engine_server import _call_validator
+        from apme_engine.daemon.engine_scan import _call_validator
 
         mock_resp = MagicMock()
         mock_resp.violations = []
@@ -637,7 +637,7 @@ class TestEngineFanOut:
             mock_channel_instance = MagicMock()
             mock_channel_instance.close = AsyncMock()
             mock_channel.return_value = mock_channel_instance
-            with patch("apme_engine.daemon.engine_server.validate_pb2_grpc.ValidatorStub", return_value=mock_stub):
+            with patch("apme_engine.daemon.engine_scan.validate_pb2_grpc.ValidatorStub", return_value=mock_stub):
                 request = validate_pb2.ValidateRequest(
                     request_id="rescan-1",
                     content_graph_data=b'{"version":1}',
@@ -651,7 +651,7 @@ class TestEngineFanOut:
 
     async def test_rescan_sends_dirty_node_ids_to_native_on_the_wire(self) -> None:
         """Rescan-style request forwards sorted dirty_node_ids with rescan request_id."""
-        from apme_engine.daemon.engine_server import _call_validator
+        from apme_engine.daemon.engine_scan import _call_validator
 
         mock_resp = MagicMock()
         mock_resp.violations = []
@@ -664,7 +664,7 @@ class TestEngineFanOut:
             mock_channel_instance = MagicMock()
             mock_channel_instance.close = AsyncMock()
             mock_channel.return_value = mock_channel_instance
-            with patch("apme_engine.daemon.engine_server.validate_pb2_grpc.ValidatorStub", return_value=mock_stub):
+            with patch("apme_engine.daemon.engine_scan.validate_pb2_grpc.ValidatorStub", return_value=mock_stub):
                 request = validate_pb2.ValidateRequest(
                     request_id="scan-1-rescan",
                     content_graph_data=b'{"version":1}',
@@ -686,7 +686,7 @@ class TestEngineFanOut:
 
     async def test_call_validator_propagates_request_id_on_the_wire(self) -> None:
         """_call_validator forwards request_id to the validator stub."""
-        from apme_engine.daemon.engine_server import _call_validator
+        from apme_engine.daemon.engine_scan import _call_validator
 
         mock_resp = MagicMock()
         mock_resp.violations = []
@@ -699,7 +699,7 @@ class TestEngineFanOut:
             mock_channel_instance = MagicMock()
             mock_channel_instance.close = AsyncMock()
             mock_channel.return_value = mock_channel_instance
-            with patch("apme_engine.daemon.engine_server.validate_pb2_grpc.ValidatorStub", return_value=mock_stub):
+            with patch("apme_engine.daemon.engine_scan.validate_pb2_grpc.ValidatorStub", return_value=mock_stub):
                 request = validate_pb2.ValidateRequest(
                     request_id="scan-42",
                     content_graph_data=b'{"version":1}',
@@ -721,7 +721,7 @@ class TestEngineFanOut:
     async def test_validator_diagnostics_aggregate_into_scan_diagnostics(self) -> None:
         """Diagnostics surfaced by _call_validator aggregate into ScanDiagnostics."""
         from apme.v1 import engine_pb2
-        from apme_engine.daemon.engine_server import _call_validator
+        from apme_engine.daemon.engine_scan import _call_validator
 
         def _resp_with_diag(name: str) -> MagicMock:
             diag = common_pb2.ValidatorDiagnostics(
@@ -742,7 +742,7 @@ class TestEngineFanOut:
             mock_channel_instance = MagicMock()
             mock_channel_instance.close = AsyncMock()
             mock_channel.return_value = mock_channel_instance
-            with patch("apme_engine.daemon.engine_server.validate_pb2_grpc.ValidatorStub", return_value=mock_stub):
+            with patch("apme_engine.daemon.engine_scan.validate_pb2_grpc.ValidatorStub", return_value=mock_stub):
                 collected = []
                 for _ in range(2):
                     request = validate_pb2.ValidateRequest(request_id="agg-1")

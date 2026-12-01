@@ -3,12 +3,8 @@
 from typing import cast
 from unittest.mock import MagicMock
 
-from apme_engine.daemon.engine_server import (
-    _build_manifest,
-    _classify_collections,
-    _discover_collection_specs,
-    merge_collection_specs,
-)
+from apme_engine.daemon.engine_scan import _discover_collection_specs, merge_collection_specs
+from apme_engine.daemon.engine_server import _build_manifest, _classify_collections
 from apme_engine.engine.graph_opa_payload import _extract_collections
 from apme_engine.engine.models import YAMLDict, YAMLValue
 

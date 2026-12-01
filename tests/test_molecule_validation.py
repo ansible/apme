@@ -34,7 +34,7 @@ def _aliased_invalid_plays(count: int, text: str, *, noqa: bool = False) -> byte
 
 def test_aliased_findings_reuse_full_excerpts_and_preserve_suppression() -> None:
     """Aliases retain distinct paths while sharing untruncated source strings."""
-    from apme_engine.daemon.engine_server import _filter_file_noqa
+    from apme_engine.daemon.engine_scan import _filter_file_noqa
     from apme_engine.fingerprint import compute_fingerprint
     from apme_engine.molecule import analysis as molecule
 
@@ -820,7 +820,7 @@ async def test_l115_native_rpc_checks_files_without_graph() -> None:
 def test_l115_l119_use_existing_rule_overrides() -> None:
     """Rules can be disabled or assigned severity using ordinary config."""
     from apme.v1.engine_pb2 import RuleConfig
-    from apme_engine.daemon.engine_server import _apply_rule_configs
+    from apme_engine.daemon.engine_scan import _apply_rule_configs
 
     findings = _scan("provisioner: [\n")
     assert _apply_rule_configs(findings, [RuleConfig(rule_id="L115", enabled=False)]) == []
@@ -1125,7 +1125,7 @@ def test_bundled_molecule_profiles_have_verified_provenance() -> None:
 def test_source_identity_and_inline_suppression_remain_local() -> None:
     """Independent missing references retain distinct full-mode suppressions."""
     from apme.v1.engine_pb2 import RuleConfig
-    from apme_engine.daemon.engine_server import _apply_rule_configs, _filter_file_noqa
+    from apme_engine.daemon.engine_scan import _apply_rule_configs, _filter_file_noqa
     from apme_engine.fingerprint import compute_fingerprint
 
     findings = _scan("provisioner:\n  playbooks:\n    converge: missing.yml  # noqa: L116\n    prepare: other.yml\n")
@@ -1588,7 +1588,7 @@ def test_generated_file_paths_remain_unavailable_references(variable: str) -> No
 
 def test_noqa_on_child_data_does_not_suppress_an_unrelated_import() -> None:
     """Only the diagnostic line controls inline suppression, not its child data."""
-    from apme_engine.daemon.engine_server import _filter_file_noqa
+    from apme_engine.daemon.engine_scan import _filter_file_noqa
 
     findings = _scan(
         "",
@@ -1664,7 +1664,7 @@ def test_file_finding_detection_matches_yaml_path_shape(path: str, expected: boo
         path: Finding path field.
         expected: Whether the finding is a file diagnostic.
     """
-    from apme_engine.daemon.engine_server import _is_file_finding
+    from apme_engine.daemon.engine_scan import _is_file_finding
 
     assert _is_file_finding({"path": path}) is expected
 
