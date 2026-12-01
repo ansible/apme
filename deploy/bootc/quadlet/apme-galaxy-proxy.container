@@ -4,7 +4,7 @@ After=apme-pod.service
 
 [Container]
 Environment=APME_PROXY_REQUIRE_GATEWAY_CONFIG=1
-Image=ghcr.io/ansible/apme-galaxy-proxy:latest
+Image=ghcr.io/ansible/apme-galaxy-proxy@sha256:ab22e38ca64998f0b578ee10407c72ccd803720818d75729da7fcc3a487e6e49
 Pod=apme.pod
 EnvironmentFile=/etc/apme/env/apme.env
 Environment=LOG_LEVEL=INFO

@@ -47,6 +47,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Pin the ten bootc Quadlet application images to immutable APME 2026.10.4
+  manifest digests and document authentication for separately provisioned Abbenay.
+
 - Preserve collection, variable, and dependency identifiers during formatting
   and exclude list-shaped data from task discovery outside known task contexts.
 - Retain role-local custom modules under `includes/` and collection modules in

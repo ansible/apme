@@ -3,7 +3,7 @@ Description=APME Dependency Audit Validator
 After=apme-pod.service
 
 [Container]
-Image=ghcr.io/ansible/apme-dep-audit:latest
+Image=ghcr.io/ansible/apme-dep-audit@sha256:5931b99eb2d378197f7c3febd9fffdaf6771ce8dee816f20cfc4d746750e9ee5
 Pod=apme.pod
 Environment=APME_DEP_AUDIT_VALIDATOR_LISTEN=0.0.0.0:50059
 Volume=/var/lib/apme/sessions:/sessions:ro,z

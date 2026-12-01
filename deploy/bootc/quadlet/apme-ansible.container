@@ -3,7 +3,7 @@ Description=APME Ansible Validator
 After=apme-pod.service
 
 [Container]
-Image=ghcr.io/ansible/apme-ansible:latest
+Image=ghcr.io/ansible/apme-ansible@sha256:843d9e6337e6386202c6359b9b4a6b126d58ba2aa7985db12e2477a5926f558b
 Pod=apme.pod
 Environment=APME_ANSIBLE_VALIDATOR_LISTEN=0.0.0.0:50053
 Environment=APME_GALAXY_PROXY_URL=http://127.0.0.1:8765
