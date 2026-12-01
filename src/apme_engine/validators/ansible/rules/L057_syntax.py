@@ -1,5 +1,6 @@
 """L057: Syntax check via ansible-playbook --syntax-check."""
 
+import errno
 import json
 import os
 import posixpath
@@ -322,6 +323,27 @@ def _static_imports(source: str, budget: list[int], task_imports: set[str] | Non
         return imports, True
 
 
+def _is_symlink_cycle(path: Path) -> bool:
+    """Return True if the path resolves through an unresolvable symlink cycle.
+
+    ``Path.resolve()`` raised ``RuntimeError`` for symlink cycles before Python
+    3.13 and silently returns the looping path afterwards, which would let an
+    unknown import masquerade as a resolved dependency. ``stat()`` still reports
+    ``ELOOP`` for the cycle on every supported interpreter.
+
+    Args:
+        path: Candidate import target.
+
+    Returns:
+        True if the path is a symbolic link that loops on itself.
+    """
+    try:
+        path.stat()
+    except OSError as error:
+        return error.errno == errno.ELOOP
+    return False
+
+
 def _excluded_importers(
     playbooks: list[Path], root: Path, static_paths: frozenset[str], files: Mapping[str, bytes]
 ) -> tuple[set[str], set[str]]:
@@ -411,6 +433,9 @@ def _excluded_importers(
                     incomplete.add(name)
             try:
                 candidate = Path(raw) if Path(raw).is_absolute() else root / posixpath.dirname(name) / raw
+                if _is_symlink_cycle(candidate):
+                    incomplete.add(name)
+                    continue
                 candidate = candidate.resolve()
             except (OSError, RuntimeError, ValueError):
                 incomplete.add(name)
@@ -430,7 +455,11 @@ def _excluded_importers(
                 while directory:
                     directory = posixpath.dirname(directory)
                     try:
-                        fallback = (root / directory / raw).resolve()
+                        fallback_path = root / directory / raw
+                        if _is_symlink_cycle(fallback_path):
+                            incomplete.add(name)
+                            continue
+                        fallback = fallback_path.resolve()
                     except (OSError, RuntimeError, ValueError):
                         incomplete.add(name)
                         continue

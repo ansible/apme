@@ -84,17 +84,15 @@ environment that developers run locally.
 | `tox -e e2e` | End-to-end pod scan (rebuild + start + scan + assert) | manual |
 | `tox -e pm` | Build + start + open browser | manual |
 
-Install: `uv tool install tox==4.64.9 --with tox-uv==1.36.1` (match CI pins, #591)
+Install: `uv tool install --python 3.12 --with-requirements ci/tox-requirements.txt tox` (match CI pins, #591)
 
 ## Workflow structure
 
 CI has six workflows in `.github/workflows/`:
 
 - **prek.yml**: Runs `prek` (ruff lint, ruff format, mypy strict, pydoclint,
-  uv-lock). Quality gate for code style and type safety. Uses
-  `j178/prek-action` directly for its built-in caching — intentional per
-  ADR-047, not a violation of principle 2; `tox -e lint` is the local
-  equivalent. Do not "fix" this without amending ADR-047.
+  uv-lock) through `tox -e lint`. The OpenAPI freshness check runs in a
+  sibling tox environment, as defined in `prek.yml`.
 - **test.yml**: Runs `tox -e unit`, `tox -e integration`, `tox -e ui`,
   `tox -e ai`, and `tox -e ui-workflow-pack` as separate jobs. Its
   `shared-packages` job runs `tox -e frontend-ci,frontend-lint,frontend-unit,frontend-pack-smoke,frontend-release-pack-smoke`

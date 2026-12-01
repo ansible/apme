@@ -52,8 +52,33 @@ jobs:
           RESULT: ${{ needs.container-base-matrix.result }}
         run: test "$RESULT" = success
 
-  test:
+  git-fetch-quota:
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+      # These security tests require real kernel mounts; inability to mount fails
+      # this gate rather than silently skipping quota enforcement coverage.
+      # Only the fixture mount/umount commands use sudo; tox stays runner-owned.
+      - name: Git fetch kernel quota gate
+        run: uvx --with-requirements ci/tox-requirements.txt tox -e git-fetch-quota
+
+  # 3.12 is the interpreter pinned for local environments and container images;
+  # 3.13 proves the `requires-python = ">=3.12"` floor still holds forward.
+  test-matrix:
+    runs-on: ubuntu-24.04
+    # Covers the sequential per-step budgets below (install 10 + create 15 +
+    # unit 15) plus checkout and service startup, so the job cannot cut a step
+    # short before that step's own timeout fires.
+    timeout-minutes: 45
+    needs: git-fetch-quota
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13"]
     services:
       postgres:
         image: mirror.gcr.io/library/postgres:16@sha256:ca0bd484cb98bf4b24eb1010e73fb3fcbd6714d240fbc1a10eea5b7dbecb641d
@@ -70,13 +95,73 @@ jobs:
           --health-retries 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
-      # These security tests require real kernel mounts; inability to mount fails
-      # this gate rather than silently skipping quota enforcement coverage.
-      # Only the fixture mount/umount commands use sudo; tox stays runner-owned.
-      - name: Git fetch kernel quota gate
-        run: uvx --with-requirements ci/tox-requirements.txt tox -e git-fetch-quota
-      - run: uvx --with-requirements ci/tox-requirements.txt tox -e unit
+      # Leave setup-uv's `python-version` unset: it is part of the uv cache key,
+      # so pinning it per matrix entry would throw away the shared warm cache
+      # and re-download every locked dependency. Provision the extra
+      # interpreter here instead; tox selects it via `testenv.base_python`.
+      - name: Install Python ${{ matrix.python-version }}
+        timeout-minutes: 10
+        run: uv python install ${{ matrix.python-version }}
+      # tox.ini pins base_python to 3.12; the override selects the matrix
+      # interpreter so both entries share one environment definition.
+      - name: Create unit environment (Python ${{ matrix.python-version }})
+        timeout-minutes: 15
+        run: >-
+          uvx --with-requirements ci/tox-requirements.txt
+          tox r -e unit --notest -v
+          -x testenv.base_python=python${{ matrix.python-version }}
+      - name: Unit tests (Python ${{ matrix.python-version }})
+        timeout-minutes: 15
+        env:
+          PYTHONFAULTHANDLER: "1"
+          UNIT_LOG: /tmp/unit-${{ matrix.python-version }}.log
+          WATCHDOG_MARKER: /tmp/unit-${{ matrix.python-version }}.watchdog
+        run: |
+          # Run pytest in its own process group so the watchdog can stack-dump
+          # the controller and every xdist worker if the suite stops making
+          # progress; a silent 70-minute stall is currently indistinguishable
+          # from a slow run in the job log. The 13-minute deadline stays inside
+          # this step's 15-minute timeout, which remains the outer bound.
+          set -m
+          uvx --with-requirements ci/tox-requirements.txt \
+            tox r -e unit --skip-env-install \
+              -x testenv.base_python=python${{ matrix.python-version }} \
+              -- -v --durations=15 --durations-min=60 > "$UNIT_LOG" 2>&1 &
+          suite=$!
+          (
+            sleep 780
+            : > "$WATCHDOG_MARKER"
+            echo "[watchdog] unit suite exceeded 13m; dumping thread stacks" >> "$UNIT_LOG"
+            kill -ABRT -- -"$suite" 2>/dev/null || kill -ABRT "$suite" 2>/dev/null || true
+            sleep 20
+            kill -KILL -- -"$suite" 2>/dev/null || true
+          ) &
+          watchdog=$!
+          rc=0
+          wait "$suite" || rc=$?
+          if [[ -e "$WATCHDOG_MARKER" ]]; then
+            # The abort already ran: wait for the delayed SIGKILL so processes
+            # that survived it are reaped instead of outliving the step.
+            wait "$watchdog" || true
+          else
+            kill "$watchdog" 2>/dev/null || true
+          fi
+          echo "::group::unit suite log (tail)"
+          tail -n 200 "$UNIT_LOG"
+          echo "::endgroup::"
+          exit "$rc"
+      # The step log shows only the tail; keep the whole run for stall triage.
+      - name: Upload unit suite log
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unit-log-${{ matrix.python-version }}
+          path: /tmp/unit-${{ matrix.python-version }}.log
+          retention-days: 7
+          if-no-files-found: warn
       - name: Fail if git reports dirty
         run: |
           if [[ -n $(git status -s) ]]; then
@@ -84,6 +169,20 @@ jobs:
             git status -s
             exit 1
           fi
+
+  # Keep the `test` job ID/name for required branch protection.
+  test:
+    runs-on: ubuntu-24.04
+    needs: [git-fetch-quota, test-matrix]
+    if: always()
+    steps:
+      - name: Verify kernel quota gate and unit matrix passed
+        env:
+          QUOTA: ${{ needs.git-fetch-quota.result }}
+          MATRIX: ${{ needs.test-matrix.result }}
+        # Single command so the gate stays a one-line check rather than an
+        # inline script; the step environment above names the failing side.
+        run: '[[ "$QUOTA" == success && "$MATRIX" == success ]]'
 
   integration-matrix:
     runs-on: ubuntu-24.04

@@ -140,7 +140,7 @@ git remote add upstream https://github.com/ansible/apme.git
 
 ```bash
 # Install tox (sole developer orchestration tool)
-uv tool install tox --with tox-uv
+uv tool install --python 3.12 --with-requirements ci/tox-requirements.txt tox
 
 # Install prek (git hooks)
 uv tool install prek

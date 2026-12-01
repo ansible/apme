@@ -8,7 +8,7 @@ The pod includes an **otel-collector** sidecar that receives OTLP metrics from E
 
 - Podman
 - Run all commands from the **repo root** (or use absolute paths)
-- **Recommended**: use tox (`uv tool install tox --with tox-uv`) — see `docs/guides/DEVELOPMENT.md`
+- **Recommended**: use tox (`uv tool install --python 3.12 --with-requirements ci/tox-requirements.txt tox`) — see `docs/guides/DEVELOPMENT.md`
 
 ## Build and start
 

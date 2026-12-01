@@ -16,7 +16,7 @@
 
 ```bash
 # tox — sole developer orchestration tool (ADR-047)
-uv tool install tox==4.64.9 --with tox-uv==1.36.1
+uv tool install --python 3.12 --with-requirements ci/tox-requirements.txt tox
 
 # prek — git hooks (runs automatically on commit)
 uv tool install prek
@@ -24,6 +24,15 @@ prek install
 
 # Install the project (makes `apme` CLI available locally)
 uv sync --extra dev --extra gateway
+```
+
+The tox environments use Python 3.12. Python test suites install project dependencies from `uv.lock`. The tool install above uses the same requirements file as CI.
+
+CI runs `tox -e unit` on Python 3.12 and 3.13. To check another interpreter locally, install it first — tox resolves `base_python` from the interpreters it can find — then override the pinned `base_python` for one run:
+
+```bash
+uv python install 3.13
+uvx --with-requirements ci/tox-requirements.txt tox -e unit -x testenv.base_python=python3.13
 ```
 
 ### Verify setup

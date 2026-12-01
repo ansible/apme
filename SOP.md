@@ -54,7 +54,7 @@ Artifacts live in `.sdlc/specs/REQ-NNN-name/` with requirement.md, design.md, co
 
 **Full details:** [conventions.md](.sdlc/context/conventions.md)
 
-Python 3.11+, Ruff formatting (88 chars), mypy strict, Google-style docstrings enforced by pydoclint. Type hints on all function signatures. Use `ruamel.yaml` for YAML (round-trip mode for writes to preserve comments). Custom exception hierarchy (`APMEError` subclasses). Structured logging via `structlog` with `[REDACTED]` for secrets.
+Python 3.12+, Ruff formatting (88 chars), mypy strict, Google-style docstrings enforced by pydoclint. Type hints on all function signatures. Use `ruamel.yaml` for YAML (round-trip mode for writes to preserve comments). Custom exception hierarchy (`APMEError` subclasses). Structured logging via `structlog` with `[REDACTED]` for secrets.
 
 ### Testing Discipline
 
@@ -88,7 +88,7 @@ apme daemon stop            # after testing
 
 Never invoke `pytest`, `ruff`, `mypy`, or `prek` directly. The one exception is `apme daemon stop` for test isolation (see Section 3).
 
-Setup: `uv tool install tox --with tox-uv`, then `uv tool install prek && prek install` for git hooks.
+Setup: `uv tool install --python 3.12 --with-requirements ci/tox-requirements.txt tox`, then `uv tool install prek && prek install` for git hooks.
 
 ---
 
