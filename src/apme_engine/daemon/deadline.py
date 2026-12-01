@@ -206,54 +206,6 @@ def estimate_ai_budget(
     return _clamp_budget(raw, min_budget=min_budget, max_budget=max_budget)
 
 
-def estimate_operation_budget(
-    *,
-    ai_node_count: int = 0,
-    concurrency: int | None = None,
-    per_call_timeout: int | None = None,
-    max_ai_attempts: int = 2,
-    violation_count: int = 0,
-    scan_base: int | None = None,
-    min_budget: int | None = None,
-    max_budget: int | None = None,
-) -> int:
-    """Estimate combined budget (non-AI + AI when nodes present).
-
-    Prefer ``estimate_non_ai_budget`` / ``estimate_ai_budget`` for phase-aware
-    enforcement.
-
-    Args:
-        ai_node_count: Distinct graph nodes requiring AI.
-        concurrency: Parallel AI calls (default env).
-        per_call_timeout: Per-call timeout seconds (default env).
-        max_ai_attempts: AI resubmission cap.
-        violation_count: Violation count for tier1 margin estimate.
-        scan_base: Override scan base seconds.
-        min_budget: Override minimum budget floor.
-        max_budget: Override maximum budget ceiling.
-
-    Returns:
-        Clamped combined operation budget in seconds.
-    """
-    non_ai = estimate_non_ai_budget(
-        violation_count=violation_count,
-        scan_base=scan_base,
-        min_budget=min_budget,
-        max_budget=max_budget,
-    )
-    if ai_node_count <= 0:
-        return non_ai
-    ai = estimate_ai_budget(
-        ai_node_count=ai_node_count,
-        concurrency=concurrency,
-        per_call_timeout=per_call_timeout,
-        max_ai_attempts=max_ai_attempts,
-        min_budget=min_budget,
-        max_budget=max_budget,
-    )
-    return _clamp_budget(non_ai + ai, min_budget=min_budget, max_budget=max_budget)
-
-
 def operation_deadline_mono(
     *,
     operation_started_at: float,

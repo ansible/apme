@@ -26,7 +26,6 @@ from apme_gateway.db.models import (
     Scan,
     ScanCollection,
     ScanGraph,
-    ScanLog,
     ScanManifest,
     ScanPatch,
     ScanPythonPackage,
@@ -517,44 +516,6 @@ async def project_trend(
     return list(result.scalars().all())
 
 
-async def project_top_violations(
-    db: AsyncSession,
-    project_id: str,
-    *,
-    limit: int = 10,
-) -> list[tuple[str, int]]:
-    """Return the most frequent rule violations for a project's latest scan.
-
-    Uses the latest scan regardless of ``scan_type`` — see
-    :func:`project_violations` for rationale.
-
-    Args:
-        db: Active async database session.
-        project_id: UUID of the project.
-        limit: Maximum rules.
-
-    Returns:
-        List of (rule_id, count) tuples.
-    """
-    latest_scan_stmt = (
-        select(Scan.scan_id).where(Scan.project_id == project_id).order_by(Scan.created_at.desc()).limit(1)
-    )
-    latest_result = await db.execute(latest_scan_stmt)
-    latest_scan_id = latest_result.scalar_one_or_none()
-    if latest_scan_id is None:
-        return []
-
-    stmt = (
-        select(Violation.rule_id, func.count().label("cnt"))
-        .where(Violation.scan_id == latest_scan_id)
-        .group_by(Violation.rule_id)
-        .order_by(func.count().desc())
-        .limit(limit)
-    )
-    result = await db.execute(stmt)
-    return [(row[0], row[1]) for row in result.all()]
-
-
 async def link_scan_to_project(
     db: AsyncSession,
     scan_id: str,
@@ -961,36 +922,6 @@ async def scan_count(db: AsyncSession, *, session_id: str | None = None) -> int:
         stmt = stmt.where(Scan.session_id == session_id)
     result = await db.execute(stmt)
     return int(result.scalar_one())
-
-
-async def get_scan_logs(db: AsyncSession, scan_id: str) -> list[ScanLog]:
-    """Return logs for a specific scan.
-
-    Args:
-        db: Active async database session.
-        scan_id: The UUID of the scan.
-
-    Returns:
-        List of ScanLog entries.
-    """
-    stmt = select(ScanLog).where(ScanLog.scan_id == scan_id).order_by(ScanLog.id)
-    result = await db.execute(stmt)
-    return list(result.scalars().all())
-
-
-async def get_proposals(db: AsyncSession, scan_id: str) -> list[Proposal]:
-    """Return proposals for a specific scan.
-
-    Args:
-        db: Active async database session.
-        scan_id: The UUID of the scan.
-
-    Returns:
-        List of Proposal entries.
-    """
-    stmt = select(Proposal).where(Proposal.scan_id == scan_id).order_by(Proposal.id)
-    result = await db.execute(stmt)
-    return list(result.scalars().all())
 
 
 async def session_trend(db: AsyncSession, session_id: str) -> list[Scan]:
@@ -2085,29 +2016,6 @@ async def get_rule_stats(db: AsyncSession) -> dict[str, object]:
 # ---------------------------------------------------------------------------
 
 
-async def store_patched_files(
-    db: AsyncSession,
-    scan_id: str,
-    files: dict[str, bytes],
-) -> int:
-    """Persist full patched file content for async PR creation (ADR-050).
-
-    Args:
-        db: Active async database session.
-        scan_id: UUID of the owning scan (activity).
-        files: Mapping of relative path → file content bytes.
-
-    Returns:
-        Number of files stored.
-    """
-    count = 0
-    for path, content in files.items():
-        db.add(PatchedFile(scan_id=scan_id, path=path, content=content))
-        count += 1
-    await db.commit()
-    return count
-
-
 async def get_patched_files(
     db: AsyncSession,
     scan_id: str,
@@ -2205,58 +2113,6 @@ async def record_scan_scm_publish(
 
     await db.commit()
     return ScmPublishRecord(found=True, pr_url=stored_pr_url)
-
-
-async def set_scan_pr_url(
-    db: AsyncSession,
-    scan_id: str,
-    pr_url: str,
-) -> bool:
-    """Atomically record the PR URL on an activity (ADR-050).
-
-    Production submit uses ``record_scan_scm_publish`` so branch and
-    commit SHA are stamped with the PR. This helper remains for
-    PR-only compare-and-set callers (tests and ADR-062 flush).
-
-    Uses a compare-and-set update (``WHERE pr_url IS NULL``) so that
-    concurrent requests cannot both succeed — the second caller gets
-    ``False`` and should return 409.
-
-    On success, flushes **this scan's** ephemeral proposal working set
-    (ADR-062 publish flush) so publishing one activity cannot wipe another
-    open remediate review for the same project.
-
-    Args:
-        db: Active async database session.
-        scan_id: UUID of the scan (activity).
-        pr_url: Web URL of the created pull request.
-
-    Returns:
-        True if the scan row was found and updated, False if it was
-        already set or the scan does not exist.
-    """
-    from apme_gateway.proposals.flush import flush_proposals_for_scan  # noqa: PLC0415
-
-    # Single compare-and-set UPDATE with RETURNING — avoids a stale ORM
-    # instance when expire_on_commit=False (select-then-update hazard).
-    stmt = (
-        update(Scan)
-        .where(Scan.scan_id == scan_id, Scan.pr_url.is_(None))
-        .values(pr_url=pr_url)
-        .returning(Scan.project_id)
-    )
-    result = await db.execute(stmt)
-    row = result.first()
-    if row is None:
-        await db.commit()
-        return False
-
-    project_id = row[0] or ""
-    # Publish flush is scan-scoped so PR on activity A cannot wipe an open
-    # remediate working set on activity B for the same project.
-    await flush_proposals_for_scan(db, scan_id, project_id=project_id)
-    await db.commit()
-    return True
 
 
 # ---------------------------------------------------------------------------

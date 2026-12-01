@@ -6,7 +6,7 @@ import io
 import json
 import tarfile
 import zipfile
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import yaml
 
@@ -18,9 +18,6 @@ from galaxy_proxy.metadata import (
     sha256_digest,
 )
 from galaxy_proxy.naming import dist_info_dirname, wheel_filename
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 GALAXY_META_FILES = {"FILES.json"}
 
@@ -92,23 +89,6 @@ def collection_to_wheel(
 
     whl_name = wheel_filename(namespace, name, version)
     return whl_name, wheel_buf.getvalue()
-
-
-def tarball_to_wheel_file(tarball_path: Path, output_dir: Path) -> Path:
-    """Convert a Galaxy tarball file to a wheel file on disk.
-
-    Args:
-        tarball_path: Path to the collection ``.tar.gz`` archive.
-        output_dir: Directory where the ``.whl`` file will be written.
-
-    Returns:
-        Path to the written .whl file.
-    """
-    tarball_data = tarball_path.read_bytes()
-    whl_name, whl_data = tarball_to_wheel(tarball_data)
-    output_path = output_dir / whl_name
-    output_path.write_bytes(whl_data)
-    return output_path
 
 
 def _extract_tarball(tarball_data: bytes) -> tuple[dict[str, Any], dict[str, bytes]]:

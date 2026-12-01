@@ -25,7 +25,7 @@ from apme_gateway.scan.driver import (
     derive_session_id,
     fetch_remote_head,
     get_clone_head,
-    run_project_scan,
+    run_project_operation,
 )
 from apme_gateway.scm.redaction import redact_credentials
 from apme_gateway.scm.tokens import select_usable_scm_token
@@ -211,8 +211,8 @@ async def _async_iter(
 
 
 @pytest.mark.asyncio  # type: ignore[untyped-decorator]
-async def test_run_project_scan_full_flow() -> None:
-    """Verify run_project_scan clones, chunks, and streams FixSession (check mode)."""
+async def test_run_project_operation_check_flow() -> None:
+    """Verify the check operation clones, chunks, and streams FixSession (check mode)."""
     mock_chunks = [engine_pb2.ScanChunk(last=True, scan_id="test-scan")]
 
     progress_events: list[object] = []
@@ -250,12 +250,13 @@ async def test_run_project_scan_full_flow() -> None:
             "apme_gateway.scan.driver.engine_pb2_grpc.EngineStub",
             return_value=mock_stub,
         ):
-            scan_id, result, commit_sha = await run_project_scan(
+            scan_id, result, commit_sha = await run_project_operation(
                 project_id="test-proj",
                 repo_url="https://github.com/test/repo.git",
                 branch="main",
                 engine_address="127.0.0.1:50051",
                 progress_callback=track_progress,
+                remediate=False,
             )
 
         mock_clone.assert_called_once()

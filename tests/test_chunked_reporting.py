@@ -2,13 +2,44 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+from unittest.mock import AsyncMock, MagicMock, patch
+
 from apme.v1 import common_pb2, engine_pb2, reporting_pb2
 from apme_engine.daemon.chunked_reporting import (
     UNARY_MAX_BYTES,
     needs_streaming,
     yield_fix_completed_chunks,
 )
-from apme_gateway.grpc_reporting.servicer import _reassemble_fix_completed
+from apme_gateway.grpc_reporting.servicer import ReportingServicer
+
+
+async def _run_report_stream(chunks: list[reporting_pb2.FixCompletedChunk]) -> reporting_pb2.FixCompletedEvent:
+    """Run production reassembly and capture the event at the persistence boundary.
+
+    Args:
+        chunks: Wire chunks to deliver to the reporting RPC.
+
+    Returns:
+        The reassembled reporting event.
+    """
+
+    async def stream() -> AsyncIterator[reporting_pb2.FixCompletedChunk]:
+        for chunk in chunks:
+            yield chunk
+
+    servicer = ReportingServicer()
+    context = MagicMock()
+    context.abort = AsyncMock()
+    with patch.object(servicer, "_persist_fix_completed", new_callable=AsyncMock) as persist:
+        await servicer.ReportFixCompletedStream(stream(), context)
+    context.abort.assert_not_called()
+    persist.assert_awaited_once()
+    call = persist.await_args
+    assert call is not None
+    event = call.args[0]
+    assert isinstance(event, reporting_pb2.FixCompletedEvent)
+    return event
 
 
 def _violation(i: int, pad: str = "") -> common_pb2.Violation:
@@ -87,7 +118,7 @@ def test_yield_fragments_content_graph_json() -> None:
     assert chunks[-1].last is True
 
 
-def test_yield_fragments_individually_oversized_violation() -> None:
+async def test_yield_fragments_individually_oversized_violation() -> None:
     """A single repeated item larger than a frame uses serialized fragments."""
     event = reporting_pb2.FixCompletedEvent(
         scan_id="large-item",
@@ -102,11 +133,11 @@ def test_yield_fragments_individually_oversized_violation() -> None:
     assert all(chunk.HasField("serialized_event_fragment") for chunk in chunks)
     assert all(chunk.ByteSize() <= 100 for chunk in chunks)
     assert chunks[-1].last is True
-    rebuilt = _reassemble_fix_completed(chunks)
+    rebuilt = await _run_report_stream(chunks)
     assert rebuilt == event
 
 
-def test_yield_fragments_oversized_manifest_header() -> None:
+async def test_yield_fragments_oversized_manifest_header() -> None:
     """A manifest that cannot fit in the first frame uses wire fragments."""
     event = reporting_pb2.FixCompletedEvent(
         scan_id="large-manifest",
@@ -120,11 +151,11 @@ def test_yield_fragments_oversized_manifest_header() -> None:
     assert chunks
     assert all(chunk.HasField("serialized_event_fragment") for chunk in chunks)
     assert all(chunk.ByteSize() <= 100 for chunk in chunks)
-    rebuilt = _reassemble_fix_completed(chunks)
+    rebuilt = await _run_report_stream(chunks)
     assert rebuilt == event
 
 
-def test_reassemble_round_trip() -> None:
+async def test_reassemble_round_trip() -> None:
     """Chunk then reassemble restores the original event fields."""
     event = reporting_pb2.FixCompletedEvent(
         scan_id="rt",
@@ -142,8 +173,7 @@ def test_reassemble_round_trip() -> None:
         report=engine_pb2.FixReport(fixed=1),
     )
     chunks = list(yield_fix_completed_chunks(event, chunk_max_bytes=50))
-    rebuilt = _reassemble_fix_completed(chunks)
-    assert rebuilt is not None
+    rebuilt = await _run_report_stream(chunks)
     assert rebuilt.scan_id == "rt"
     assert rebuilt.session_id == "sess-rt"
     assert rebuilt.project_path == "/proj"
@@ -156,7 +186,7 @@ def test_reassemble_round_trip() -> None:
     assert rebuilt.report.fixed == 1
 
 
-def test_header_strips_nested_report_violations() -> None:
+async def test_header_strips_nested_report_violations() -> None:
     """Report-nested violations must not ride along in the stream header.
 
     Regression test: _header_from_event copied event.report wholesale, so the
@@ -188,8 +218,7 @@ def test_header_strips_nested_report_violations() -> None:
     # (Before the strip this exceeds 8 KiB with ~44 KiB of nested copies.)
     assert chunks[0].ByteSize() < 8 * 1024
     # Round-trip preserves the top-level payload and scalar report fields.
-    rebuilt = _reassemble_fix_completed(chunks)
-    assert rebuilt is not None
+    rebuilt = await _run_report_stream(chunks)
     assert len(rebuilt.remaining_violations) == 4
     assert rebuilt.report.fixed == 2
     assert not rebuilt.report.remaining_violations
