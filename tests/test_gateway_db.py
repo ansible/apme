@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import pytest
+from sqlalchemy import text
 
-from apme_gateway.db import get_session
+from apme_gateway.db import close_db, get_engine, get_session, init_db, reset_db
 from apme_gateway.db import queries as q
-from apme_gateway.db.models import Proposal, Scan, ScanLog, Session, Violation
+from apme_gateway.db.models import Project, Proposal, Scan, ScanLog, Session, Violation
 
 pytestmark = pytest.mark.usefixtures("gateway_db")
 
@@ -338,3 +339,79 @@ async def test_ai_acceptance() -> None:
     assert rejected == 2  # rejected + declined
     assert pending == 1
     assert 0.78 < avg_conf < 0.80
+
+
+async def test_startup_upgrades_existing_postgresql_schema_once() -> None:
+    """Startup preserves legacy data, and lookups repair URLs changed after the upgrade."""
+    async with get_session() as db:
+        db.add(
+            Project(id="old-project", name="Old project", repo_url="https://example.com/team/repo.git", created_at="t0")
+        )
+        await db.commit()
+    await _seed_session()
+    await _seed_scan()
+    url = get_engine().url.render_as_string(hide_password=False)
+    async with get_engine().begin() as conn:
+        await conn.execute(text("UPDATE scans SET project_id = 'old-project' WHERE scan_id = 'scan-1'"))
+        await conn.execute(text("DROP TABLE apme_schema_migrations"))
+        await conn.execute(text("ALTER TABLE projects DROP COLUMN normalized_repo_url"))
+        await conn.execute(text("ALTER TABLE scans DROP COLUMN pr_url"))
+        await conn.execute(text("DROP INDEX uq_notifications_scan_id_type"))
+        await conn.execute(
+            text(
+                """
+                CREATE UNIQUE INDEX uq_notifications_scan_id_type
+                ON notifications (scan_id, type) WHERE scan_id IS NOT NULL
+                """
+            )
+        )
+
+    await close_db()
+    await init_db(url)
+    async with get_engine().begin() as conn:
+        assert list(await conn.scalars(text("SELECT version FROM apme_schema_migrations"))) == [1]
+        project = (
+            await conn.execute(text("SELECT name, normalized_repo_url FROM projects WHERE id = 'old-project'"))
+        ).one()
+        assert tuple(project) == ("Old project", "https://example.com/team/repo")
+        scan = (await conn.execute(text("SELECT project_id, pr_url FROM scans WHERE scan_id = 'scan-1'"))).one()
+        assert tuple(scan) == ("old-project", None)
+        assert (
+            await conn.scalar(
+                text(
+                    "SELECT indisunique AND indpred IS NULL FROM pg_index "
+                    "WHERE indexrelid = 'uq_notifications_scan_id_type'::regclass"
+                )
+            )
+            is True
+        )
+        # A legacy backfill rerun would overwrite this value.
+        await conn.execute(text("UPDATE projects SET normalized_repo_url = 'changed-after-upgrade'"))
+
+    await close_db()
+    await init_db(url)
+    async with get_engine().begin() as conn:
+        assert list(await conn.scalars(text("SELECT version FROM apme_schema_migrations"))) == [1]
+        assert await conn.scalar(text("SELECT normalized_repo_url FROM projects")) == "changed-after-upgrade"
+
+    async with get_session() as db:
+        found = await q.find_project_by_repo_url(db, "https://example.com/team/repo.git")
+        assert found is not None
+        assert found.id == "old-project"
+        await db.refresh(found)
+        assert found.normalized_repo_url == "https://example.com/team/repo"
+
+
+async def test_startup_refuses_newer_schema_before_creating_tables() -> None:
+    """A Gateway with an older migration list leaves a newer schema untouched."""
+    url = get_engine().url.render_as_string(hide_password=False)
+    async with get_engine().begin() as conn:
+        await conn.execute(text("INSERT INTO apme_schema_migrations (version) VALUES (999)"))
+        await conn.execute(text("DROP TABLE rules CASCADE"))
+    try:
+        with pytest.raises(RuntimeError, match="Unsupported Gateway schema migration history"):
+            await init_db(url)
+        async with get_engine().connect() as conn:
+            assert await conn.scalar(text("SELECT to_regclass('rules')")) is None
+    finally:
+        await reset_db()

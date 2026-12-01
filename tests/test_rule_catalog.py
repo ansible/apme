@@ -29,8 +29,9 @@ from apme_engine.rule_catalog import (
 from apme_gateway import db as gateway_db
 from apme_gateway.api.router import _to_rule_detail, _to_rule_list_item
 from apme_gateway.app import create_app
-from apme_gateway.db import _migrate_rules_table, get_session
+from apme_gateway.db import get_session
 from apme_gateway.db import queries as q
+from apme_gateway.db.migrations import _migrate_rules_table
 from apme_gateway.grpc_reporting.servicer import ReportingServicer
 
 
