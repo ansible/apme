@@ -163,8 +163,10 @@ web UI renders appropriate components.
 - **TTL**: Default 30 minutes, configurable via `APME_SESSION_TTL`.
 - **Idle timeout**: `last_activity_at` updated on every command. Background
   reaper runs every 60 seconds.
-- **Expiration warning**: Server sends `ExpirationWarning` at 5 minutes
-  remaining. Client sends `Extend` to reset.
+- **Expiration warning**: While waiting for a command, the server sends
+  `ExpirationWarning` when the remaining idle TTL reaches half the configured
+  TTL, rounded down to whole seconds and capped at five minutes. The client
+  can send `Extend` before expiration to reset the idle timer.
 - **Max sessions**: Configurable limit (default 10). Exceeding returns
   `RESOURCE_EXHAUSTED`.
 - **Max lifetime**: Hard cap (2 hours) prevents indefinite extension.
@@ -373,3 +375,4 @@ empty request after a completed gate is rejected as ambiguous.
 | 2026-03-19 | AI Agent | Accepted: implemented in PR #43. SessionStore, FixSession handler, CLI event loop, and 41 tests in test_session.py. |
 | 2026-03-25 | APME Team | ADR-039 addendum; Neutral section: `ScanStream` removed, `FixSession` for check and remediate; `remediate --check` wording. |
 | 2026-11-16 | Codex | Bind approvals, including empty decline-all requests, to opaque per-gate tokens; retain replay stability and prevent delayed Gate 1 decisions from consuming Gate 2 (#880, #883). |
+| 2026-12-01 | Codex | Emit idle expiration warnings on open streams and bound the wait for close or resume after expiration (PR #959). |

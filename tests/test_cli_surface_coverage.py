@@ -1222,11 +1222,12 @@ def test_apply_dep_scan_flags_strips_env(monkeypatch: pytest.MonkeyPatch) -> Non
     assert (skip_c2, skip_p2) == (False, False)
 
 
-def test_check_full_event_flow(tmp_path: Path) -> None:
+def test_check_full_event_flow(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     """run_check handles created/progress/tier1/proposals/triage/result/expiring/closed.
 
     Args:
         tmp_path: Temporary directory fixture.
+        capsys: Pytest capture fixture.
     """
     from apme_engine.cli.check import run_check
 
@@ -1249,7 +1250,7 @@ def test_check_full_event_flow(tmp_path: Path) -> None:
     expiring = _mk_event("expiring")
     expiring.expiring.ttl_seconds = 30
     closed = _mk_event("closed")
-    events = [created, progress, tier1, proposals, triage, result, expiring, closed]
+    events = [created, progress, tier1, proposals, triage, expiring, result, closed]
     channel = MagicMock()
     stub = MagicMock()
     stub.FixSession.return_value = events
@@ -1263,6 +1264,7 @@ def test_check_full_event_flow(tmp_path: Path) -> None:
         patch("apme_engine.cli.check.engine_pb2_grpc.EngineStub", return_value=stub),
     ):
         run_check(_check_args_ns(str(target), show_suppressed=True))
+    assert "Session expires in 30s" in capsys.readouterr().err
 
 
 def test_check_progress_filtered_and_proposals_with_ids(tmp_path: Path) -> None:
