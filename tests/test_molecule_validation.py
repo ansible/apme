@@ -829,8 +829,8 @@ def test_l115_l119_use_existing_rule_overrides() -> None:
 def test_l115_l119_survive_approval_reconciliation() -> None:
     """Approval reconciliation retains config findings outside the graph ledger."""
     from apme.v1.engine_pb2 import FixReport
-    from apme_engine.daemon.engine_server import _reconcile_after_approval
     from apme_engine.daemon.session import SessionState
+    from apme_engine.daemon.session_approval import _reconcile_after_approval
     from apme_engine.graph.content_graph import ContentGraph
 
     session = SessionState(session_id="molecule-preserve")
@@ -1906,8 +1906,8 @@ def test_unattached_notice_survives_approval_reconciliation() -> None:
     rescan or ledger query can reproduce them.
     """
     from apme.v1.engine_pb2 import FixReport
-    from apme_engine.daemon.engine_server import _reconcile_after_approval
     from apme_engine.daemon.session import SessionState
+    from apme_engine.daemon.session_approval import _reconcile_after_approval
     from apme_engine.graph.content_graph import ContentGraph
 
     notice: ViolationDict = {
