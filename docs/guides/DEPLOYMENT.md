@@ -344,6 +344,13 @@ The Settings page (`/settings`) provides a model picker that queries available A
 | `abbenay-run` | emptyDir | `/tmp/abbenay-run` | Engine + Gateway + Abbenay | rw |
 | `workspace` | CWD (CLI only) | `/workspace` | CLI | rw |
 
+#### Upgrading an existing PostgreSQL Gateway
+
+The first Gateway start applies pending PostgreSQL schema upgrades inside a
+transaction. Concurrent Gateway starts wait for the same schema lock. The
+Gateway records completed versions in `apme_schema_migrations` and applies
+later upgrades in version order. See [ADR-079](../../.sdlc/adrs/ADR-079-version-gateway-schema-migrations.md).
+
 #### Upgrading from SQLite (pre-PostgreSQL-only Gateway)
 
 Podman upgrades rename the database PVC from `apme-gateway-data` to
