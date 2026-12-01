@@ -43,7 +43,16 @@ class GatewayError(RuntimeError):
 class GatewayClient:
     """Small async client for existing versioned Gateway routes."""
 
-    def __init__(self, base_url: str | None = None, client: httpx.AsyncClient | None = None) -> None:  # noqa: DOC101,DOC103,DOC501
+    def __init__(self, base_url: str | None = None, client: httpx.AsyncClient | None = None) -> None:
+        """Initialize Gateway client.
+
+        Args:
+            base_url: Gateway base URL; falls back to APME_GATEWAY_URL env or loopback default.
+            client: Optional externally-owned httpx client; when supplied the caller owns lifecycle.
+
+        Raises:
+            ValueError: If the resolved Gateway URL does not target loopback.
+        """
         configured_url = base_url or os.getenv("APME_GATEWAY_URL") or "http://127.0.0.1:8080"
         self.base_url = configured_url.rstrip("/")
         hostname = urlsplit(self.base_url).hostname
@@ -54,7 +63,7 @@ class GatewayClient:
 
     async def __aenter__(self) -> GatewayClient:
         if self._client is None:
-            self._client = httpx.AsyncClient(base_url=self.base_url, timeout=30.0)
+            self._client = httpx.AsyncClient(base_url=self.base_url, timeout=30.0, trust_env=False)
         return self
 
     async def __aexit__(self, *_exc: object) -> None:

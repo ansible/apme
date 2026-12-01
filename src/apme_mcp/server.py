@@ -143,12 +143,21 @@ async def wait_for_operation(project_id: str, timeout_seconds: int = 30) -> Any:
 
 
 @mcp.tool()
-async def get_project_violations(  # noqa: DOC101,DOC103,DOC201,DOC501
+async def get_project_violations(
     project_id: str,
     limit: int = 50,
     offset: int = 0,
-) -> Any:  # noqa: DOC101,DOC103,DOC201,DOC501,DOC503
-    """Get a page of findings for the latest project scan."""
+) -> Any:
+    """Get a page of findings for the latest project scan.
+
+    Args:
+        project_id: Project identifier.
+        limit: Maximum findings to return (1-500).
+        offset: Zero-based offset into the result set.
+
+    Raises:
+        ValueError: If limit is not between 1 and 500 or offset is negative.
+    """
     if limit < 1 or limit > 500:
         raise ValueError("limit must be between 1 and 500")
     if offset < 0:
