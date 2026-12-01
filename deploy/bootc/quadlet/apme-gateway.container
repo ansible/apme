@@ -3,7 +3,7 @@ Description=APME Gateway (REST + gRPC reporting + persistence)
 After=apme-pod.service
 
 [Container]
-Image=ghcr.io/ansible/apme-gateway:latest
+Image=ghcr.io/ansible/apme-gateway@sha256:c4a14d5c197b23cd733121cbd18655b259ee4e959e3b438f979e8e27be9c56bb
 Pod=apme.pod
 EnvironmentFile=/etc/apme/env/apme.env
 Environment=APME_GATEWAY_GRPC_LISTEN=0.0.0.0:50060

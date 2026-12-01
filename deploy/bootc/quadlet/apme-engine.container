@@ -3,7 +3,7 @@ Description=APME Engine orchestrator
 After=apme-pod.service
 
 [Container]
-Image=ghcr.io/ansible/apme-engine:2026.7.3
+Image=ghcr.io/ansible/apme-engine@sha256:f05fc1f637d7bbc9b6dc46bd09d55cbcfc7b09b86e4fcb000d4e7bb09e26ad6d
 Pod=apme.pod
 EnvironmentFile=/etc/apme/env/apme.env
 Environment=APME_ENGINE_LISTEN=0.0.0.0:50051

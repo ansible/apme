@@ -3,7 +3,7 @@ Description=APME UI (nginx SPA)
 After=apme-pod.service
 
 [Container]
-Image=ghcr.io/ansible/apme-ui:latest
+Image=ghcr.io/ansible/apme-ui@sha256:5c704d9b27e857affdfc9bf0a0f432b2f5899579698d7511a808f12180fb9ed9
 Pod=apme.pod
 
 [Install]

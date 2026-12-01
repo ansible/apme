@@ -3,7 +3,7 @@ Description=APME OPA Validator
 After=apme-pod.service
 
 [Container]
-Image=ghcr.io/ansible/apme-opa:latest
+Image=ghcr.io/ansible/apme-opa@sha256:a3f8467360e3592807185f5d8dac8e1a69516d8101b0b9c16244db49f5e8da48
 Pod=apme.pod
 Environment=APME_OPA_VALIDATOR_LISTEN=0.0.0.0:50054
 

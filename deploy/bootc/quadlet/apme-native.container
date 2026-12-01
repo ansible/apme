@@ -3,7 +3,7 @@ Description=APME Native Validator
 After=apme-pod.service
 
 [Container]
-Image=ghcr.io/ansible/apme-native:latest
+Image=ghcr.io/ansible/apme-native@sha256:93fb8753db8f1fd379e7cfadf3c0e47a81394e6314a791ba728db8200d366895
 Pod=apme.pod
 Environment=APME_NATIVE_VALIDATOR_LISTEN=0.0.0.0:50055
 

@@ -112,26 +112,39 @@ starting APME. The bootc image does **not** include database credentials.
 ```bash
 sudo install -o apme -g apme -m 0600 /usr/share/apme/apme.env.example /etc/apme/env/apme.env
 sudo vi /etc/apme/env/apme.env
-# Set APME_DATABASE_URL and APME_PROXY_ADMIN_TOKEN (required), plus optional API keys
+# Set APME_DATABASE_URL and APME_PROXY_ADMIN_TOKEN.
 sudo systemctl restart apme-pod.service
 ```
 
-Edit `/etc/apme/env/apme.env` on the running VM to change API keys and
-settings:
+Edit `/etc/apme/env/apme.env` on the running VM and restart
+`apme-pod.service` to apply configuration changes.
 
-```bash
-# Example: enable AI provider
-sudo vi /etc/apme/env/apme.env
-# Set OPENROUTER_API_KEY, APME_AI_MODEL, etc.
-sudo systemctl restart apme-pod.service
-```
+### Optional AI remediation
+
+The bootc image does not deploy Abbenay. To enable AI remediation, provision
+Abbenay separately, configure its providers and credentials there, and make its
+gRPC endpoint accessible to the Engine container. Set `APME_ABBENAY_ADDR` in
+`/etc/apme/env/apme.env` and supply a model when requesting AI remediation or
+set `APME_AI_MODEL` as the default.
+
+If Abbenay requires consumer authentication, set `APME_ABBENAY_TOKEN` in the
+same environment file to the token configured for the Engine in Abbenay's
+`consumers` section. Token-authenticated gRPC requires a Unix socket or TLS.
+For a Unix endpoint, mount its socket directory into the Engine container.
+
+The [Abbenay guide](../../docs/guides/ABBENAY_AI.md) shows the shared Unix
+socket and separate Gateway HTTP admin configuration used by the reference
+Podman deployment.
 
 ### Container Images
 
-The shipped quadlet files use fixed image references (e.g.
-`ghcr.io/ansible/apme-engine:2026.7.3`). Prefer a digest pin in production
-(`ghcr.io/ansible/apme-engine@sha256:…`). To use different images or tags,
-edit the quadlet files under `/usr/share/containers/systemd/` and run
+The shipped Quadlets pin the ten APME `2026.10.4` application images by their
+multi-platform manifest digests. When updating the bundled release, resolve
+each new release tag to its manifest digest after the images are published and
+update all ten `Image=` entries together.
+
+To override an image, copy its Quadlet from `/usr/share/containers/systemd/`
+to `/etc/containers/systemd/`, update its `Image=` entry, and run
 `systemctl daemon-reload && systemctl restart apme-pod.service`.
 
 When upgrading only the Gateway image, wait for the Gateway to start, then
@@ -149,10 +162,11 @@ catalog during normal startup and does not need a separate restart.
 
 | Variable | Purpose |
 |----------|---------|
-| `APME_AI_MODEL` | AI model for Abbenay (empty = disabled) |
+| `APME_DATABASE_URL` | Required external PostgreSQL connection URL |
 | `APME_PROXY_ADMIN_TOKEN` | Required shared ASCII admin token for Engine, Gateway, and Galaxy Proxy |
-| `OPENROUTER_API_KEY` | API key for OpenRouter |
-| `VERTEX_ANTHROPIC_API_KEY` | API key for Vertex AI |
+| `APME_ABBENAY_ADDR` | Optional gRPC endpoint of a separately provisioned Abbenay service |
+| `APME_ABBENAY_TOKEN` | Engine gRPC consumer token required when Abbenay enforces consumer authentication |
+| `APME_AI_MODEL` | Optional default model for requests that enable AI |
 | `APME_FEEDBACK_ENABLED` | Enable Gateway feedback feature |
 | `APME_FEEDBACK_GITHUB_REPO` | GitHub repo for feedback issues |
 | `APME_FEEDBACK_GITHUB_TOKEN` | GitHub token for feedback |
@@ -281,13 +295,15 @@ Check that images are available locally:
 podman images | grep apme
 ```
 
-If images are missing, pull them:
+If the Engine image is missing, pull the image specified in its override
+Quadlet when present. Otherwise, use the shipped Quadlet:
 
 ```bash
-podman pull ghcr.io/ansible/apme-engine:2026.7.3
-# Or pin an immutable digest:
-# podman pull ghcr.io/ansible/apme-engine@sha256:<digest>
-# ... repeat for each service
+quadlet=/etc/containers/systemd/apme-engine.container
+if [ ! -f "$quadlet" ]; then
+  quadlet=/usr/share/containers/systemd/apme-engine.container
+fi
+sudo podman pull "$(sed -n 's/^Image=//p' "$quadlet")"
 ```
 
 ### Port conflicts

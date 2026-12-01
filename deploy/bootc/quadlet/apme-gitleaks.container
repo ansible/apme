@@ -3,7 +3,7 @@ Description=APME Gitleaks Validator
 After=apme-pod.service
 
 [Container]
-Image=ghcr.io/ansible/apme-gitleaks:latest
+Image=ghcr.io/ansible/apme-gitleaks@sha256:adee061d4714c3e1073de7f40203bf71495355575480f56c4eda8dd2b46f1fd2
 Pod=apme.pod
 Environment=APME_GITLEAKS_VALIDATOR_LISTEN=0.0.0.0:50056
 
