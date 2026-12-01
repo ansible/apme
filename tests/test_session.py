@@ -37,6 +37,7 @@ from apme.v1.engine_pb2 import (
     SessionResult,
     Tier1Summary,
 )
+from apme_engine.daemon import session_approval
 from apme_engine.daemon.session import (
     _DEFAULT_TTL,
     _MAX_LIFETIME,
@@ -45,6 +46,7 @@ from apme_engine.daemon.session import (
     SessionState,
     SessionStore,
 )
+from apme_engine.daemon.session_approval import SessionApproval
 from apme_engine.engine.models import ViolationDict
 
 # ---------------------------------------------------------------------------
@@ -502,12 +504,10 @@ class TestSessionStoreReaper:
 
 
 class TestSessionApplyApproved:
-    """Unit tests for _session_apply_approved."""
+    """Unit tests for applying approval decisions."""
 
     def test_full_approval_sets_complete(self) -> None:
         """Approving all proposals marks session complete and clears proposals."""
-        from apme_engine.daemon.engine_server import EngineServicer
-
         session = SessionState(session_id="test")
         session.proposals = {
             "t2-0000": Proposal(
@@ -521,15 +521,13 @@ class TestSessionApplyApproved:
         session.status = 1
         session.working_files = {"t.yml": b"old content"}
 
-        applied, _ = EngineServicer._session_apply_approved(session, {"t2-0000"})
+        applied, _ = SessionApproval.apply(session, {"t2-0000"})
         assert applied == 1
         assert session.status == 3  # COMPLETE
         assert session.proposals == {}
 
     def test_partial_approval_completes_session(self) -> None:
         """Partial approval completes and stashes unapproved proposals for telemetry."""
-        from apme_engine.daemon.engine_server import EngineServicer
-
         session = SessionState(session_id="test")
         session.proposals = {
             "p1": Proposal(id="p1", file="a.yml", rule_id="L001", before_text="old1", after_text="new1"),
@@ -538,7 +536,7 @@ class TestSessionApplyApproved:
         session.status = 1
         session.working_files = {"a.yml": b"old1", "b.yml": b"old2"}
 
-        applied, _ = EngineServicer._session_apply_approved(session, {"p1"})
+        applied, _ = SessionApproval.apply(session, {"p1"})
         assert applied == 1
         assert session.status == 3  # COMPLETE after approval processing
         assert session.proposals == {}
@@ -546,8 +544,6 @@ class TestSessionApplyApproved:
 
     def test_approval_modifies_working_files(self) -> None:
         """Approved proposal replaces before_text with after_text in working_files."""
-        from apme_engine.daemon.engine_server import EngineServicer
-
         session = SessionState(session_id="test")
         session.proposals = {
             "p1": Proposal(
@@ -561,7 +557,7 @@ class TestSessionApplyApproved:
         session.status = 1
         session.working_files = {"test.yml": b"hello world"}
 
-        EngineServicer._session_apply_approved(session, {"p1"})
+        SessionApproval.apply(session, {"p1"})
         assert session.working_files["test.yml"] == b"goodbye world"
 
 
@@ -660,7 +656,7 @@ class TestWorkingFilesKey:
         Args:
             tmp_path: Pytest temporary directory fixture.
         """
-        from apme_engine.daemon.engine_server import _working_files_key
+        from apme_engine.daemon.session_approval import _working_files_key
 
         abs_path = str(tmp_path / "playbooks" / "main.yml")
         assert _working_files_key(tmp_path, abs_path) == "playbooks/main.yml"
@@ -671,13 +667,13 @@ class TestWorkingFilesKey:
         Args:
             tmp_path: Pytest temporary directory fixture.
         """
-        from apme_engine.daemon.engine_server import _working_files_key
+        from apme_engine.daemon.session_approval import _working_files_key
 
         assert _working_files_key(tmp_path, "roles/x.yml") == "roles/x.yml"
 
     def test_no_temp_dir_returns_path(self) -> None:
         """Without a temp root the raw path is preserved."""
-        from apme_engine.daemon.engine_server import _working_files_key
+        from apme_engine.daemon.session_approval import _working_files_key
 
         assert _working_files_key(None, "/abs/file.yml") == "/abs/file.yml"
 
@@ -691,7 +687,7 @@ class TestWritePatchesToTempDir:
         Args:
             tmp_path: Pytest temporary directory fixture.
         """
-        from apme_engine.daemon.engine_server import _write_patches_to_temp_dir
+        from apme_engine.daemon.session_approval import _write_patches_to_temp_dir
         from apme_engine.remediation.graph_engine import FilePatch
 
         patch = FilePatch(path="playbooks/main.yml", original="a\n", patched="b\n", diff="", rule_ids=[])
@@ -704,7 +700,7 @@ class TestWritePatchesToTempDir:
         Args:
             tmp_path: Pytest temporary directory fixture.
         """
-        from apme_engine.daemon.engine_server import _write_patches_to_temp_dir
+        from apme_engine.daemon.session_approval import _write_patches_to_temp_dir
         from apme_engine.remediation.graph_engine import FilePatch
 
         patch = FilePatch(path="../escape.yml", original="a\n", patched="b\n", diff="", rule_ids=[])
@@ -717,7 +713,7 @@ class TestWritePatchesToTempDir:
         Args:
             tmp_path: Pytest temporary directory fixture.
         """
-        from apme_engine.daemon.engine_server import _write_patches_to_temp_dir
+        from apme_engine.daemon.session_approval import _write_patches_to_temp_dir
         from apme_engine.remediation.graph_engine import FilePatch
 
         target = tmp_path / "roles" / "x.yml"
@@ -760,11 +756,11 @@ class TestSessionApprovalGates:
         session = SessionState(session_id="retry-processing", status=1)
         proposal = Proposal(id="p1", file="tasks.yml")
         session.proposals = {"p1": proposal}
-        old_token = server._current_approval_token(session)
+        old_token = session_approval._current_approval_token(session)
         session.reset_partial_run_state()
         session.proposals = {"p1": proposal}
         session.status = 1
-        new_token = server._current_approval_token(session)
+        new_token = session_approval._current_approval_token(session)
         assert new_token != old_token
         servicer = server.EngineServicer()
         events = [
@@ -824,7 +820,7 @@ class TestSessionApprovalGates:
                     proposals=list(_state.proposals.values()),
                     tier=2,
                     status=1,
-                    approval_token=server._current_approval_token(_state),
+                    approval_token=session_approval._current_approval_token(_state),
                 )
             )
 
@@ -1076,7 +1072,7 @@ class TestSessionApprovalGates:
         progressions = {node.node_id: list(node.progression) for node in graph.nodes()}
         working = dict(session.working_files)
         choices = set(pending) if accept else set()
-        write_fn = server._write_files_to_temp_dir
+        write_fn = session_approval._write_files_to_temp_dir
         attempts = 0
 
         def flaky_write(root: Path, files: dict[str, bytes]) -> None:
@@ -1096,9 +1092,9 @@ class TestSessionApprovalGates:
             yield SessionEvent(ai_triage=AiTriageReady(status=4))
 
         servicer = server.EngineServicer()
-        gate_token = server._current_approval_token(session)
+        gate_token = session_approval._current_approval_token(session)
         with (
-            patch.object(server, "_write_files_to_temp_dir", side_effect=flaky_write),
+            patch.object(session_approval, "_write_files_to_temp_dir", side_effect=flaky_write),
             patch.object(server.EngineServicer, "_session_enter_ai_phase", enter_ai),
         ):
             failed = [event async for event in servicer._session_handle_approval(session, choices)]
@@ -1107,7 +1103,7 @@ class TestSessionApprovalGates:
             assert session.status == 1
             assert session.awaiting_tier1_gate
             assert session.proposals == pending
-            assert server._current_approval_token(session) == gate_token
+            assert session_approval._current_approval_token(session) == gate_token
             assert not session.approval_decisions
             assert not session.approved_ids
             assert not session.approved_proposals
@@ -1178,7 +1174,7 @@ class TestSessionApprovalGates:
         loop = asyncio.get_running_loop()
         writing = asyncio.Event()
         release_write = threading.Event()
-        write_fn = server._write_files_to_temp_dir
+        write_fn = session_approval._write_files_to_temp_dir
 
         def slow_write(root: Path, files: dict[str, bytes]) -> None:
             loop.call_soon_threadsafe(writing.set)
@@ -1200,7 +1196,7 @@ class TestSessionApprovalGates:
             return [event async for event in servicer._session_replay_state(session)]
 
         with (
-            patch.object(server, "_write_files_to_temp_dir", side_effect=slow_write) as writer,
+            patch.object(session_approval, "_write_files_to_temp_dir", side_effect=slow_write) as writer,
             patch.object(server.EngineServicer, "_session_enter_ai_phase", enter_ai),
         ):
             first = asyncio.create_task(approve())
@@ -1379,13 +1375,13 @@ class TestSessionApprovalGates:
         loop = asyncio.get_running_loop()
         entered = asyncio.Event()
         released = threading.Event()
-        preview_fn = server._preview_graph_approvals
-        apply_fn = server._apply_node_approval_decisions
+        preview_fn = session_approval._preview_graph_approvals
+        apply_fn = session_approval._apply_node_approval_decisions
         mutation_threads: list[int] = []
 
         def slow_preview(
             s: SessionState, g: ContentGraph, originals: dict[str, str], choices: set[str]
-        ) -> server._GraphApprovalPreview:
+        ) -> session_approval._GraphApprovalPreview:
             loop.call_soon_threadsafe(entered.set)
             assert released.wait(5), "preview was never released"
             return preview_fn(s, g, originals, choices)
@@ -1407,8 +1403,8 @@ class TestSessionApprovalGates:
                 await asyncio.sleep(0.001)
 
         with (
-            patch.object(server, "_preview_graph_approvals", side_effect=slow_preview),
-            patch.object(server, "_apply_node_approval_decisions", side_effect=record_mutations),
+            patch.object(session_approval, "_preview_graph_approvals", side_effect=slow_preview),
+            patch.object(session_approval, "_apply_node_approval_decisions", side_effect=record_mutations),
             patch.object(server.EngineServicer, "_session_build_result", result_event),
         ):
             first = asyncio.create_task(consume())
@@ -1522,7 +1518,7 @@ class TestSessionApprovalGates:
         from dataclasses import replace
 
         from apme.v1.engine_pb2 import Proposal
-        from apme_engine.daemon.engine_server import _apply_graph_approvals
+        from apme_engine.daemon.session_approval import _apply_graph_approvals
         from apme_engine.graph.content_graph import ContentGraph, ContentNode, NodeIdentity, NodeType
         from apme_engine.remediation.graph_engine import Tier1NodeProposal
 
@@ -1663,7 +1659,7 @@ class TestSessionApprovalGates:
 
         dispatch = AsyncMock(return_value=_ValidatorResult(violations=[new]))
         with (
-            patch.object(EngineServicer, "_session_apply_approved", side_effect=apply),
+            patch.object(SessionApproval, "apply", side_effect=apply),
             patch.object(EngineServicer, "_session_build_result", build_result),
             patch("apme_engine.daemon.engine_scan._call_validator", dispatch),
         ):
@@ -1689,7 +1685,7 @@ class TestSessionApprovalGates:
         monkeypatch.delenv("NATIVE_GRPC_ADDRESS", raising=False)
         session = SessionState(session_id="missing-native", working_files={"molecule/default/molecule.yml": b"---"})
         with (
-            patch.object(EngineServicer, "_session_apply_approved", return_value=(1, None)),
+            patch.object(SessionApproval, "apply", return_value=(1, None)),
             pytest.raises(RequiredValidatorDependencyError, match="native not configured"),
         ):
             _ = [event async for event in EngineServicer()._session_handle_approval(session, {"proposal"})]
@@ -1728,7 +1724,7 @@ class TestSessionApprovalGates:
 
         servicer = EngineServicer()
         with (
-            patch.object(EngineServicer, "_session_apply_approved", return_value=(1, None)),
+            patch.object(SessionApproval, "apply", return_value=(1, None)),
             patch("apme_engine.daemon.engine_server._refresh_session_file_violations", refresh),
             patch("apme_engine.daemon.engine_server.emit_fix_completed", emit),
             patch.object(EngineServicer, "_session_enter_ai_phase", enter_ai),
@@ -1758,7 +1754,8 @@ class TestSessionApprovalGates:
             tmp_path: Session directory for the applied playbook.
             run_ai: Whether the continuation should enter the AI gate.
         """
-        from apme_engine.daemon.engine_server import EngineServicer, _write_patches_to_temp_dir
+        from apme_engine.daemon.engine_server import EngineServicer
+        from apme_engine.daemon.session_approval import _write_patches_to_temp_dir
         from apme_engine.remediation.graph_engine import FilePatch as SplicedFilePatch
 
         session = SessionState(session_id="retry-file-write", status=1, temp_dir=tmp_path)
@@ -1786,14 +1783,14 @@ class TestSessionApprovalGates:
         refresh = AsyncMock(side_effect=reassess)
         servicer = EngineServicer()
         with (
-            patch.object(EngineServicer, "_session_apply_approved", return_value=(1, [patch_file])) as apply,
+            patch.object(SessionApproval, "apply", return_value=(1, [patch_file])) as apply,
             patch("apme_engine.daemon.engine_server._write_patches_to_temp_dir", side_effect=write),
             patch("apme_engine.daemon.engine_server._refresh_session_file_violations", refresh),
             patch("apme_engine.daemon.engine_server.emit_fix_completed", new_callable=AsyncMock),
             patch.object(EngineServicer, "_session_enter_ai_phase", enter_ai),
         ):
             with pytest.raises(OSError, match="temporary write failure"):
-                _ = [event async for event in servicer._session_finish_approval(session, {"proposal"}, None)]
+                _ = [event async for event in servicer._approval.finish(session, {"proposal"}, None)]
             assert session.pending_file_reassessment == ("ai" if run_ai else "complete")
             assert session.pending_file_patches == [patch_file]
             assert session.status != 3
@@ -1826,7 +1823,8 @@ class TestSessionApprovalGates:
             fail_write: Fail the first write and resume the pending work.
             splice_conflict: Whether source assembly reports conflicting edits.
         """
-        from apme_engine.daemon.engine_server import EngineServicer, _write_patches_to_temp_dir
+        from apme_engine.daemon.engine_server import EngineServicer
+        from apme_engine.daemon.session_approval import _write_patches_to_temp_dir
         from apme_engine.graph.content_graph import ContentGraph
         from apme_engine.remediation.graph_engine import FilePatch as SplicedFilePatch
         from apme_engine.remediation.graph_engine import SpliceConflictError
@@ -2748,7 +2746,7 @@ class TestSessionGraphRemediate:
         These violations are not stored in the graph ledger, so they must be
         carried in session state across the approval boundary.
         """
-        from apme_engine.daemon.engine_server import _reconcile_after_approval
+        from apme_engine.daemon.session_approval import _reconcile_after_approval
         from apme_engine.engine.models import RemediationClass
         from apme_engine.graph.content_graph import ContentGraph
 

@@ -42,7 +42,7 @@ sequenceDiagram
         CLI->>Engine: ApprovalRequest(approved_ids=[all], approval_token=token)
     end
 
-    Engine->>Engine: _session_apply_approved(approved_ids)
+    Engine->>Engine: SessionApproval.handle(session, approved_ids, approval_token=token)
     Engine-->>CLI: ApprovalAck(applied_count)
     Engine->>Engine: _session_build_result()
     Engine-->>CLI: SessionResult
@@ -151,7 +151,8 @@ Useful for CI pipelines where human review is not practical.
 
 ## Applying Approvals
 
-`EngineServicer._session_apply_approved()` processes the `ApprovalRequest`:
+`SessionApproval.handle()` checks the approval token and prepares the change.
+`SessionApproval.apply()` commits the accepted proposals to the session.
 
 ### Graph-Based Proposals (Tier 1 + AI)
 
@@ -208,7 +209,8 @@ is not offered on Gate 1 node cards.
 
 | File | Key types/functions |
 |------|---------------------|
-| `src/apme_engine/daemon/engine_server.py` | `_session_apply_approved()`, `_build_graph_proposals()`, `_apply_graph_approvals()` |
+| `src/apme_engine/daemon/session_approval.py` | `SessionApproval`, `_apply_graph_approvals()` |
+| `src/apme_engine/daemon/engine_server.py` | `FixSession()`, `_build_graph_proposals()` |
 | `src/apme_engine/cli/remediate.py` | `_interactive_review()`, `_prompt_ynasq()` |
 | `src/apme_engine/cli/check.py` | Auto-decline on `proposals` event |
 | `proto/apme/v1/engine.proto` | `Proposal`, `ProposalsReady`, `ApprovalRequest`, `ApprovalAck` |

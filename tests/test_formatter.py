@@ -830,7 +830,8 @@ class TestForceTagsBlockStyle:
             tmp_path: Parent containing a standalone role named data.
         """
         from apme.v1.common_pb2 import File
-        from apme_engine.daemon.engine_server import EngineServicer, _format_spliced_patches
+        from apme_engine.daemon.engine_server import EngineServicer
+        from apme_engine.daemon.session_approval import _format_spliced_patches
         from apme_engine.remediation.graph_engine import FilePatch
 
         flow = "[{name: first task, custom_module: {}}, {name: second task, custom_module: {}}]\n"

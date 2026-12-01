@@ -42,9 +42,9 @@ iterates over incoming `SessionCommand` messages and dispatches on
 | Command | Action |
 |---------|--------|
 | `upload` | First chunk: `_session_upload_start()` → `SessionCreated`. All chunks: `_session_upload_append()`. Last chunk: `_session_process()`. |
-| `approve` | `_session_apply_approved()` → `ApprovalAck`. If COMPLETE: `_session_build_result()`. |
+| `approve` | `SessionApproval.handle()` emits the acknowledgement and advances the session. |
 | `extend` | `session.touch()` → re-emit `SessionCreated` with refreshed TTL. |
-| `resume` | Lookup session in store → replay state via `_session_replay_state()`. |
+| `resume` | Lookup session in store → replay state via `SessionApproval.replay()`. |
 | `close` | Remove from store → `SessionClosed`. |
 
 ## SessionStore and SessionState

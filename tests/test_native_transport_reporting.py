@@ -128,7 +128,7 @@ async def test_file_refresh_failure_preserves_previous_findings(monkeypatch: pyt
 
 def test_unattached_merge_accepts_line_ranges() -> None:
     """Run-level merging handles and deduplicates line ranges."""
-    from apme_engine.daemon.engine_server import _extend_with_unattached
+    from apme_engine.daemon.session_approval import _extend_with_unattached
 
     remaining: list[ViolationDict] = [{"rule_id": "L001", "file": "site.yml", "line": [10, 12], "message": "issue"}]
     session = SessionState(session_id="line-range")
