@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING
 
 from apme.v1.common_pb2 import ProgressUpdate
 from apme.v1.engine_pb2 import (
+    PROCESSING,
     FileDiff,
     FilePatch,
     FixOptions,
@@ -149,8 +150,7 @@ class SessionState:
         created_at: Session creation timestamp.
         last_activity_at: Last client interaction timestamp.
         idempotency_ok: Whether formatter was idempotent.
-        status: Session status (1=AWAITING_APPROVAL, 2=PROCESSING,
-            3=COMPLETE, 4=AWAITING_AI_TRIAGE).
+        status: The current protobuf session status.
         fix_options: Fix options from the client's first upload chunk.
         scan_options: Scan options from the client's first upload chunk.
         ai_proposals: Raw engine AI proposals for downstream use.
@@ -256,7 +256,7 @@ class SessionState:
     created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     last_activity_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     idempotency_ok: bool = True
-    status: int = 2  # PROCESSING
+    status: int = PROCESSING
     fix_options: FixOptions | None = None
     scan_options: ScanOptions | None = None
 
@@ -463,7 +463,7 @@ class SessionState:
         self.content_graph = None
         self.graph_engine = None
         self.scan_diagnostics = None
-        self.status = 2  # PROCESSING
+        self.status = PROCESSING
         self._cleanup_temp_dir()
 
     def cleanup(self) -> None:
