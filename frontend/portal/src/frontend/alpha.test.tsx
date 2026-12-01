@@ -393,7 +393,9 @@ describe("APME NFS entry point", () => {
     });
     expect(await screen.findByText("APME Quality: my-repo")).toBeTruthy();
     expect(await screen.findByText("Filters: R001/quality")).toBeTruthy();
-    expect(await screen.findByText("APME API database: connected")).toBeTruthy();
+    expect(
+      await screen.findByText("APME API database: connected"),
+    ).toBeTruthy();
     expect(
       await screen.findByRole("button", { name: "Add repository" }),
     ).toHaveAttribute(
