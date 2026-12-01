@@ -322,9 +322,6 @@ class AnsibleProjectLoader:
             if not self.silent:
                 logger.debug("load_definition_ext() done")
 
-        self.record_begin(time_records, "prm_load")
-        self.record_end(time_records, "prm_load")
-
         loaded = False
         self.record_begin(time_records, "target_load")
         if read_root_from_ram:
@@ -336,10 +333,10 @@ class AnsibleProjectLoader:
                 scandata.root_definitions = cast(YAMLDict, root_defs)
                 if not self.silent:
                     logger.info("Use spec data in RAM DB")
-        self.record_end(time_records, "target_load")
 
         if not loaded:
             scandata.load_definitions_root(target_path=scandata.target_path)
+        self.record_end(time_records, "target_load")
 
         # Only explicit Git dependencies need external source parsing here.
         # Enumerating every installed Galaxy collection makes warm scans scale

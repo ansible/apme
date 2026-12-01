@@ -67,8 +67,7 @@ Engine and the vendored ARI engine:
 |-------|----------|--------------|
 | Metadata load | `metadata_load` | Optional RAM cache lookup for non-local targets |
 | Dependency load | `dependency_load` | Recursive `evaluate(..., load_only=True)` for dependencies |
-| PRM load | `prm_load` | Placeholder timing bucket |
-| Target load | `target_load` | `load_definitions_root()` — parse Ansible content |
+| Target load | `target_load` | RAM lookup when enabled and `load_definitions_root()` on cache miss |
 | Set target | — | `set_target_object()` — pick the root `Object` |
 | Graph construction | `graph_construction` | `build_content_graph()` → `ContentGraph` |
 | Apply rules | `apply_rules` | `build_hierarchy_payload()` + create `Findings` |
@@ -157,7 +156,7 @@ needing the full `ContentGraph` or parsed definitions.
 `runner.py` — `_extract_engine_diagnostics()` extracts timing data from
 the scanner's `time_records`:
 
-- `parse_ms` — sum of `target_load` + `prm_load` + `metadata_load`
+- `parse_ms` — sum of `target_load` + `metadata_load`
 - `tree_build_ms` — `graph_construction` elapsed time
 - `files_scanned` — count of root definitions
 - `graph_nodes_built` — `ContentGraph.node_count()`

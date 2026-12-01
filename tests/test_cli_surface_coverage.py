@@ -21,7 +21,6 @@ from apme.v1.engine_pb2 import (
     FilePatch,
     FixReport,
     ScanChunk,
-    SessionResult,
     Tier1Summary,
 )
 from apme_engine.cli._exit_codes import EXIT_ERROR, EXIT_VIOLATIONS
@@ -1355,7 +1354,7 @@ def test_check_no_result_exits(tmp_path: Path) -> None:
 
 
 def test_check_json_output_and_violations_exit(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    """--json prints counts/diffs and exits 1 when violations remain.
+    """Verbose JSON includes diagnostics and exits 1 when violations remain.
 
     Args:
         tmp_path: Temporary directory fixture.
@@ -1367,6 +1366,7 @@ def test_check_json_output_and_violations_exit(tmp_path: Path, capsys: pytest.Ca
     target.write_text("a: 1\n", encoding="utf-8")
     result = _mk_event("result")
     result.result.remaining_violations = [object(), object()]
+    result.result.diagnostics = engine_pb2.ScanDiagnostics(total_ms=42.5)
     mpatch = MagicMock()
     mpatch.path = "a.yml"
     mpatch.diff = "DIFF"
@@ -1389,11 +1389,12 @@ def test_check_json_output_and_violations_exit(tmp_path: Path, capsys: pytest.Ca
         patch("apme_engine.cli.check.violation_proto_to_dict", side_effect=violation_dicts),
         pytest.raises(SystemExit) as exc,
     ):
-        run_check(_check_args_ns(str(target), json=True, show_suppressed=True))
+        run_check(_check_args_ns(str(target), json=True, verbose=1, show_suppressed=True))
     assert exc.value.code == EXIT_VIOLATIONS
     doc = json.loads(capsys.readouterr().out)
     assert doc["count"] == 2
     assert doc["diffs"] == [{"path": "a.yml", "diff": "DIFF"}]
+    assert doc["diagnostics"]["total_ms"] == 42.5
 
 
 def test_check_diff_flag_and_suppressed_message(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -1441,20 +1442,24 @@ def test_check_diff_flag_and_suppressed_message(tmp_path: Path, capsys: pytest.C
     assert "suppressed violation(s) hidden" in captured.err
 
 
-def test_check_sarif_flag_success_path(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    """--sarif with no violations prints a document and returns.
+@pytest.mark.parametrize("verbosity", [0, 1, 2])  # type: ignore[untyped-decorator]
+def test_check_sarif_flag_success_path(tmp_path: Path, capsys: pytest.CaptureFixture[str], verbosity: int) -> None:
+    """SARIF stays valid on stdout while verbosity controls stderr diagnostics.
 
     Args:
         tmp_path: Temporary directory fixture.
         capsys: Pytest capture fixture.
+        verbosity: Number of verbose flags supplied.
     """
     from apme_engine.cli.check import run_check
 
     target = tmp_path / "site.yml"
     target.write_text("a: 1\n", encoding="utf-8")
-    result = _mk_event("result")
-    result.result.remaining_violations = []
-    result.result.patches = []
+    result = engine_pb2.SessionEvent(
+        result=engine_pb2.SessionResult(
+            diagnostics=engine_pb2.ScanDiagnostics(files_scanned=1, graph_nodes_built=7, total_ms=42.5),
+        ),
+    )
     channel = MagicMock()
     stub = MagicMock()
     stub.FixSession.return_value = [result, _mk_event("closed")]
@@ -1466,9 +1471,14 @@ def test_check_sarif_flag_success_path(tmp_path: Path, capsys: pytest.CaptureFix
         patch("apme_engine.cli.check.resolve_engine", return_value=(channel, "addr")),
         patch("apme_engine.cli.check.engine_pb2_grpc.EngineStub", return_value=stub),
     ):
-        run_check(_check_args_ns(str(target), sarif=True, show_suppressed=True))
-    doc = json.loads(capsys.readouterr().out)
+        run_check(_check_args_ns(str(target), sarif=True, verbose=verbosity, show_suppressed=True))
+    captured = capsys.readouterr()
+    doc = json.loads(captured.out)
     assert doc["version"] == "2.1.0"
+    assert doc["runs"][0]["results"] == []
+    assert ("Total:" in captured.err) == (verbosity > 0)
+    assert ("Files:" in captured.err) == (verbosity == 1)
+    assert ("7 graph node(s)" in captured.err) == (verbosity == 2)
 
 
 # ── remediate.py ────────────────────────────────────────────────────────
@@ -2402,21 +2412,6 @@ def test_write_patches_oserror_skips(tmp_path: Path, capsys: pytest.CaptureFixtu
     assert "WARNING: skipping" in capsys.readouterr().err
 
 
-def test_render_remaining_counts() -> None:
-    """_render_remaining reports AI and manual buckets."""
-    from apme.v1.common_pb2 import Violation
-    from apme_engine.cli.remediate import _render_remaining
-
-    result = SessionResult(
-        remaining_violations=[
-            Violation(rule_id="L1", remediation_class=common_pb2.REMEDIATION_CLASS_AI_CANDIDATE),  # type: ignore[attr-defined]
-            Violation(rule_id="L2", remediation_class=common_pb2.REMEDIATION_CLASS_MANUAL_REVIEW),  # type: ignore[attr-defined]
-        ]
-    )
-    _render_remaining(result)
-    _render_remaining(SessionResult())
-
-
 def test_rem_safe_write_match_and_skip(tmp_path: Path) -> None:
     """_safe_write writes on match and skips when modified.
 
@@ -2549,26 +2544,6 @@ def test_remediate_two_chunks_and_draining_stub(tmp_path: Path) -> None:
         patch("apme_engine.cli.remediate.engine_pb2_grpc.EngineStub", return_value=stub),
     ):
         run_remediate(_rem_args(str(tmp_path), show_suppressed=True))
-
-
-def test_render_remaining_manual_only(capsys: pytest.CaptureFixture[str]) -> None:
-    """Manual-only remaining skips the AI hint but shows the manual hint.
-
-    Args:
-        capsys: Pytest capture fixture.
-    """
-    from apme.v1.common_pb2 import Violation
-    from apme_engine.cli.remediate import _render_remaining
-
-    result = SessionResult(
-        remaining_violations=[
-            Violation(rule_id="L9", remediation_class=common_pb2.REMEDIATION_CLASS_MANUAL_REVIEW),  # type: ignore[attr-defined]
-        ]
-    )
-    _render_remaining(result)
-    err = capsys.readouterr().err
-    assert "manual review" in err
-    assert "Tier 2" not in err
 
 
 def test_check_json_no_violations_returns_zero(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

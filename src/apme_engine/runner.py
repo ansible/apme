@@ -109,7 +109,7 @@ def _extract_engine_diagnostics(scandata: object, engine_total_ms: float) -> Eng
     def _ms(key: str) -> float:
         return float(tr.get(key, {}).get("elapsed", 0.0)) * 1000
 
-    diag.parse_ms = _ms("target_load") + _ms("prm_load") + _ms("metadata_load")
+    diag.parse_ms = _ms("target_load") + _ms("metadata_load")
     diag.annotate_ms = 0.0
     diag.tree_build_ms = _ms("graph_construction")
 
