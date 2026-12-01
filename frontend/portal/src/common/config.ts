@@ -63,7 +63,7 @@ export function getApmeConfig(config: Config): ApmeConfig {
   };
 }
 
-/** When true, PR/branch publish is delegated to the APME gateway SCM path. */
+/** Returns the legacy publishing setting for config compatibility. */
 export function isApmePublishViaGateway(config: Config): boolean {
   return getApmeConfig(config).publishViaGateway;
 }
