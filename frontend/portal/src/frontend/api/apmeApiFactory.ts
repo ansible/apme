@@ -39,9 +39,9 @@ export const apmeApiFactory: ApiFactory<
     const mockMode =
       configApi.getOptionalBoolean("ansible.apme.mockMode") ?? false;
     if (mockMode) {
-      // Keep the optional mock client out of the production bundle.
+      // Load the bundled fixture client only when mock mode is enabled.
       const mockModule =
-        // eslint-disable-next-line @typescript-eslint/no-require-imports -- lazy CommonJS load avoids bundling mock-only code.
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- keep the fixture client lazily initialized.
         require("./mock/MockApmeApiClient") as typeof import("./mock/MockApmeApiClient");
       const { MockApmeApiClient } = mockModule;
       return new MockApmeApiClient();

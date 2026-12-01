@@ -28,6 +28,16 @@ surfaces. Install the `/alpha` static NFS feature. Settings remain contributed
 through the existing catalog settings surface; navigation is host-configured.
 The Local Settings tab and sidebar branding are independent of these adapters.
 
+## Development fixture mode
+
+`ansible.apme.mockMode` is disabled by default. It serves in-memory data through
+the Portal API factory and pauses catalog and Galaxy synchronization. The shared
+project workflow still uses the Gateway, so host tests that exercise a scan or
+submission need a Gateway.
+
+The settings response still includes the deprecated `publishViaGateway` field.
+Both Portal submission routes always use the Gateway.
+
 ## Build and pack
 
 Install the SDK checkout using its pinned Yarn lockfile, then run from APME:

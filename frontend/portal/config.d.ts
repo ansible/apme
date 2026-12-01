@@ -47,12 +47,14 @@ export interface Config {
       /** @visibility frontend */
       checkSSL?: boolean;
       /**
-       * Use mock data instead of the real APME service.
+       * Use fixture data in the Portal API client and pause catalog sync.
+       * Shared workflows still call the Gateway.
        * @visibility frontend
        */
       mockMode?: boolean;
       /**
-       * When true, PR creation is proxied to the APME service SCM submit path (ADR-050).
+       * @deprecated Publishing always uses the Gateway (ADR-050).
+       * This setting is retained in the Portal settings response for compatibility.
        * @default true
        * @visibility frontend
        */

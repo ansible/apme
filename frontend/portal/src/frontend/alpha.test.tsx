@@ -2,6 +2,7 @@ import "@testing-library/jest-dom";
 import { fireEvent, screen } from "@testing-library/react";
 import { useApi } from "@backstage/core-plugin-api";
 import { useMemo } from "react";
+import { useAsync } from "react-use";
 import { useLocation, useSearchParams } from "react-router-dom";
 import { compatWrapper } from "@backstage/core-compat-api";
 import {
@@ -31,13 +32,8 @@ import { apmeApiRef } from "./api/ApmeApi";
 
 function ApiProbe() {
   const api = useApi(apmeApiRef);
-  return (
-    <div>
-      {typeof api.getHealth === "function"
-        ? "APME API registered"
-        : "Missing API"}
-    </div>
-  );
+  const { value } = useAsync(() => api.getHealth(), [api]);
+  return <div>APME API database: {value?.database}</div>;
 }
 
 jest.mock("./components/EntityQualityTab", () => ({
@@ -397,7 +393,7 @@ describe("APME NFS entry point", () => {
     });
     expect(await screen.findByText("APME Quality: my-repo")).toBeTruthy();
     expect(await screen.findByText("Filters: R001/quality")).toBeTruthy();
-    expect(screen.getByText("APME API registered")).toBeTruthy();
+    expect(await screen.findByText("APME API database: connected")).toBeTruthy();
     expect(
       await screen.findByRole("button", { name: "Add repository" }),
     ).toHaveAttribute(
