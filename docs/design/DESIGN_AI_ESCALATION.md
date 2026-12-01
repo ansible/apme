@@ -664,9 +664,9 @@ src/apme_engine/data/
 
 - [DESIGN_REMEDIATION.md](DESIGN_REMEDIATION.md) -- Tier 1 convergence loop, transform registry, fix pipeline
 - [DESIGN_VALIDATORS.md](DESIGN_VALIDATORS.md) -- Validator protocol, scan pipeline
-- [ADR-009: Separate Remediation Engine](../.sdlc/adrs/ADR-009-remediation-engine.md)
-- [ADR-023: Per-Finding Classification](../.sdlc/adrs/ADR-023-per-finding-classification.md)
-- [ADR-025: AIProvider Protocol Abstraction](../.sdlc/adrs/ADR-025-ai-provider-protocol.md)
+- [ADR-009: Separate Remediation Engine](../../.sdlc/adrs/ADR-009-remediation-engine.md)
+- [ADR-023: Per-Finding Classification](../../.sdlc/adrs/ADR-023-per-finding-classification.md)
+- [ADR-025: AIProvider Protocol Abstraction](../../.sdlc/adrs/ADR-025-ai-provider-protocol.md)
 - DESIGN-inline-policy.md (in abbenay-rd repo) -- Abbenay inline policy
 - DESIGN-dynamic-mcp-registration.md (in abbenay-rd repo) -- Abbenay MCP registration RFE
 - [ansible-creator agents.md](https://raw.githubusercontent.com/ansible/ansible-creator/refs/heads/main/docs/agents.md) -- Ansible coding guidelines

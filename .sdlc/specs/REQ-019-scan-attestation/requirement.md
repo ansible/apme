@@ -190,8 +190,8 @@ in-toto Statement (APME Scan Predicate):
 ## References
 
 - [Industry Gap Analysis](../../research/industry-gap-analysis.md) — identifies artifact signing as high-priority gap
-- [ADR-020: Event Sink Abstraction](../../adrs/ADR-020-event-sink-abstraction.md)
-- [ADR-029: Gateway Persistence](../../adrs/ADR-029-gateway-persistence.md)
+- [ADR-020: Event Sink Abstraction](../../adrs/ADR-020-reporting-service.md)
+- [ADR-029: Gateway Persistence](../../adrs/ADR-029-web-gateway-architecture.md)
 - [in-toto Specification](https://github.com/in-toto/attestation)
 - [Sigstore](https://www.sigstore.dev/)
 - [SLSA](https://slsa.dev/)

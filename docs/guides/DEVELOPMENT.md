@@ -300,7 +300,7 @@ class RuleNameGraphRule(GraphRule):
 
 2. Create colocated test in `tests/` or as a colocated `*_test.py`.
 
-3. Create rule doc `src/apme_engine/graph/rules/L0XX_rule_name.md` (see [RULE_DOC_FORMAT.md](RULE_DOC_FORMAT.md)).
+3. Create rule doc `src/apme_engine/graph/rules/L0XX_rule_name.md` (see [RULE_DOC_FORMAT.md](../rules/RULE_DOC_FORMAT.md)).
 
 4. Update `docs/rules/LINT_RULE_MAPPING.md` with the new entry.
 
@@ -627,7 +627,7 @@ uv run python scripts/debug/ws-diag.py tests/fixtures/terrible-playbook
 
 Rule IDs are independent of the validator that implements them. The user sees rule IDs; the underlying validator is an implementation detail.
 
-See [LINT_RULE_MAPPING.md](LINT_RULE_MAPPING.md) for the complete cross-reference.
+See [LINT_RULE_MAPPING.md](../rules/LINT_RULE_MAPPING.md) for the complete cross-reference.
 
 ## Entry points
 
