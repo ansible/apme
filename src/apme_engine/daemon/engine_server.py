@@ -21,7 +21,7 @@ import re
 import tempfile
 import time
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, field
 from functools import partial
@@ -50,6 +50,7 @@ from apme.v1.engine_pb2 import (
     AIModelInfo,
     AiTriageReady,
     ApprovalAck,
+    ExpirationWarning,
     FileDiff,
     FilePatch,
     FindingsReady,
@@ -138,6 +139,8 @@ _MAX_CONCURRENT_RPCS = int(os.environ.get("APME_ENGINE_MAX_RPCS", "16"))
 _GRPC_MAX_MSG = 50 * 1024 * 1024  # 50 MiB — hierarchy+scandata can exceed the 4 MiB default
 _GRPC_STREAM_CHUNK_BYTES = 8 * 1024 * 1024
 _MAX_STREAMED_VALIDATE_REQUEST_BYTES = 512 * 1024 * 1024
+# Allow a control command already on its way to arrive without leaving an idle RPC open indefinitely.
+_EXPIRED_SESSION_COMMAND_GRACE_S = 5
 
 # These budgets apply to the expanded wire representation, not graph node count.
 # A normal graph can contain tens of thousands of nodes, each with many fields.
@@ -2186,7 +2189,7 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
         self,
         request_stream: AsyncIterator[SessionCommand],
         context: grpc.aio.ServicerContext,  # type: ignore[type-arg]
-    ) -> AsyncIterator[SessionEvent]:
+    ) -> AsyncGenerator[SessionEvent, None]:
         """Bidirectional stream: upload -> process -> approve -> result.
 
         Args:
@@ -2221,9 +2224,38 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
                 if created is None or not created.upload_sealed:
                     store.remove(upload_created_session_id)
 
+        commands = aiter(request_stream)
+        pending_command: asyncio.Future[SessionCommand | None] | None = None
+        warned_activity = None
         try:
-            async for cmd in request_stream:
+            while True:
+                if session is not None and session.upload_sealed:
+                    if pending_command is None:
+                        pending_command = asyncio.ensure_future(anext(commands, None))
+
+                    remaining = session.seconds_until_expiration
+                    timeout = remaining or _EXPIRED_SESSION_COMMAND_GRACE_S
+                    if remaining and session.last_activity_at != warned_activity:
+                        timeout = min(timeout, session.seconds_until_idle_warning)
+                    done, _ = await asyncio.wait((pending_command,), timeout=timeout)
+                    if not done:
+                        if remaining == 0:
+                            await context.abort(grpc.StatusCode.NOT_FOUND, "Session expired")
+                            return
+                        if session.last_activity_at != warned_activity and session.expiring_soon:
+                            warned_activity = session.last_activity_at
+                            yield SessionEvent(expiring=ExpirationWarning(ttl_seconds=session.ttl_seconds))
+                        continue
+
+                cmd = await (pending_command if pending_command is not None else anext(commands, None))
+                pending_command = None
+                if cmd is None:
+                    break
+
                 oneof = cmd.WhichOneof("command")
+                if session is not None and session.expired and oneof not in {"resume", "close"}:
+                    await context.abort(grpc.StatusCode.NOT_FOUND, "Session expired")
+                    return
                 if (
                     session is not None
                     and session.approval_in_flight
@@ -2370,10 +2402,6 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
                     async for event in self._session_replay_state(session):
                         yield event
 
-                # TODO: Emit ExpirationWarning when session.expiring_soon
-                # becomes True.  Requires a background asyncio task per
-                # session or periodic checks between commands.
-
                 elif oneof == "close":
                     if session:
                         store.remove(session.session_id)
@@ -2419,6 +2447,10 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
         except Exception as e:
             logger.exception("FixSession failed (session=%s): %s", scan_id, e)
             raise
+        finally:
+            if pending_command is not None:
+                pending_command.cancel()
+                await asyncio.gather(pending_command, return_exceptions=True)
 
     # ── FixSession helpers ─────────────────────────────────────────────
 

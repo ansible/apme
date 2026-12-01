@@ -16,6 +16,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
+import grpc
 import pytest
 
 from apme.v1.common_pb2 import ProgressUpdate
@@ -3304,6 +3305,93 @@ class TestFixSessionRPC:
 
         assert last_event is not None
         assert last_event.WhichOneof("event") == "closed"
+
+    async def test_idle_expiration_warning_preserves_command_stream(self) -> None:
+        """An idle stream emits a warning and still handles extension and close."""
+        from contextlib import aclosing
+
+        from apme_engine.daemon.engine_server import EngineServicer
+
+        servicer = EngineServicer()
+        stream = AsyncCommandStream()
+        ctx = FakeGrpcContext()
+        stream.send(SessionCommand(upload=ScanChunk(scan_id="test-expiring", last=True)))
+
+        with patch.object(EngineServicer, "_session_process", _mock_session_process_complete):
+            async with aclosing(servicer.FixSession(stream, ctx)) as events:  # type: ignore[arg-type]
+                created = await anext(events)
+                assert created.WhichOneof("event") == "created"
+                session = servicer._get_session_store().get(created.created.session_id)
+                assert session is not None
+                assert (await anext(events)).WhichOneof("event") == "tier1_complete"
+                assert (await anext(events)).WhichOneof("event") == "result"
+
+                session.last_activity_at = datetime.now(UTC) - timedelta(seconds=_DEFAULT_TTL - 200)
+                warning = await asyncio.wait_for(anext(events), timeout=2)
+                assert warning.WhichOneof("event") == "expiring"
+                assert 0 < warning.expiring.ttl_seconds <= 200
+
+                stream.send(SessionCommand(extend=ExtendRequest()))
+                refreshed = await asyncio.wait_for(anext(events), timeout=2)
+                assert refreshed.WhichOneof("event") == "created"
+                assert refreshed.created.ttl_seconds > warning.expiring.ttl_seconds
+
+                stream.send(SessionCommand(close=CloseRequest()))
+                assert (await anext(events)).WhichOneof("event") == "closed"
+
+    @pytest.mark.parametrize("command", ["close", "resume", "extend", "none"])  # type: ignore[untyped-decorator]
+    async def test_expired_stream_dispatches_only_close_and_resume(self, command: str) -> None:
+        """An expired stream accepts control commands within a bounded wait.
+
+        Args:
+            command: Command sent after expiry, or "none" to test stream timeout.
+        """
+        from contextlib import aclosing
+
+        from apme_engine.daemon.engine_server import EngineServicer
+
+        servicer = EngineServicer()
+        store = servicer._get_session_store()
+        stream = AsyncCommandStream()
+        ctx = FakeGrpcContext()
+        stream.send(SessionCommand(upload=ScanChunk(scan_id="test-expired", last=True)))
+
+        with patch.object(EngineServicer, "_session_process", _mock_session_process_complete):
+            async with aclosing(servicer.FixSession(stream, ctx)) as events:  # type: ignore[arg-type]
+                created = await anext(events)
+                session = store.get(created.created.session_id)
+                assert session is not None
+                assert (await anext(events)).WhichOneof("event") == "tier1_complete"
+                assert (await anext(events)).WhichOneof("event") == "result"
+
+                session.last_activity_at -= timedelta(seconds=_DEFAULT_TTL)
+                assert store.get(session.session_id) is None
+
+                if command == "none":
+                    with (
+                        patch("apme_engine.daemon.engine_server._EXPIRED_SESSION_COMMAND_GRACE_S", 0),
+                        pytest.raises(_AbortSignal) as exc,
+                    ):
+                        await asyncio.wait_for(anext(events), timeout=2)
+                    assert exc.value.code == grpc.StatusCode.NOT_FOUND
+                    return
+
+                next_event = asyncio.ensure_future(anext(events))
+                await asyncio.sleep(0)  # Let the expired stream start waiting for a command.
+                if command == "close":
+                    stream.send(SessionCommand(close=CloseRequest()))
+                    assert (await asyncio.wait_for(next_event, timeout=2)).WhichOneof("event") == "closed"
+                elif command == "resume":
+                    live_session = store.create()
+                    stream.send(SessionCommand(resume=ResumeRequest(session_id=live_session.session_id)))
+                    resumed = await asyncio.wait_for(next_event, timeout=2)
+                    assert resumed.WhichOneof("event") == "created"
+                    assert resumed.created.session_id == live_session.session_id
+                else:
+                    stream.send(SessionCommand(extend=ExtendRequest()))
+                    with pytest.raises(_AbortSignal) as exc:
+                        await asyncio.wait_for(next_event, timeout=2)
+                    assert exc.value.code == grpc.StatusCode.NOT_FOUND
 
     async def test_extend_refreshes_session_ttl(self) -> None:
         """Extend command responds with SessionCreated carrying refreshed TTL."""

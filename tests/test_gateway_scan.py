@@ -189,7 +189,8 @@ async def test_session_streams_progress_and_result() -> None:
     progress = _make_progress_event("engine", "Scan: start", 2)
     result = _make_result_event()
     closed = _make_closed_event()
-    mock_stream = _mock_fix_stream(created, progress, result, closed)
+    expiring = _make_session_event("expiring", ttl_seconds=270)
+    mock_stream = _mock_fix_stream(created, progress, expiring, result, closed)
 
     file_content = base64.b64encode(b"---\n- hosts: all\n").decode()
     ws = MockWebSocket(
@@ -217,6 +218,7 @@ async def test_session_streams_progress_and_result() -> None:
     types = [m["type"] for m in ws.sent]
     assert "session_created" in types
     assert "progress" in types
+    assert {"type": "expiring", "ttl_seconds": 270} in ws.sent
     assert "result" in types
 
 

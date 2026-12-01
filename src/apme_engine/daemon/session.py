@@ -357,9 +357,20 @@ class SessionState:
         return self.ttl_seconds <= 0 or self.lifetime_seconds >= _MAX_LIFETIME
 
     @property
+    def seconds_until_expiration(self) -> int:
+        """Seconds before the idle timeout or hard lifetime cap."""
+        return max(0, min(self.ttl_seconds, _MAX_LIFETIME - self.lifetime_seconds))
+
+    @property
+    def seconds_until_idle_warning(self) -> int:
+        """Seconds until the idle warning window opens."""
+        # Short configured TTLs still get time between a refresh and the warning.
+        return max(0, self.ttl_seconds - min(300, _DEFAULT_TTL // 2))
+
+    @property
     def expiring_soon(self) -> bool:
-        """True if session will expire within 5 minutes."""
-        return 0 < self.ttl_seconds <= 300
+        """True once the idle warning window opens and the session is still live."""
+        return not self.expired and self.seconds_until_idle_warning == 0
 
     def touch(self) -> None:
         """Reset idle timer to now."""

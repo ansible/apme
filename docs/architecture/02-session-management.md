@@ -97,8 +97,16 @@ is touched (TTL refreshed) on:
 - Each `resume` command
 
 The background reaper periodically scans for expired sessions and removes
-them. Clients receive `ExpirationWarning` events when their session is
-about to expire.
+them. While waiting for another command after upload, the Engine sends an
+`ExpirationWarning` once per idle period as the idle TTL runs down. The
+warning window is half the configured idle TTL, rounded down to whole
+seconds and capped at five minutes. The CLI responds with `Extend` when it
+reads the warning.
+
+An expired session returns `NOT_FOUND` for commands that use its state.
+An open stream has a five-second grace period after expiration to receive
+`Close` or `Resume` to a live session. If the client leaves the request
+stream open without sending a command, the Engine ends it with `NOT_FOUND`.
 
 ## Session Resume
 
