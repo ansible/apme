@@ -47,6 +47,10 @@ from apme.v1.common_pb2 import (
     ValidatorDiagnostics,
 )
 from apme.v1.engine_pb2 import (
+    AWAITING_AI_TRIAGE,
+    AWAITING_APPROVAL,
+    COMPLETE,
+    PROCESSING,
     AIModelInfo,
     AiTriageReady,
     ApprovalAck,
@@ -2536,7 +2540,7 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
                 )
 
         if not all_files:
-            session.status = 3  # COMPLETE
+            session.status = COMPLETE
             yield SessionEvent(
                 tier1_complete=Tier1Summary(
                     idempotency_ok=True,
@@ -3548,7 +3552,7 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
                 v for v in list(remaining_protos) + list(fixed_protos) if (v.source or "") not in _dep_sources
             ]
             session.awaiting_assess = True
-            session.status = 1  # AWAITING_APPROVAL (non-terminal)
+            session.status = AWAITING_APPROVAL
             session.assess_findings = list(finding_protos)
             yield SessionEvent(
                 findings=FindingsReady(
@@ -3561,7 +3565,7 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
 
         # Gate 1: interactive Tier 1 proposals (Option C).
         if interactive and tier1_node_proposals:
-            session.status = 1  # AWAITING_APPROVAL
+            session.status = AWAITING_APPROVAL
             yield SessionEvent(
                 proposals=ProposalsReady(
                     approval_token=_current_approval_token(session),
@@ -3602,7 +3606,7 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
             session.review_declined_proposals = {p.id: p for p in declined_proposals}
             session.ai_proposals = list(graph_report.ai_proposals) if graph_report.ai_proposals else []
             session.current_tier = 2
-            session.status = 1  # AWAITING_APPROVAL
+            session.status = AWAITING_APPROVAL
 
             yield SessionEvent(
                 proposals=ProposalsReady(
@@ -3613,7 +3617,7 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
                 ),
             )
         else:
-            session.status = 3  # COMPLETE
+            session.status = COMPLETE
             async for event in self._session_build_result(session):
                 yield event
 
@@ -3871,7 +3875,7 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
         session.touch()
 
         if session.awaiting_tier1_gate and session.proposals:
-            session.status = 1  # AWAITING_APPROVAL
+            session.status = AWAITING_APPROVAL
             yield SessionEvent(
                 proposals=ProposalsReady(
                     approval_token=_current_approval_token(session),
@@ -3895,7 +3899,7 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
                 yield event
             return
 
-        session.status = 3  # COMPLETE
+        session.status = COMPLETE
         async for event in self._session_build_result(session):
             yield event
 
@@ -3962,7 +3966,7 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
                 )
             )
             return
-        if replay or (not offered and (session.awaiting_ai_triage or session.status == 3)):
+        if replay or (not offered and (session.awaiting_ai_triage or session.status == COMPLETE)):
             yield SessionEvent(
                 approval_ack=ApprovalAck(applied_count=0, status=session.status, ttl_seconds=session.ttl_seconds)
             )
@@ -4080,14 +4084,14 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
                     None, _write_files_to_temp_dir, session.temp_dir, preview.files
                 )
         applied, temp_patches = self._session_apply_approved(session, approved_ids, finalize=False, preview=preview)
-        session.status = 2  # PROCESSING until applied bytes have been assessed
+        session.status = PROCESSING  # Until applied bytes have been assessed
         if applied or temp_patches:
             session.pending_file_reassessment = "ai" if run_ai_gate else "complete"
             # The preview transaction has already persisted these files.
             session.pending_file_patches = [] if preview is not None else list(temp_patches or [])
             await _finish_pending_file_reassessment(session)
         if not run_ai_gate:
-            session.status = 3  # COMPLETE only after file assessment succeeds
+            session.status = COMPLETE  # Only after file assessment succeeds
         if was_tier1_gate:
             files_touched = len(preview.files) if preview is not None else len(temp_patches or [])
             report_fixed = session.report.fixed if session.report else applied
@@ -4115,7 +4119,7 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
                 yield event
             return
 
-        if session.status == 3:  # COMPLETE
+        if session.status == COMPLETE:  # COMPLETE
             async for event in self._session_serialize_result(session):
                 yield event
 
@@ -4140,7 +4144,7 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
         """
         candidates = _collect_ai_triage_candidates(session)
         if not candidates:
-            session.status = 3  # COMPLETE
+            session.status = COMPLETE
             result_events = (
                 self._session_build_result(session) if report_completion else self._session_serialize_result(session)
             )
@@ -4152,7 +4156,7 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
         session.ai_triage_candidates = list(protos)
         session.awaiting_ai_triage = True
         session.ai_escalate_targets = None
-        session.status = 4  # AWAITING_AI_TRIAGE
+        session.status = AWAITING_AI_TRIAGE
         session.touch()
         yield SessionEvent(
             ai_triage=AiTriageReady(
@@ -4191,7 +4195,7 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
         _decline_skipped_ai_escalation(session)
 
         if not targets:
-            session.status = 3  # COMPLETE — user skipped all AI escalation
+            session.status = COMPLETE  # User skipped all AI escalation
             async for event in self._session_build_result(session):
                 yield event
             return
@@ -4222,12 +4226,12 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
         graph = session.content_graph
         engine = session.graph_engine
         if not isinstance(engine, GraphRemediationEngine) or not isinstance(graph, ContentGraph):
-            session.status = 3
+            session.status = COMPLETE
             async for event in self._session_build_result(session):
                 yield event
             return
 
-        session.status = 2  # PROCESSING
+        session.status = PROCESSING
         session.current_tier = 2
         # Snapshot Gate-1 (or format-only) bytes before AI mutates the graph.
         # Decline-all must restore these — splice-after-reject can be a no-op
@@ -4261,7 +4265,7 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
         # Empty allow-list after triage means skip AI (COMPLETE). Unfiltered
         # empty open set still calls remediate (legacy / mock test path).
         if session.ai_escalate_targets is not None and not open_violations:
-            session.status = 3
+            session.status = COMPLETE
             async for event in self._session_build_result(session):
                 yield event
             return
@@ -4397,7 +4401,7 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
             session.review_declined_proposals = {p.id: p for p in declined_proposals}
             session.ai_proposals = list(graph_report.ai_proposals) if graph_report.ai_proposals else []
             session.tier1_proposals = list(getattr(graph_report, "tier1_proposals", None) or [])
-            session.status = 1  # AWAITING_APPROVAL
+            session.status = AWAITING_APPROVAL
             yield SessionEvent(
                 proposals=ProposalsReady(
                     approval_token=_current_approval_token(session),
@@ -4424,7 +4428,7 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
                 session.pending_file_reassessment = "complete"
                 session.pending_file_patches = list(patches)
                 await _finish_pending_file_reassessment(session)
-            session.status = 3
+            session.status = COMPLETE
             async for event in self._session_build_result(session):
                 yield event
 
@@ -4459,7 +4463,7 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
         if not approved_ids and not session.proposals:
             session.review_declined_proposals.clear()
             if finalize:
-                session.status = 3  # COMPLETE
+                session.status = COMPLETE
             session.awaiting_tier1_gate = False
             return 0, None
 
@@ -4491,9 +4495,9 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
         session.awaiting_tier1_gate = False
         session.review_declined_proposals.clear()
         if finalize:
-            session.status = 3  # COMPLETE — user has finished reviewing
+            session.status = COMPLETE  # User has finished reviewing
         else:
-            session.status = 2  # PROCESSING — Gate 2 AI next
+            session.status = PROCESSING  # Gate 2 AI next
         logger.info(
             "Approval result: %d/%d proposals applied (session=%s finalize=%s)",
             applied,
@@ -4763,7 +4767,7 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
         Yields:
             SessionEvent: Events reflecting the session's current state.
         """
-        if session.approval_in_flight and (session.status != 1 or session.approval_tasks):
+        if session.approval_in_flight and (session.status != AWAITING_APPROVAL or session.approval_tasks):
             await session.approval_finished.wait()
         recovered: list[SessionEvent] | None = None
         async with session.file_reassessment_lock:
@@ -4773,7 +4777,7 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
                 if continuation == "ai":
                     recovered = [event async for event in self._session_enter_ai_phase(session)]
                 else:
-                    session.status = 3  # COMPLETE after a successful retry
+                    session.status = COMPLETE  # After a successful retry
                     recovered = [event async for event in self._session_build_result(session)]
         if recovered is not None:
             for event in recovered:
@@ -4795,7 +4799,7 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
             yield SessionEvent(
                 findings=FindingsReady(
                     violations=findings,
-                    status=1,
+                    status=AWAITING_APPROVAL,
                     ttl_seconds=session.ttl_seconds,
                 ),
             )
@@ -4806,13 +4810,13 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
             yield SessionEvent(
                 ai_triage=AiTriageReady(
                     candidates=cands,
-                    status=4,  # AWAITING_AI_TRIAGE
+                    status=AWAITING_AI_TRIAGE,
                     ttl_seconds=session.ttl_seconds,
                 ),
             )
         elif (
             (session.proposals or session.review_declined_proposals)
-            and session.status == 1
+            and session.status == AWAITING_APPROVAL
             and not session.awaiting_assess
             and not session.awaiting_ai_triage
         ):
@@ -4822,10 +4826,10 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
                     approval_token=_current_approval_token(session),
                     proposals=review_proposals,
                     tier=session.current_tier,
-                    status=1,
+                    status=AWAITING_APPROVAL,
                 ),
             )
-        if session.status == 3:  # COMPLETE
+        if session.status == COMPLETE:  # COMPLETE
             async for event in self._session_serialize_result(session):
                 yield event
 
