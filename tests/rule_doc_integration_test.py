@@ -1,5 +1,6 @@
 """Run rule-doc examples through their graph, OPA, or native file validators."""
 
+import os
 from functools import lru_cache
 from pathlib import Path
 from typing import cast
@@ -14,7 +15,7 @@ from apme_engine.graph.scanner import (
 )
 from apme_engine.graph.scanner import scan as graph_scan
 from apme_engine.molecule import MOLECULE_RULES, validate_molecule
-from apme_engine.opa_client import opa_eval_unavailable_reason, run_opa_test
+from apme_engine.opa_client import opa_eval_unavailable_reason
 from apme_engine.validators.native.rules.M040 import RULE_ID as INVENTORY_RULE_ID
 from apme_engine.validators.native.rules.M040 import validate_inventory_plugins
 from apme_engine.validators.opa import OpaValidator
@@ -119,9 +120,6 @@ def _opa_unavailable_reason() -> str | None:
     Returns:
         Reason string when OPA cannot run in this environment, otherwise None.
     """
-    success, _stdout, stderr = run_opa_test(_opa_bundle_dir())
-    if not success:
-        return stderr or "OPA bundle tests failed"
     return opa_eval_unavailable_reason(_opa_bundle_dir())
 
 
@@ -211,12 +209,8 @@ def _collect_violations(yaml_content: str, opa_validator: OpaValidator) -> list[
         Combined list of violation dicts.
     """
     content = _ensure_playbook(yaml_content)
-    try:
-        context = run_scan_playbook_yaml(content, project_root=None, include_scandata=True)
-    except Exception as e:
-        pytest.skip(f"Scan failed (engine may need fixes): {e}")
-    if not context.hierarchy_payload:
-        return []
+    context = run_scan_playbook_yaml(content, project_root=None, include_scandata=True)
+    assert context.hierarchy_payload, "Rule example produced no scan hierarchy"
 
     violations: list[dict[str, object]] = []
 
@@ -279,9 +273,9 @@ def test_rule_doc_examples(md_path: str, doc: dict[str, object], opa_validator: 
     if validator == "ansible":
         pytest.skip("Ansible validator docs require a venv; tested separately")
     if validator == "opa" and (reason := _opa_unavailable_reason()):
+        if os.environ.get("APME_REQUIRE_RULE_DOC_OPA") == "1":
+            pytest.fail(f"OPA runtime unavailable: {reason}")
         pytest.skip(f"OPA runtime unavailable: {reason}")
-    if rule_id == "R118":
-        pytest.skip("R118 is annotation-based; engine must annotate get_url with inbound_transfer")
     if rule_id in _GRAPH_RULE_KNOWN_FAILURES:
         pytest.skip(f"Known graph-path gap: {_GRAPH_RULE_KNOWN_FAILURES[rule_id]}")
     examples = cast(list[dict[str, object]], doc["examples"])
