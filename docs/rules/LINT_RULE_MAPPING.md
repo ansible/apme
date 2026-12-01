@@ -178,7 +178,7 @@ Note: OPA L002 was retired — FQCN checking is now handled by **M001** (semanti
 
 ## Migration rules — M005-M013 (ansible-core 2.19/2.20)
 
-These rules detect patterns that break or behave differently under ansible-core 2.19 and 2.20. See [ANSIBLE_CORE_MIGRATION.md](ANSIBLE_CORE_MIGRATION.md) for full details.
+These rules detect patterns that break or behave differently under ansible-core 2.19 and 2.20. See [ANSIBLE_CORE_MIGRATION.md](../archive/ANSIBLE_CORE_MIGRATION.md) for full details.
 
 | Rule ID | Validator | Description | Fixable |
 |---------|-----------|-------------|---------|
