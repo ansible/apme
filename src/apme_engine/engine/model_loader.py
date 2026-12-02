@@ -18,7 +18,6 @@ try:
 except Exception:
     from yaml import SafeLoader as Loader  # type: ignore[assignment]
 
-import contextlib
 
 from apme_engine.graph.argument_specs import (
     extract_argument_specs_from_standalone_yaml,
@@ -362,13 +361,13 @@ def load_inventory(path: str, basedir: str = "") -> Inventory:
             try:
                 data = yaml.load(file, Loader=Loader)
             except Exception as e:
-                logger.debug(f"failed to load this yaml file (inventory); {e.args[0]}")
+                logger.debug(f"failed to load this yaml file (inventory); {e}")
     elif file_ext == ".json":
         with open(fullpath) as file:
             try:
                 data = json.load(file)
             except Exception as e:
-                logger.debug(f"failed to load this json file (inventory); {e.args[0]}")
+                logger.debug(f"failed to load this json file (inventory); {e}")
     invObj.variables = data
     return invObj
 
@@ -438,6 +437,7 @@ def load_file(
                     body = file.read()
             except Exception:
                 error = traceback.format_exc()
+                logger.exception(f"error while reading the file at {fullpath}")
         else:
             error = f"File not found: {fullpath}"
 
@@ -451,10 +451,10 @@ def load_file(
         try:
             data = yaml.safe_load(body)
             data_str = json.dumps(data, separators=(",", ":"), default=str)
-        except Exception:
-            # ignore exception if any
-            # because possibly this file is not a YAML file
-            pass
+        except Exception as e:
+            # the body is possibly not a YAML document (e.g. a template);
+            # keep the raw body and continue without parsed data
+            logger.debug(f"failed to parse this file as YAML, keeping the raw body; {fullpath}; error: {e}")
 
     defined_in = fullpath
     if basedir != "" and defined_in.startswith(basedir):
@@ -1149,13 +1149,11 @@ def load_playbooks(
                 )
             except PlaybookFormatError as e:
                 if skip_playbook_format_error:
-                    logger.debug(
-                        f"this file is not in a playbook format, maybe not a playbook file, skip this: {e.args[0]}"
-                    )
+                    logger.debug(f"this file is not in a playbook format, maybe not a playbook file, skip this: {e}")
                     continue
                 else:
                     raise PlaybookFormatError(
-                        f"this file is not in a playbook format, maybe not a playbook file: {e.args[0]}"
+                        f"this file is not in a playbook format, maybe not a playbook file: {e}"
                     ) from e
             except Exception:
                 logger.exception(f"error while loading the playbook at {fpath}")
@@ -1242,7 +1240,7 @@ def load_role(
             try:
                 roleObj.metadata = yaml.load(file, Loader=Loader)
             except Exception as e:
-                logger.debug(f"failed to load this yaml file to raed metadata; {e.args[0]}")
+                logger.debug(f"failed to load this yaml file to raed metadata; {e}")
 
             if roleObj.metadata is not None and isinstance(roleObj.metadata, dict):
                 roleObj.dependency["roles"] = roleObj.metadata.get("dependencies", [])
@@ -1262,7 +1260,7 @@ def load_role(
                     if specs is not None:
                         roleObj.metadata["argument_specs"] = specs
                 except Exception as e:
-                    logger.debug(f"failed to load argument_specs file; {e.args[0]}")
+                    logger.debug(f"failed to load argument_specs file; {e}")
                 break
 
     requirements_yml_path = os.path.join(fullpath, "requirements.yml")
@@ -1271,7 +1269,7 @@ def load_role(
             try:
                 roleObj.requirements = yaml.load(file, Loader=Loader)
             except Exception as e:
-                logger.debug(f"failed to load requirements.yml; {e.args[0]}")
+                logger.debug(f"failed to load requirements.yml; {e}")
 
     parts = tasks_dir_path.split("/")
     if len(parts) < 2:
@@ -1321,7 +1319,7 @@ def load_role(
                         continue
                     default_variables.update(vars_in_yaml)
                 except Exception as e:
-                    logger.debug(f"failed to load this yaml file to read default variables; {e.args[0]}")
+                    logger.debug(f"failed to load this yaml file to read default variables; {e}")
         roleObj.default_variables = cast(YAMLDict, default_variables)
 
     if os.path.exists(vars_dir_path):
@@ -1338,7 +1336,7 @@ def load_role(
                         continue
                     variables.update(vars_in_yaml)
                 except Exception as e:
-                    logger.debug(f"failed to load this yaml file to read variables; {e.args[0]}")
+                    logger.debug(f"failed to load this yaml file to read variables; {e}")
         roleObj.variables = variables
 
     modules: list[Module | str] = []
@@ -1410,7 +1408,7 @@ def load_role(
             if skip_task_format_error:
                 logger.debug(f"Task format error found; skip this taskfile {task_yaml_path}")
             else:
-                raise TaskFormatError(f"Task format error found: {e.args[0]}") from e
+                raise TaskFormatError(f"Task format error found: {e}") from e
         except Exception:
             logger.exception(f"error while loading the task file at {task_yaml_path}")
         if not tf:
@@ -1442,7 +1440,7 @@ def load_role(
                 if skip_task_format_error:
                     logger.debug(f"Task format error found; skip this handler file {handler_yaml_path}")
                 else:
-                    raise TaskFormatError(f"Task format error found: {e.args[0]}") from e
+                    raise TaskFormatError(f"Task format error found: {e}") from e
             except Exception:
                 logger.exception(f"error while loading the handler file at {handler_yaml_path}")
             if not tf:
@@ -1612,7 +1610,7 @@ def load_requirements(path: str) -> dict[str, object]:
             try:
                 requirements = yaml.load(file, Loader=Loader)
             except Exception as e:
-                logger.debug(f"failed to load requirements.yml; {e.args[0]}")
+                logger.debug(f"failed to load requirements.yml; {e}")
     return requirements
 
 
@@ -1765,8 +1763,13 @@ def load_module(
                 if arg_elements_type:
                     arg_elements_type_str = arg_elements_type.__name__
                 required: bool | None = None
-                with contextlib.suppress(Exception):
+                try:
                     required = parse_bool(arg_spec.get("required", "false"))
+                except Exception as e:
+                    logger.debug(
+                        f"failed to parse the 'required' flag of the module argument; "
+                        f"{module_name}.{arg_name}; error: {e}"
+                    )
                 _choices = arg_spec.get("choices")
                 _aliases = arg_spec.get("aliases")
                 arg = ModuleArgument(
@@ -2444,7 +2447,7 @@ def load_collection(
             try:
                 colObj.meta_runtime = yaml.load(file, Loader=Loader)
             except Exception as e:
-                logger.debug(f"failed to load meta/runtime.yml; {e.args[0]}")
+                logger.debug(f"failed to load meta/runtime.yml; {e}")
 
     requirements_yml_path = os.path.join(fullpath, "requirements.yml")
     if os.path.exists(requirements_yml_path):
@@ -2452,7 +2455,7 @@ def load_collection(
             try:
                 colObj.requirements = yaml.load(file, Loader=Loader)
             except Exception as e:
-                logger.debug(f"failed to load requirements.yml; {e.args[0]}")
+                logger.debug(f"failed to load requirements.yml; {e}")
 
     if isinstance(colObj.metadata, dict):
         ci = colObj.metadata.get("collection_info", {})
@@ -2655,8 +2658,10 @@ def find_playbook_role_module(
     """
     playbooks = load_playbooks(path, basedir=path, load_children=False)
     root_role = None
-    with contextlib.suppress(Exception):
+    try:
         root_role = load_role(path, basedir=path, use_ansible_doc=use_ansible_doc, load_children=False)
+    except Exception as e:
+        logger.debug(f"failed to load the root role, continuing without it; {path}; error: {e}")
     sub_roles = load_roles(path, basedir=path, use_ansible_doc=use_ansible_doc, load_children=False)
     roles: list[str | Role] = []
     if root_role and root_role.metadata:

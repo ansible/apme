@@ -6,6 +6,29 @@ import logging
 import sys
 
 _logger: logging.Logger | None = None
+_handler: logging.Handler | None = None
+_silent: bool = False
+
+
+class _SilentFilter(logging.Filter):
+    """Drop records while the engine logger is silenced.
+
+    Attached only to the handler installed by ``set_logger_channel`` so a
+    silent scan suppresses the engine's own stream output without touching
+    handlers configured by the embedding application.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        """Emit the record unless the engine logger is silenced.
+
+        Args:
+            record: Log record being processed by the handler.
+
+        Returns:
+            True when the record should be written to the stream.
+        """
+        return not _silent
+
 
 log_level_map = {
     "error": logging.ERROR,
@@ -16,13 +39,17 @@ log_level_map = {
 
 
 def set_logger_channel(channel: str = "") -> bool:
-    """Configure the module logger with a channel name and stdout handler.
+    """Configure the module logger with a channel name and stderr handler.
 
     Idempotent: if the module logger has already been configured, subsequent
     calls are no-ops. If the underlying stdlib logger (or any ancestor in the
     hierarchy) already has handlers — e.g. configured by the embedding
     application via basicConfig() or dictConfig() — no new handler is added
     and the caller's configuration is preserved.
+
+    Logs are diagnostics, so the default handler writes to stderr; stdout is
+    reserved for scan results and other data output (ADR-033). The handler
+    carries a ``_SilentFilter`` so ``set_silent(True)`` can suppress it.
 
     Args:
         channel: Logger name (e.g. module path). Empty for root logger.
@@ -32,18 +59,36 @@ def set_logger_channel(channel: str = "") -> bool:
         already configured (either by a prior call or by the embedding
         application's hierarchy).
     """
-    global _logger
+    global _logger, _handler
     if _logger is not None:
         return False
     _logger = logging.getLogger(channel)
     if _logger.hasHandlers():
         return False
-    handler = logging.StreamHandler(sys.stdout)
+    handler = logging.StreamHandler(sys.stderr)
     formatter = logging.Formatter("%(levelname)s:%(name)s:%(message)s")
     handler.setFormatter(formatter)
+    handler.addFilter(_SilentFilter())
+    _handler = handler
     _logger.addHandler(handler)
     _logger.propagate = False
     return True
+
+
+def set_silent(silent: bool) -> None:
+    """Suppress or restore output from the shim-installed default handler.
+
+    Silent scans must not write log output while scan results are produced
+    on stdout. Only the handler installed by ``set_logger_channel`` is
+    silenced; handlers configured by the embedding application keep
+    receiving records so their configuration is preserved.
+
+    Args:
+        silent: True to suppress the default handler's output, False to
+            restore it.
+    """
+    global _silent
+    _silent = silent
 
 
 def is_configured() -> bool:

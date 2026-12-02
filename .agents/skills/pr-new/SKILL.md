@@ -541,6 +541,17 @@ wrong types, missing null checks, broken edge cases, return values that
 violate declared types, caller-surprising behavior (nullable returns,
 hidden mutation/I/O, throws the signature denies).
 
+When a diff adds any emission path (log call, print, progress write),
+check two contracts before accepting it: stream ownership and quiet
+contracts. Data output (scan results, JSON payloads, summaries) owns
+stdout; diagnostics (logs, tracebacks, warnings) own stderr. And every
+``silent``/``quiet``/verbosity flag offered by the owning component must
+gate the emission — including emissions from deep library code the flag
+owner never calls directly, which must route through a logger the flag
+owner configures. A traceback leaking into a parsed stdout stream, or
+appearing after the caller asked for silence, is a hidden side effect
+the signature denies.
+
 Also construct at least one realistic failure per public entry point:
 empty-but-not-falsy values, post-filter field combinations, async
 dependency never responds / asyncio.gather(return_exceptions=True)

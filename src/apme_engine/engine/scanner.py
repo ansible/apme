@@ -78,10 +78,16 @@ class AnsibleProjectLoader:
     _current: SingleScan | None = None
 
     def __post_init__(self) -> None:
-        """Initialize RAM client, parser, and logger."""
+        """Initialize RAM client, parser, and logger.
+
+        The ``silent`` flag is applied to the engine logging shim so silent
+        scans suppress log output, including emissions from deep loader code
+        that does not receive the flag directly.
+        """
         first_init = logger.set_logger_channel("apme.loader")
         if first_init:
             logger.set_log_level("info")
+        logger.set_silent(self.silent)
         if not self.root_dir:
             self.root_dir = os.path.expanduser("~/.apme-data")
         if not self.ram_client:
@@ -288,34 +294,40 @@ class AnsibleProjectLoader:
                         if not os.path.exists(ext_target_path):
                             continue
 
-                        dep_scanner = AnsibleProjectLoader(
-                            root_dir=self.root_dir,
-                            ram_client=self.ram_client,
-                            read_ram=read_ram_for_dependency,
-                            read_ram_for_dependency=self.read_ram_for_dependency,
-                            write_ram=self.write_ram,
-                            use_ansible_doc=self.use_ansible_doc,
-                            do_save=self.do_save,
-                            silent=True,
-                        )
-                        dep_scanner.load(
-                            type=ext_type,
-                            name=ext_name,
-                            version=ext_ver,
-                            hash=ext_hash,
-                            target_path=ext_target_path,
-                            dependency_dir=scandata.dependency_dir,
-                            use_ansible_path=False,
-                            skip_dependency=True,
-                            source_repository=scandata.source_repository,
-                            include_test_contents=include_test_contents,
-                            load_all_taskfiles=load_all_taskfiles,
-                            load_only=True,
-                        )
-                        dep_scandata = dep_scanner.get_last_scandata()
-                        if dep_scandata is not None:
-                            scandata.ext_definitions[key] = dep_scandata.root_definitions
-                        dep_loaded = True
+                        try:
+                            dep_scanner = AnsibleProjectLoader(
+                                root_dir=self.root_dir,
+                                ram_client=self.ram_client,
+                                read_ram=read_ram_for_dependency,
+                                read_ram_for_dependency=self.read_ram_for_dependency,
+                                write_ram=self.write_ram,
+                                use_ansible_doc=self.use_ansible_doc,
+                                do_save=self.do_save,
+                                silent=True,
+                            )
+                            dep_scanner.load(
+                                type=ext_type,
+                                name=ext_name,
+                                version=ext_ver,
+                                hash=ext_hash,
+                                target_path=ext_target_path,
+                                dependency_dir=scandata.dependency_dir,
+                                use_ansible_path=False,
+                                skip_dependency=True,
+                                source_repository=scandata.source_repository,
+                                include_test_contents=include_test_contents,
+                                load_all_taskfiles=load_all_taskfiles,
+                                load_only=True,
+                            )
+                            dep_scandata = dep_scanner.get_last_scandata()
+                            if dep_scandata is not None:
+                                scandata.ext_definitions[key] = dep_scandata.root_definitions
+                            dep_loaded = True
+                        finally:
+                            # The dependency scanner silenced the shared engine
+                            # handler in __post_init__; restore the parent
+                            # scan's setting so its diagnostics resume afterward.
+                            logger.set_silent(self.silent)
 
             self.record_end(time_records, "dependency_load")
 
