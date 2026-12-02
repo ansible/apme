@@ -2,7 +2,7 @@
 
 Bundle contains APME MCP server configuration and `apme-scan-review` Skill.
 
-Install `apme-mcp` from APME, start local rootless APME stack, then register
+Install `apme[mcp]` from APME, start local rootless APME stack, then register
 `mcp.json` with MCP host. Register `skills/apme-scan-review/SKILL.md` with host
 Skill discovery. The Skill defines scan workflow and safety boundaries; MCP
 provides Gateway-backed tools.

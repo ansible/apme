@@ -34,7 +34,7 @@ async def test_tools_cover_project_and_remediation_routes(monkeypatch: pytest.Mo
     await server.list_galaxy_servers()
     await server.create_galaxy_server("community", "https://galaxy.example", validate_certs=True)
     await server.start_project_scan("project-1", {"profile": "full"})
-    await server.start_remediation("project-1")
+    await server.start_remediation("project-1", abandon_working_set=True)
     await server.get_operation("project-1")
     await server.get_project_violations("project-1")
     await server.get_project_activity("project-1")
@@ -83,7 +83,11 @@ async def test_tools_cover_project_and_remediation_routes(monkeypatch: pytest.Mo
         "branch": "main",
         "scm_provider": "github",
     }
-    assert calls[6][2] == {"action": "remediate", "options": {"assess_pause": True}}
+    assert calls[6][2] == {
+        "action": "remediate",
+        "options": {"assess_pause": True},
+        "abandon_working_set": True,
+    }
     assert calls[4][2] == {
         "name": "community",
         "url": "https://galaxy.example",
@@ -167,12 +171,23 @@ async def test_wait_for_operation_returns_terminal_sse_event(monkeypatch: pytest
         def stream(self, *_args: object, **_kwargs: object) -> FakeResponse:
             return FakeResponse()
 
+        async def get(self, _path: str) -> dict[str, Any]:
+            return {
+                "status": "completed",
+                "operation_id": "op-1",
+                "result": {"total_violations": 4},
+            }
+
     monkeypatch.setattr(server, "GatewayClient", FakeGateway)
 
     assert await server.wait_for_operation("project-1", 5) == {
         "event": "status_changed",
         "terminal": True,
-        "operation": {"status": "completed", "operation_id": "op-1"},
+        "operation": {
+            "status": "completed",
+            "operation_id": "op-1",
+            "result": {"total_violations": 4},
+        },
     }
 
 
@@ -209,6 +224,9 @@ async def test_wait_for_operation_handles_terminal_snapshot(monkeypatch: pytest.
 
         def stream(self, *_args: object, **_kwargs: object) -> FakeResponse:
             return FakeResponse()
+
+        async def get(self, _path: str) -> dict[str, Any]:
+            return {"status": "completed", "operation_id": "op-1", "findings": [{"rule_id": "L001"}]}
 
     monkeypatch.setattr(server, "GatewayClient", FakeGateway)
 

@@ -21,7 +21,6 @@ dependencies = [
     "protobuf>=7.35.1,<8",
     "networkx>=3.1",
     "httpx",
-    "mcp>=2.0,<3",
     "packaging>=24.2",
     "fastapi>=0.100",
     "pydantic>=2",
@@ -46,7 +45,11 @@ gateway = [
     "asyncpg>=0.30",
     "python-multipart>=0.0.31",
 ]
+mcp = [
+    "mcp>=2.0,<3",
+]
 dev = [
+    "mcp>=2.0,<3",
     "pytest>=9.0.3",
     "pytest-cov",
     "pytest-mock",
@@ -228,6 +231,16 @@ where = ["src"]
 "apme_engine.validators.native" = ["rules/*.md"]
 "apme_engine.data" = ["*.yml", "*.yaml"]
 "galaxy_proxy" = ["py.typed"]
+
+[tool.setuptools.data-files]
+"share/apme/plugins/apme" = [
+    "plugins/apme/README.md",
+    "plugins/apme/mcp.json",
+    "plugins/apme/plugin.json",
+]
+"share/apme/plugins/apme/skills/apme-scan-review" = [
+    "plugins/apme/skills/apme-scan-review/SKILL.md",
+]
 
 [tool.uv]
 constraint-dependencies = [

@@ -59,10 +59,10 @@ unsupported until an authenticated MCP process boundary exists.
 
 ## Run locally
 
-With project dependencies installed:
+With MCP extra installed:
 
 ```bash
-APME_GATEWAY_URL=http://127.0.0.1:8080 uv run apme-mcp
+uv run --extra mcp apme-mcp
 ```
 
 `apme-mcp` uses stdio transport. Configure it in an MCP client as a local
@@ -153,8 +153,10 @@ requests.
    `get_project_dependencies`, `get_project_sbom`, and `get_project_graph`
 
 `wait_for_operation` listens to Gateway operation SSE and returns when Gateway
-reports `completed`, `failed`, `cancelled`, or `pr_submitted`. Timeout returns
-the current snapshot and never cancels the operation.
+reports `completed`, `failed`, `cancelled`, `expired`, or `pr_submitted`.
+Terminal status events are reconciled with the Gateway snapshot so result and
+error details are not lost. Timeout returns the current snapshot and never
+cancels the operation.
 
 `get_project_violations` accepts `limit` (1-500, default 50) and `offset`
 (default 0) for paging large result sets. Repeat calls with increasing offsets
@@ -162,7 +164,8 @@ to retrieve all findings.
 
 ## Remediation workflow
 
-1. `start_remediation`
+1. `start_remediation` (set `abandon_working_set=true` only when intentionally
+   discarding an existing draft)
 2. `begin_remediate`
 3. `get_proposals` (waits for `ProposalsReady`; returns `proposals_pending=true` if timeout expires)
 4. `update_draft_proposals` for working-set changes

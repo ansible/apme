@@ -1,6 +1,7 @@
 """Tests for bundled APME Skill and MCP host configuration."""
 
 import json
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).parents[2]
@@ -25,3 +26,12 @@ def test_plugin_bundle_skill_matches_canonical_skill() -> None:
     bundled_skill = BUNDLE / "skills/apme-scan-review/SKILL.md"
 
     assert bundled_skill.read_text() == CANONICAL_SKILL.read_text()
+
+
+def test_installed_distribution_contains_plugin_bundle() -> None:
+    """Verify wheel/sdist installation metadata includes MCP bundle assets."""
+    installed = Path(sys.prefix) / "share/apme/plugins/apme"
+
+    assert (installed / "plugin.json").is_file()
+    assert (installed / "mcp.json").is_file()
+    assert (installed / "skills/apme-scan-review/SKILL.md").is_file()
