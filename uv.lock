@@ -1,5 +1,5 @@
 version = 1
-revision = 2
+revision = 5
 requires-python = ">=3.12"
 resolution-markers = [
     "python_full_version >= '3.14'",
@@ -251,7 +251,6 @@ dependencies = [
     { name = "httpx" },
     { name = "jsonpickle" },
     { name = "jsonschema" },
-    { name = "mcp" },
     { name = "networkx" },
     { name = "opentelemetry-api" },
     { name = "opentelemetry-exporter-otlp-proto-http" },
@@ -275,6 +274,7 @@ ai = [
 dev = [
     { name = "grpc-stubs" },
     { name = "grpcio-tools" },
+    { name = "mcp" },
     { name = "mypy" },
     { name = "pydoclint" },
     { name = "pytest" },
@@ -292,6 +292,9 @@ gateway = [
     { name = "asyncpg" },
     { name = "python-multipart" },
     { name = "sqlalchemy", extra = ["asyncio"] },
+]
+mcp = [
+    { name = "mcp" },
 ]
 
 [package.dev-dependencies]
@@ -315,7 +318,8 @@ requires-dist = [
     { name = "httpx" },
     { name = "jsonpickle" },
     { name = "jsonschema", specifier = ">=4.18" },
-    { name = "mcp", specifier = ">=2.0,<3" },
+    { name = "mcp", marker = "extra == 'dev'", specifier = ">=2.0,<3" },
+    { name = "mcp", marker = "extra == 'mcp'", specifier = ">=2.0,<3" },
     { name = "mypy", marker = "extra == 'dev'" },
     { name = "networkx", specifier = ">=3.1" },
     { name = "opentelemetry-api", specifier = ">=1.45.1" },
@@ -345,7 +349,7 @@ requires-dist = [
     { name = "urllib3", specifier = ">=2.8.0" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.20" },
 ]
-provides-extras = ["ai", "gateway", "dev"]
+provides-extras = ["ai", "gateway", "mcp", "dev"]
 
 [package.metadata.requires-dev]
 dev = [

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import os
@@ -15,7 +16,7 @@ from apme_mcp.gateway_client import GatewayClient, project_path
 
 logger = logging.getLogger(__name__)
 mcp = MCPServer("apme")
-_TERMINAL_STATUSES = {"completed", "failed", "cancelled", "expired", "pr_submitted"}
+_TERMINAL_STATUSES = frozenset({"completed", "failed", "cancelled", "expired", "pr_submitted"})
 
 
 async def _call(method: str, path: str, payload: dict[str, Any] | None = None) -> Any:  # noqa: DOC101,DOC103,DOC201
@@ -84,12 +85,31 @@ async def start_project_scan(project_id: str, options: dict[str, Any] | None = N
 
 
 @mcp.tool()
-async def start_remediation(project_id: str, options: dict[str, Any] | None = None) -> Any:  # noqa: DOC101,DOC103,DOC201
-    """Start asynchronous remediation; does not approve proposals."""
+async def start_remediation(
+    project_id: str,
+    options: dict[str, Any] | None = None,
+    abandon_working_set: bool = False,
+) -> Any:  # noqa: DOC101,DOC103,DOC201
+    """Start asynchronous remediation without approving proposals.
+
+    Args:
+        project_id: Registered project identifier.
+        options: Optional Gateway remediation options.
+        abandon_working_set: Discard an existing interactive draft before starting.
+
+    Returns:
+        Gateway operation metadata.
+    """
     remediation_options = dict(options or {})
     remediation_options["assess_pause"] = True
     return await _call(
-        "POST", project_path(project_id, "/operation"), {"action": "remediate", "options": remediation_options}
+        "POST",
+        project_path(project_id, "/operation"),
+        {
+            "action": "remediate",
+            "options": remediation_options,
+            "abandon_working_set": abandon_working_set,
+        },
     )
 
 
@@ -131,6 +151,13 @@ async def wait_for_operation(project_id: str, timeout_seconds: int = 30) -> Any:
                             if event_name in {"snapshot", "result", "status_changed", "pr_created"} and (
                                 event_name == "pr_created" or payload.get("status") in _TERMINAL_STATUSES
                             ):
+                                if event_name == "status_changed":
+                                    snapshot = {}
+                                    get_snapshot = getattr(gateway, "get", None)
+                                    if get_snapshot is not None:
+                                        with contextlib.suppress(httpx.HTTPError):
+                                            snapshot = await get_snapshot(project_path(project_id, "/operation"))
+                                    payload = {**payload, **snapshot}
                                 return {"event": event_name, "terminal": True, "operation": payload}
                             event_name = "message"
         except TimeoutError:
@@ -148,7 +175,11 @@ async def get_project_violations(  # noqa: DOC101,DOC103,DOC201,DOC501
     limit: int = 50,
     offset: int = 0,
 ) -> Any:  # noqa: DOC101,DOC103,DOC201,DOC501,DOC503
-    """Get a page of findings for the latest project scan."""
+    """Get a page of findings for the latest project scan.
+
+    Raises:
+        ValueError: If ``limit`` or ``offset`` is outside the supported range.
+    """
     if limit < 1 or limit > 500:
         raise ValueError("limit must be between 1 and 500")
     if offset < 0:
@@ -188,7 +219,7 @@ async def get_proposals(project_id: str, timeout_seconds: int = 30) -> Any:  # n
         raise ValueError("timeout_seconds must be between 1 and 600")
 
     path = project_path(project_id, "/operation")
-    terminal_statuses = {"completed", "pr_submitted", "failed", "expired", "cancelled"}
+    terminal_statuses = _TERMINAL_STATUSES
 
     def result(snapshot: dict[str, Any], *, pending: bool = False) -> dict[str, Any]:
         proposals = snapshot.get("proposals", [])

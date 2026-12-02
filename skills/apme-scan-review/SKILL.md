@@ -13,7 +13,7 @@ Assess project health through the APME MCP server. Keep this workflow read-only.
 1. Call `list_projects`.
 2. If the target project is not registered, ask for its repository URL and name. Call `create_project` only after the user explicitly requests project setup. Never invent repository credentials.
 3. Call `start_project_scan` for the selected project.
-4. Call `wait_for_operation` until the scan completes, fails, or the wait limit is reached. If it times out, report the operation ID and continue with `get_operation`.
+4. Call `wait_for_operation` until the scan reaches `completed`, `failed`, `cancelled`, `expired`, or `pr_submitted`, or the wait limit is reached. If it times out, report the operation ID and continue with `get_operation`.
 5. If the scan failed, report status and error details. Do not retry repeatedly.
 6. For a completed scan, call:
    - `get_project_violations` with paging until all findings are retrieved.
@@ -30,6 +30,7 @@ Assess project health through the APME MCP server. Keep this workflow read-only.
 - Do not create a project, configure Galaxy, or submit credentials unless the user explicitly asks.
 - Do not claim a clean scan until all violation pages are retrieved.
 - Preserve operation IDs when a scan is still running or disconnected.
+- Treat `expired` as terminal; report its operation details and do not retry repeatedly.
 - Never expose credentials or reproduce secret-shaped values from tool output.
 
 ## Output
