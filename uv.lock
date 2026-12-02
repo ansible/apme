@@ -2678,18 +2678,17 @@ wheels = [
 
 [[package]]
 name = "tox-ansible"
-version = "26.3.0"
+version = "26.11.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "pytest" },
-    { name = "pytest-ansible" },
     { name = "pytest-xdist" },
     { name = "pyyaml" },
     { name = "tox" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/08/2a/63a0921f170a1438d8055d6f8fde4c9785d4a6fa3998590a6a394f13e102/tox_ansible-26.3.0.tar.gz", hash = "sha256:0c036cc5148a2907d62f725caebbcb5fe302b449fbfe7001ce28728d652d710f", size = 169317, upload-time = "2026-03-05T13:20:38.703Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/9d/cc/54768540820925b182c612af80bdd3f83af1963598f4154c0dc932ef4e93/tox_ansible-26.11.1.tar.gz", hash = "sha256:9af2215d31d88bb0927f921c0388663f9b5723c71cbde54540e654215461f8fc", size = 240940, upload-time = "2026-11-25T10:45:48.292Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/8a/b2/56e135570184d21c6528e5259514e45dfe34b1ed2db18a27e218bc183d50/tox_ansible-26.3.0-py3-none-any.whl", hash = "sha256:cc0e556869ca11557c7b49d58e8b15be09ef761033cc6cdd5312f2e5bf10d1fb", size = 11316, upload-time = "2026-03-05T13:20:37.547Z" },
+    { url = "https://files.pythonhosted.org/packages/a7/23/21ab2b1801cc019f4be1cd3b9a460fc6c159554f02ca54959258cacd2842/tox_ansible-26.11.1-py3-none-any.whl", hash = "sha256:ff12b4c0c2d33333ba4d0425d7b2c478309455332a816a66b1db061bc24d0ac1", size = 29384, upload-time = "2026-11-25T10:45:47.02Z" },
 ]
 
 [[package]]
