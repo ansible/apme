@@ -43,7 +43,7 @@ class GatewayError(RuntimeError):
 class GatewayClient:
     """Small async client for existing versioned Gateway routes."""
 
-    def __init__(self, base_url: str | None = None, client: httpx.AsyncClient | None = None) -> None:  # noqa: DOC101,DOC103,DOC501
+    def __init__(self, base_url: str | None = None, client: httpx.AsyncClient | None = None) -> None:
         """Create a loopback-only Gateway client.
 
         Args:
