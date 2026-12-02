@@ -1,5 +1,6 @@
 """L057: Syntax check via ansible-playbook --syntax-check."""
 
+import configparser
 import errno
 import json
 import os
@@ -7,6 +8,7 @@ import posixpath
 import re
 import shlex
 import subprocess
+import tempfile
 from collections import defaultdict, deque
 from collections.abc import Mapping
 from pathlib import Path
@@ -15,6 +17,7 @@ from typing import cast
 import yaml
 
 from apme_engine.molecule import MoleculeAssessmentLimitError, molecule_runtime_exclusions
+from apme_engine.validators.ansible.rules.M001_M004_introspect import _trusts_project_code
 
 RULE_ID = "L057"
 
@@ -603,6 +606,144 @@ def _is_molecule_content(path: Path, molecule_dirs: frozenset[Path]) -> bool:
     return any(directory in molecule_dirs for directory in path.parents)
 
 
+_MAX_CONFIG_BYTES = 64 * 1024
+# Only these [defaults] settings are carried from a project ansible.cfg into the
+# isolated configuration; anything else (plugin paths, inventory, callbacks)
+# can make Ansible import project Python during --syntax-check.
+_CARRIED_PATH_KEYS = (
+    ("roles_path", ("roles_path",)),
+    ("collections_path", ("collections_path", "collections_paths")),
+)
+_UNSAFE_PATH_CHARS = frozenset("~$%;#")
+_ROLE_DOC_SUFFIXES = frozenset({".md", ".rst", ".txt"})
+
+
+def _project_search_paths(root: Path) -> tuple[dict[str, list[str]], list[str]]:
+    """Read role and collection search paths from the project ansible.cfg.
+
+    Ansible reads ``ansible.cfg`` from the working directory, which L057 sets to
+    the project root. Relative entries resolve against that directory, as
+    Ansible does. Entries that would expand (``~``, ``$VAR``), would change
+    meaning when rewritten (``%``, ``;``, ``#``), or resolve outside the project
+    are dropped.
+
+    Args:
+        root: Uploaded project root.
+
+    Returns:
+        Carried settings mapped to absolute in-project paths, and the names of
+        settings that had at least one entry dropped.
+    """
+    config_path = root / "ansible.cfg"
+    carried: dict[str, list[str]] = {}
+    dropped: list[str] = []
+    try:
+        if not config_path.is_file() or config_path.stat().st_size > _MAX_CONFIG_BYTES:
+            return carried, dropped
+        text = config_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return carried, dropped
+    parser = configparser.ConfigParser(interpolation=None, strict=False, inline_comment_prefixes=(";",))
+    try:
+        parser.read_string(text)
+    except configparser.Error:
+        return carried, dropped
+    if not parser.has_section("defaults"):
+        return carried, dropped
+    resolved_root = root.resolve()
+    for setting, spellings in _CARRIED_PATH_KEYS:
+        raw = next((parser.get("defaults", key) for key in spellings if parser.has_option("defaults", key)), None)
+        if raw is None:
+            continue
+        kept: list[str] = []
+        lossy = False
+        for entry in re.split(r"[:\n]", raw):
+            entry = entry.strip()
+            if not entry:
+                continue
+            if _UNSAFE_PATH_CHARS.intersection(entry) or any(ord(char) < 32 for char in entry):
+                lossy = True
+                continue
+            resolved = (config_path.parent / entry).resolve()
+            if resolved != resolved_root and not resolved.is_relative_to(resolved_root):
+                lossy = True
+                continue
+            kept.append(str(resolved))
+        if lossy:
+            dropped.append(setting)
+        if kept:
+            carried[setting] = kept
+    return carried, dropped
+
+
+def _write_isolated_config(directory: Path, carried: Mapping[str, list[str]]) -> Path:
+    """Write the configuration L057 runs Ansible with instead of the project's.
+
+    Args:
+        directory: Private temporary directory owned by this check.
+        carried: In-project search paths kept from the project configuration.
+
+    Returns:
+        Path of the written ``ansible.cfg``.
+    """
+    lines = ["[defaults]"]
+    lines.extend(f"{setting} = {os.pathsep.join(paths)}" for setting, paths in carried.items())
+    config = directory / "ansible.cfg"
+    config.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return config
+
+
+def _is_role_directory(directory: Path) -> bool:
+    """Return whether a directory is a role that cannot be a playbook basedir.
+
+    Ansible adds ``<basedir>/*_plugins`` for every playbook it loads; a role's
+    plugin directories are only added when the role is used. A directory under
+    ``roles/`` with nothing but documentation at its top level cannot hold a
+    playbook or an ``import_playbook`` target.
+
+    Args:
+        directory: Directory containing a ``*_plugins`` subdirectory.
+
+    Returns:
+        True when the directory is a role without top-level playbook candidates.
+    """
+    if directory.parent.name != "roles":
+        return False
+    try:
+        entries = list(directory.iterdir())
+    except OSError:
+        return False
+    for entry in entries:
+        if entry.is_dir() or entry.name.startswith("."):
+            continue
+        if entry.suffix.lower() in _ROLE_DOC_SUFFIXES or entry.name.upper() in {"LICENSE", "COPYING"}:
+            continue
+        return False
+    return True
+
+
+def _adjacent_plugin_directories(root: Path) -> list[str]:
+    """Find plugin directories Ansible would import from beside a playbook.
+
+    ``ansible-playbook`` adds every ``*_plugins`` directory next to a playbook,
+    or next to an imported playbook, to its plugin search path regardless of
+    ``ansible.cfg``, and imports some of them during ``--syntax-check``.
+
+    Args:
+        root: Uploaded project root.
+
+    Returns:
+        Sorted project-relative paths of the risky plugin directories.
+    """
+    found: list[str] = []
+    for current, dirnames, _files in os.walk(root, followlinks=False):
+        directory = Path(current)
+        plugin_dirs = [name for name in dirnames if name.endswith("_plugins")]
+        if plugin_dirs and not _is_role_directory(directory):
+            found.extend((directory / name).relative_to(root).as_posix() for name in plugin_dirs)
+    return sorted(found)
+
+
 def run(
     venv_root: Path,
     root_dir: Path,
@@ -615,6 +756,11 @@ def run(
     Molecule scenario content is assessed statically by Native: syntax-check
     can evaluate project lookups and requires Molecule execution context.
 
+    Unless the administrator sets ``APME_ANSIBLE_TRUST_PROJECT_CODE``, Ansible
+    runs with a private ``ansible.cfg`` that carries only in-project
+    ``roles_path`` and ``collections_path`` entries, and projects with
+    playbook-adjacent ``*_plugins`` directories are not syntax-checked.
+
     Args:
         venv_root: Path to ansible venv root.
         root_dir: Root directory containing playbooks.
@@ -624,7 +770,7 @@ def run(
 
     Returns:
         List of violation dicts.
-    """  # noqa: DOC501, DOC503 -- invalid probe output is caught below
+    """
     ansible_playbook = venv_root / "bin" / "ansible-playbook"
     violations: list[dict[str, object]] = []
 
@@ -646,6 +792,66 @@ def run(
     if env_extra:
         env.update(env_extra)
 
+    if _trusts_project_code(env_extra):
+        return _run_checks(ansible_playbook, venv_root, root_dir, env, file_snapshot, [])
+
+    plugin_dirs = _adjacent_plugin_directories(root_dir)
+    if plugin_dirs:
+        shown = ", ".join(plugin_dirs[:5]) + (", ..." if len(plugin_dirs) > 5 else "")
+        return [
+            {
+                "rule_id": RULE_ID,
+                "severity": "error",
+                "file": "",
+                "line": 1,
+                "path": "",
+                "scope": "playbook",
+                "message": "Runtime syntax checks were skipped: ansible-playbook would import project Python "
+                f"from playbook-adjacent plugin directories ({shown})",
+            }
+        ]
+
+    carried, dropped = _project_search_paths(root_dir)
+    notices: list[dict[str, object]] = [
+        {
+            "rule_id": RULE_ID,
+            "severity": "info",
+            "file": "ansible.cfg",
+            "line": 1,
+            "path": "",
+            "scope": "playbook",
+            "message": f"{setting} entries outside the project were ignored for runtime syntax checks",
+        }
+        for setting in dropped
+    ]
+    with tempfile.TemporaryDirectory(prefix="apme-l057-") as isolated:
+        # Never let the project ansible.cfg configure the Ansible that checks it.
+        env["ANSIBLE_CONFIG"] = str(_write_isolated_config(Path(isolated), carried))
+        return _run_checks(ansible_playbook, venv_root, root_dir, env, file_snapshot, notices)
+
+
+def _run_checks(
+    ansible_playbook: Path,
+    venv_root: Path,
+    root_dir: Path,
+    env: dict[str, str],
+    file_snapshot: Mapping[str, bytes] | None,
+    notices: list[dict[str, object]],
+) -> list[dict[str, object]]:
+    """Run the role-path probe and per-playbook syntax checks.
+
+    Args:
+        ansible_playbook: ansible-playbook executable in the venv.
+        venv_root: Path to ansible venv root.
+        root_dir: Root directory containing playbooks.
+        env: Prepared subprocess environment.
+        file_snapshot: Uploaded bytes for complete static scenario exclusions.
+        notices: Informational findings appended to the result.
+
+    Returns:
+        List of violation dicts.
+    """  # noqa: DOC501, DOC503 -- invalid probe output is caught below
+    violations: list[dict[str, object]] = []
     git_roles = sorted(venv_root.glob("lib/python*/site-packages/roles"))
     if git_roles:
         # Ask this Ansible runtime to resolve its configuration before appending
@@ -800,4 +1006,5 @@ def run(
 
     if advisory is not None:
         violations.append(advisory)
+    violations.extend(notices)
     return violations
