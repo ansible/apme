@@ -5,28 +5,10 @@ repos:
       - id: ruff
         args: [--fix]
       - id: ruff-format
-  - repo: https://github.com/pre-commit/mirrors-mypy
-    rev: v2.4.0
-    hooks:
-      - id: mypy
-        args: [--strict, src/, tests/, scripts/]
-        pass_filenames: false
-        additional_dependencies:
-          - packaging>=26.3
-          - types-protobuf
-          - types-PyYAML
-          - types-jsonschema
-          - grpc-stubs
   - repo: https://github.com/astral-sh/uv-pre-commit
     rev: 0.13.6
     hooks:
       - id: uv-lock
-  - repo: https://github.com/jsh9/pydoclint
-    rev: 0.11.1
-    hooks:
-      - id: pydoclint
-        args: [--exclude=src/apme/v1/, src/, tests/, scripts/]
-        pass_filenames: false
   - repo: https://github.com/michellepellon/skillmark
     rev: v0.1.0
     hooks:
@@ -39,6 +21,18 @@ repos:
         stages: [manual]
   - repo: local
     hooks:
+      - id: mypy
+        name: mypy
+        entry: uv run --locked --extra dev mypy
+        language: system
+        types: [python]
+        args: [--strict]
+      - id: pydoclint
+        name: pydoclint
+        entry: uv run --locked --extra dev pydoclint
+        language: system
+        types: [python]
+        args: [--exclude=src/apme/v1/]
       - id: adr-index
         name: adr-index
         language: python

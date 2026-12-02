@@ -47,7 +47,8 @@ tox is the single entry point for all developer tasks. Every CI check has a corr
 
 | Environment | What it runs | Category |
 |-------------|-------------|----------|
-| `tox -e lint` | `prek run --all-files` (ruff, mypy, pydoclint, uv-lock) | Quality gate |
+| `tox -e lint` | `prek run --all-files` (ruff, mypy, pydoclint, uv-lock) | Full-tree quality gate |
+| `tox -e lint-changed` | `prek run --from-ref origin/main --to-ref HEAD` | PR-scoped quality gate |
 | `tox -e unit` | `pytest` with coverage (`--cov-fail-under=70`) | Test |
 | `tox -e integration` | `pytest tests/integration/` (requires OPA binary) | Test |
 | `tox -e e2e` | Full pod lifecycle e2e: rebuild, start pod, scan, assert violations | Test |
@@ -85,10 +86,14 @@ tox -e cli -- health-check          # run health check in pod
 
 ## Pre-commit hooks (prek)
 
-prek runs automatically on `git commit`. `tox -e lint` runs the same checks manually.
+prek runs automatically on `git commit`. `tox -e lint` runs full-tree checks manually.
+For PR-scoped checks, use `tox -e lint-changed`; it compares `HEAD` with
+`origin/main`. Set `PREK_BASE_REF` and `PREK_HEAD_REF` when comparing other refs.
 
 Hook configuration lives in `.pre-commit-config.yaml` only (ADR-014 / ADR-015 / ADR-047).
-prek reads that file; Dependabot's `pre-commit` ecosystem updates the same pins.
+Mypy and pydoclint run through the project `uv.lock` dev environment and receive
+changed Python filenames. This keeps local and CI dependency resolution aligned.
+Dependabot's `pre-commit` ecosystem updates the remaining hook pins.
 
 ### What runs
 
@@ -116,7 +121,8 @@ Prek runs automatically on pull requests targeting `main` via GitHub Actions (`.
 ### Lint and format (via tox, ADR-047)
 
 ```bash
-tox -e lint              # prek: ruff check + format, mypy, pydoclint
+tox -e lint              # prek: full-tree ruff, format, mypy, pydoclint
+tox -e lint-changed      # prek: checks files changed from origin/main
 tox -e unit -- -k ...    # run a subset of unit tests
 ```
 
