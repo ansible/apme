@@ -157,7 +157,9 @@ async def wait_for_operation(project_id: str, timeout_seconds: int = 30) -> Any:
                                     if get_snapshot is not None:
                                         with contextlib.suppress(httpx.HTTPError, GatewayError):
                                             snapshot = await get_snapshot(project_path(project_id, "/operation"))
-                                    if isinstance(snapshot, dict) and snapshot.get("operation_id") == payload.get("operation_id"):
+                                    if isinstance(snapshot, dict) and snapshot.get("operation_id") == payload.get(
+                                        "operation_id"
+                                    ):
                                         payload = {**snapshot, **payload}
                                 return {"event": event_name, "terminal": True, "operation": payload}
                             event_name = "message"

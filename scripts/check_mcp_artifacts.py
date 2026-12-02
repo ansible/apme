@@ -20,7 +20,17 @@ _SDIST_SUFFIXES = (
 
 
 def _check_names(artifact: Path) -> set[str]:
-    """Return member names from one wheel or source archive."""
+    """Return member names from one wheel or source archive.
+
+    Args:
+        artifact: Wheel or source archive to inspect.
+
+    Returns:
+        Member names contained in ``artifact``.
+
+    Raises:
+        ValueError: If ``artifact`` is not a supported archive type.
+    """
     if artifact.suffix == ".whl":
         with zipfile.ZipFile(artifact) as archive:
             return set(archive.namelist())
@@ -31,7 +41,14 @@ def _check_names(artifact: Path) -> set[str]:
 
 
 def main() -> int:
-    """Validate wheel and source distribution contents."""
+    """Validate wheel and source distribution contents.
+
+    Returns:
+        Zero after all required assets are present.
+
+    Raises:
+        SystemExit: If the artifact directory or archive contents are invalid.
+    """
     artifact_dir = Path(sys.argv[1]) if len(sys.argv) == 2 else Path("dist")
     artifacts = sorted(artifact_dir.glob("*.whl")) + sorted(artifact_dir.glob("*.tar.gz"))
     if len(artifacts) != 2:
