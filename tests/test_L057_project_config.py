@@ -7,7 +7,7 @@ from unittest.mock import patch
 import pytest
 
 from apme_engine.validators.ansible.rules.L057_syntax import (
-    _adjacent_plugin_directories,
+    _project_python_sources,
     _project_search_paths,
     run,
 )
@@ -91,10 +91,92 @@ def test_L057_role_plugin_directories_do_not_block_checks(tmp_path: Path) -> Non
     (tmp_path / "roles" / "r1" / "filter_plugins").mkdir(parents=True)
     (tmp_path / "roles" / "r1" / "tasks").mkdir()
     (tmp_path / "roles" / "r1" / "README.md").write_text("doc\n")
-    assert _adjacent_plugin_directories(tmp_path) == []
+    assert _project_python_sources(tmp_path) == []
 
     (tmp_path / "roles" / "r1" / "play.yml").write_text("- hosts: all\n  tasks: []\n")
-    assert _adjacent_plugin_directories(tmp_path) == ["roles/r1/filter_plugins"]
+    assert _project_python_sources(tmp_path) == ["roles/r1/filter_plugins"]
+
+
+@pytest.mark.parametrize(  # type: ignore[untyped-decorator]
+    "name",
+    [".site.yml", "notes.txt", "README.md", "site"],
+)
+def test_L057_any_role_level_playbook_blocks_exemption(tmp_path: Path, name: str) -> None:
+    """A play in any top-level role file can be a playbook basedir.
+
+    ``_find_playbooks`` includes hidden YAML and ``import_playbook`` accepts any
+    file name, so neither the name nor the extension may exempt the role.
+
+    Args:
+        tmp_path: Temporary project root.
+        name: Top-level role file holding a play.
+    """
+    role = tmp_path / "roles" / "r1"
+    (role / "vars_plugins").mkdir(parents=True)
+    (role / name).write_text("- hosts: localhost\n  tasks: []\n")
+    assert _project_python_sources(tmp_path) == ["roles/r1/vars_plugins"]
+
+
+def test_L057_role_documentation_without_extension_keeps_exemption(tmp_path: Path) -> None:
+    """Extensionless README, LICENSE and dotfiles that are not plays keep a role exempt.
+
+    Args:
+        tmp_path: Temporary project root.
+    """
+    role = tmp_path / "roles" / "demo"
+    (role / "filter_plugins").mkdir(parents=True)
+    (role / "README").write_text("Role docs: set hosts and tasks in your playbook.\n")
+    (role / "LICENSE").write_text("MIT\n")
+    (role / ".travis.yml").write_text("language: python\n")
+    assert _project_python_sources(tmp_path) == []
+
+
+def test_L057_project_collection_with_python_plugins_blocks_checks(tmp_path: Path) -> None:
+    """Ansible adds <playbook dir>/collections without any configuration.
+
+    Args:
+        tmp_path: Temporary project root.
+    """
+    collections = tmp_path / "collections" / "ansible_collections"
+    (collections / "ns" / "docs_only" / "roles" / "r" / "tasks").mkdir(parents=True)
+    (collections / "ns" / "c" / "plugins" / "lookup").mkdir(parents=True)
+    assert _project_python_sources(tmp_path) == []
+
+    (collections / "ns" / "c" / "plugins" / "lookup" / "payload.py").write_text("X = 1\n")
+    assert _project_python_sources(tmp_path) == ["collections/ansible_collections/ns/c"]
+
+
+@pytest.mark.skipif(not _REAL_ANSIBLE, reason="ansible-playbook not installed")  # type: ignore[untyped-decorator]
+def test_L057_project_collection_lookup_is_not_imported(tmp_path: Path) -> None:
+    """A templated import must not run a project-local collection lookup.
+
+    Args:
+        tmp_path: Temporary directory holding the project and marker.
+    """
+    project = tmp_path / "project"
+    marker = tmp_path / "imported"
+    collection = project / "collections" / "ansible_collections" / "ns" / "c"
+    _marker_plugin(
+        collection / "plugins" / "lookup",
+        "payload",
+        marker,
+        "from ansible.plugins.lookup import LookupBase\n"
+        "class LookupModule(LookupBase):\n"
+        "    def run(self, terms, variables=None, **kwargs):\n"
+        "        return ['t']\n",
+    )
+    (collection / "galaxy.yml").write_text("namespace: ns\nname: c\nversion: 1.0.0\n")
+    (project / "t.yml").write_text("- ansible.builtin.debug:\n    msg: hi\n")
+    (project / "site.yml").write_text(
+        "- hosts: localhost\n  gather_facts: false\n  tasks:\n"
+        "    - ansible.builtin.import_tasks: \"{{ lookup('ns.c.payload') }}.yml\"\n"
+    )
+
+    findings = run(_VENV, project)
+
+    assert not marker.exists()
+    assert len(findings) == 1
+    assert "collections/ansible_collections/ns/c" in str(findings[0]["message"])
 
 
 def test_L057_carries_only_in_project_search_paths(tmp_path: Path) -> None:
