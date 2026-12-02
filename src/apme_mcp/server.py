@@ -136,6 +136,7 @@ async def wait_for_operation(project_id: str, timeout_seconds: int = 30) -> Any:
                         raise RuntimeError(f"Gateway operation stream returned HTTP {response.status_code}")
                     event_name = "message"
                     data_lines: list[str] = []
+                    observed_operation_id: str | None = None
                     async for line in response.aiter_lines():
                         if line.startswith("event:"):
                             event_name = line[6:].strip()
@@ -148,6 +149,10 @@ async def wait_for_operation(project_id: str, timeout_seconds: int = 30) -> Any:
                                 payload = json.loads(raw)
                             except json.JSONDecodeError:
                                 payload = {"raw": raw}
+                            if event_name == "snapshot" and isinstance(payload, dict):
+                                snapshot_operation_id = payload.get("operation_id")
+                                if isinstance(snapshot_operation_id, str):
+                                    observed_operation_id = snapshot_operation_id
                             if event_name in {"snapshot", "result", "status_changed", "pr_created"} and (
                                 event_name == "pr_created" or payload.get("status") in _TERMINAL_STATUSES
                             ):
@@ -157,8 +162,18 @@ async def wait_for_operation(project_id: str, timeout_seconds: int = 30) -> Any:
                                     if get_snapshot is not None:
                                         with contextlib.suppress(httpx.HTTPError, GatewayError):
                                             snapshot = await get_snapshot(project_path(project_id, "/operation"))
-                                    if isinstance(snapshot, dict) and snapshot.get("operation_id") == payload.get(
-                                        "operation_id"
+                                    event_operation_id = payload.get("operation_id")
+                                    expected_operation_id = (
+                                        observed_operation_id
+                                        if observed_operation_id is not None
+                                        else event_operation_id
+                                        if isinstance(event_operation_id, str)
+                                        else None
+                                    )
+                                    if (
+                                        expected_operation_id is not None
+                                        and isinstance(snapshot, dict)
+                                        and snapshot.get("operation_id") == expected_operation_id
                                     ):
                                         payload = {**snapshot, **payload}
                                 return {"event": event_name, "terminal": True, "operation": payload}
