@@ -100,6 +100,25 @@ async def test_tools_cover_project_and_remediation_routes(monkeypatch: pytest.Mo
 
 
 @pytest.mark.asyncio
+async def test_start_remediation_preserves_draft_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Default remediation request must not discard an interactive draft."""
+    calls: list[dict[str, Any]] = []
+
+    async def fake_call(method: str, path: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        calls.append({"method": method, "path": path, "payload": payload})
+        return {"operation_id": "op-2"}
+
+    monkeypatch.setattr(server, "_call", fake_call)
+
+    assert await server.start_remediation("project-1") == {"operation_id": "op-2"}
+    assert calls[0]["payload"] == {
+        "action": "remediate",
+        "options": {"assess_pause": True},
+        "abandon_working_set": False,
+    }
+
+
+@pytest.mark.asyncio
 async def test_get_project_violations_supports_pagination(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[tuple[str, str, dict[str, Any] | None]] = []
 
