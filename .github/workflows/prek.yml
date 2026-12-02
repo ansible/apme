@@ -21,10 +21,13 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
       # ADR-047 / lean-ci: install prek, then run the same tox gate developers use.
       - run: uv tool install prek
-      # Skip nested openapi-check (tox-in-prek dirty-tree false positives); run it
-      # as a sibling tox env instead.
-      - run: SKIP=openapi-check uvx --with-requirements ci/tox-requirements.txt tox -e lint
+      # Run checks only for PR-changed files. Full-tree lint remains available via
+      # `tox -e lint`; this avoids making every PR own unrelated baseline debt.
+      - run: uvx --with-requirements ci/tox-requirements.txt tox -e lint-changed
       - run: uvx --with-requirements ci/tox-requirements.txt tox -e openapi -- --check
