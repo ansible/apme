@@ -615,7 +615,6 @@ _CARRIED_PATH_KEYS = (
     ("collections_path", ("collections_path", "collections_paths")),
 )
 _UNSAFE_PATH_CHARS = frozenset("~$%;#")
-_ROLE_DOC_SUFFIXES = frozenset({".md", ".rst", ".txt"})
 
 
 def _project_search_paths(root: Path) -> tuple[dict[str, list[str]], list[str]]:
@@ -696,10 +695,11 @@ def _write_isolated_config(directory: Path, carried: Mapping[str, list[str]]) ->
 def _is_role_directory(directory: Path) -> bool:
     """Return whether a directory is a role that cannot be a playbook basedir.
 
-    Ansible adds ``<basedir>/*_plugins`` for every playbook it loads; a role's
-    plugin directories are only added when the role is used. A directory under
-    ``roles/`` with nothing but documentation at its top level cannot hold a
-    playbook or an ``import_playbook`` target.
+    Ansible adds ``<basedir>/*_plugins`` for every playbook it loads, including
+    ``import_playbook`` targets of any name; a role's plugin directories are
+    only added when the role is used. A directory under ``roles/`` qualifies
+    only when none of its top-level files, hidden or not and whatever their
+    extension, could be loaded as a playbook.
 
     Args:
         directory: Directory containing a ``*_plugins`` subdirectory.
@@ -714,26 +714,49 @@ def _is_role_directory(directory: Path) -> bool:
     except OSError:
         return False
     for entry in entries:
-        if entry.is_dir() or entry.name.startswith("."):
-            continue
-        if entry.suffix.lower() in _ROLE_DOC_SUFFIXES or entry.name.upper() in {"LICENSE", "COPYING"}:
-            continue
-        return False
+        try:
+            if entry.is_dir():
+                continue
+            with entry.open("rb") as stream:
+                data = stream.read(_MAX_SOURCE_BYTES + 1)
+        except OSError:
+            return False
+        if len(data) > _MAX_SOURCE_BYTES or _looks_like_playbook(data.decode("utf-8", errors="replace")):
+            return False
     return True
 
 
-def _adjacent_plugin_directories(root: Path) -> list[str]:
-    """Find plugin directories Ansible would import from beside a playbook.
+def _collection_has_python_plugins(collection: Path) -> bool:
+    """Return whether a project-local collection ships Python plugin code.
+
+    Args:
+        collection: ``ansible_collections/<namespace>/<name>`` directory.
+
+    Returns:
+        True when any ``.py`` file exists under the collection ``plugins`` tree.
+    """
+    plugins = collection / "plugins"
+    try:
+        return plugins.is_dir() and next(plugins.rglob("*.py"), None) is not None
+    except OSError:
+        return True
+
+
+def _project_python_sources(root: Path) -> list[str]:
+    """Find project Python that ansible-playbook could import while parsing.
 
     ``ansible-playbook`` adds every ``*_plugins`` directory next to a playbook,
     or next to an imported playbook, to its plugin search path regardless of
-    ``ansible.cfg``, and imports some of them during ``--syntax-check``.
+    ``ansible.cfg``, and imports some of them during ``--syntax-check``. It also
+    adds ``<playbook dir>/collections`` to the collection search path, so a
+    lookup or filter from a project-local collection runs when a templated
+    import is resolved.
 
     Args:
         root: Uploaded project root.
 
     Returns:
-        Sorted project-relative paths of the risky plugin directories.
+        Sorted project-relative paths of plugin directories and collections.
     """
     found: list[str] = []
     for current, dirnames, _files in os.walk(root, followlinks=False):
@@ -741,6 +764,14 @@ def _adjacent_plugin_directories(root: Path) -> list[str]:
         plugin_dirs = [name for name in dirnames if name.endswith("_plugins")]
         if plugin_dirs and not _is_role_directory(directory):
             found.extend((directory / name).relative_to(root).as_posix() for name in plugin_dirs)
+        if directory.name == "ansible_collections":
+            found.extend(
+                collection.relative_to(root).as_posix()
+                for namespace in sorted(directory.iterdir())
+                if namespace.is_dir()
+                for collection in sorted(namespace.iterdir())
+                if collection.is_dir() and _collection_has_python_plugins(collection)
+            )
     return sorted(found)
 
 
@@ -759,7 +790,8 @@ def run(
     Unless the administrator sets ``APME_ANSIBLE_TRUST_PROJECT_CODE``, Ansible
     runs with a private ``ansible.cfg`` that carries only in-project
     ``roles_path`` and ``collections_path`` entries, and projects with
-    playbook-adjacent ``*_plugins`` directories are not syntax-checked.
+    playbook-adjacent ``*_plugins`` directories or project-local collections
+    with Python plugins are not syntax-checked.
 
     Args:
         venv_root: Path to ansible venv root.
@@ -795,9 +827,9 @@ def run(
     if _trusts_project_code(env_extra):
         return _run_checks(ansible_playbook, venv_root, root_dir, env, file_snapshot, [])
 
-    plugin_dirs = _adjacent_plugin_directories(root_dir)
-    if plugin_dirs:
-        shown = ", ".join(plugin_dirs[:5]) + (", ..." if len(plugin_dirs) > 5 else "")
+    python_sources = _project_python_sources(root_dir)
+    if python_sources:
+        shown = ", ".join(python_sources[:5]) + (", ..." if len(python_sources) > 5 else "")
         return [
             {
                 "rule_id": RULE_ID,
@@ -806,8 +838,8 @@ def run(
                 "line": 1,
                 "path": "",
                 "scope": "playbook",
-                "message": "Runtime syntax checks were skipped: ansible-playbook would import project Python "
-                f"from playbook-adjacent plugin directories ({shown})",
+                "message": "Runtime syntax checks were skipped: ansible-playbook could import project Python "
+                f"from playbook-adjacent plugin directories or project collections ({shown})",
             }
         ]
 
