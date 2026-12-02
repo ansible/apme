@@ -2,11 +2,19 @@
 
 from __future__ import annotations
 
+import io
+import logging
+import sys
+from collections.abc import Iterator
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
+import yaml
 
+import apme_engine.engine.logger as engine_logger
 from apme_engine.engine import model_loader
+from apme_engine.engine import scanner as scanner_module
 from apme_engine.engine.model_loader import (
     _safe_int,
     load_collection,
@@ -24,6 +32,7 @@ from apme_engine.engine.model_loader import (
 from apme_engine.engine.models import (
     Collection,
     File,
+    LoadType,
     Play,
     Playbook,
     PlaybookFormatError,
@@ -33,6 +42,8 @@ from apme_engine.engine.models import (
     TaskFile,
     YAMLDict,
 )
+from apme_engine.engine.scan_state import SingleScan
+from apme_engine.engine.scanner import AnsibleProjectLoader
 
 SIMPLE_PLAYBOOK_YAML = (
     "---\n"
@@ -1078,3 +1089,303 @@ class TestLoadRoleArgumentSpecs:
         assert role.metadata.get("argument_specs") == {
             "main": {"short_description": "Role description.", "options": {}},
         }
+
+
+@pytest.fixture  # type: ignore[untyped-decorator]
+def engine_log_capture(caplog: pytest.LogCaptureFixture) -> Iterator[pytest.LogCaptureFixture]:
+    """Capture logs emitted through the engine logging shim at debug level.
+
+    The engine logging shim is a no-op until its underlying logger is set, so
+    point it at a propagating test channel for the duration of a test.
+
+    Args:
+        caplog: Pytest log capture fixture.
+
+    Yields:
+        pytest.LogCaptureFixture: Log capture fixture populated with engine shim records.
+    """
+    channel = logging.getLogger("test.model_loader.exceptions")
+    saved_level = channel.level
+    saved_handlers = channel.handlers[:]
+    channel.setLevel(logging.DEBUG)
+    channel.propagate = True
+    channel.handlers.clear()
+    saved_shim_logger = engine_logger._logger
+    engine_logger._logger = channel
+    try:
+        with caplog.at_level(logging.DEBUG, logger="test.model_loader.exceptions"):
+            yield caplog
+    finally:
+        engine_logger._logger = saved_shim_logger
+        channel.handlers = saved_handlers
+        channel.setLevel(saved_level)
+
+
+@pytest.fixture  # type: ignore[untyped-decorator]
+def default_engine_handler(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[io.StringIO, io.StringIO]]:
+    """Capture output from the shim-installed default engine handler.
+
+    Saves and clears the real ``apme.loader`` stdlib logger and resets the
+    shim globals so ``set_logger_channel`` installs its default handler on
+    buffers this fixture controls. Constructing a scanner inside the test
+    then exercises the real wiring (channel setup, silent flag) against
+    those buffers. All state is restored on teardown.
+
+    Args:
+        monkeypatch: Pytest monkeypatch fixture.
+
+    Yields:
+        tuple[io.StringIO, io.StringIO]: A (stdout, stderr) buffer pair
+        capturing anything written through the default handler or print().
+    """
+    real_chain = [logging.getLogger("apme.loader"), logging.getLogger("apme"), logging.getLogger()]
+    saved = [(lg.handlers[:], lg.level, lg.propagate) for lg in real_chain]
+    monkeypatch.setattr(engine_logger, "_logger", None)
+    monkeypatch.setattr(engine_logger, "_handler", None, raising=False)
+    monkeypatch.setattr(engine_logger, "_silent", False, raising=False)
+    out = io.StringIO()
+    err = io.StringIO()
+    monkeypatch.setattr(sys, "stdout", out)
+    monkeypatch.setattr(sys, "stderr", err)
+    # ancestor handlers (e.g. pytest's root LogCaptureHandler) make hasHandlers()
+    # true, which would suppress the default-handler path under test
+    for lg in real_chain:
+        lg.handlers.clear()
+    try:
+        assert engine_logger.set_logger_channel("apme.loader")
+        engine_logger.set_log_level("info")
+        yield out, err
+    finally:
+        for lg, (handlers, level, propagate) in zip(real_chain, saved, strict=True):
+            lg.handlers[:] = handlers
+            lg.setLevel(level)
+            lg.propagate = propagate
+
+
+class TestSilentExceptionHandling:
+    """Silent exception handlers must log with file-path context (#483)."""
+
+    def test_non_yaml_body_logs_debug_and_keeps_raw_body(
+        self, tmp_path: Path, engine_log_capture: pytest.LogCaptureFixture
+    ) -> None:
+        """A body that fails YAML parsing keeps the raw text and logs at debug level.
+
+        Args:
+            tmp_path: Pytest temporary directory fixture.
+            engine_log_capture: Captures engine shim logs.
+        """
+        (tmp_path / "template.j2").write_text("intended: [unclosed flow\n")
+
+        f = load_file(path="template.j2", basedir=str(tmp_path))
+
+        assert isinstance(f, File)
+        assert f.body == "intended: [unclosed flow\n"
+        assert f.data == ""
+        assert f.error == ""
+        assert any(
+            r.levelno == logging.DEBUG and "template.j2" in r.getMessage() and "YAML" in r.getMessage()
+            for r in engine_log_capture.records
+        )
+
+    def test_unreadable_path_records_error_and_logs(
+        self, tmp_path: Path, engine_log_capture: pytest.LogCaptureFixture
+    ) -> None:
+        """A path that exists but cannot be read records the error and logs it.
+
+        Args:
+            tmp_path: Pytest temporary directory fixture.
+            engine_log_capture: Captures engine shim logs.
+        """
+        # open() on a directory fails for every user, including root in CI.
+        (tmp_path / "not_a_file.yml").mkdir()
+
+        f = load_file(path="not_a_file.yml", basedir=str(tmp_path))
+
+        assert isinstance(f, File)
+        assert f.body == ""
+        assert f.error
+        assert any(
+            r.levelno == logging.ERROR and "not_a_file.yml" in r.getMessage() for r in engine_log_capture.records
+        )
+
+    def test_argless_exception_in_inventory_handler_does_not_crash(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        engine_log_capture: pytest.LogCaptureFixture,
+    ) -> None:
+        """Handlers must not raise IndexError on exceptions with empty args.
+
+        The handlers used to interpolate e.args[0], which itself raised
+        IndexError for exceptions constructed without arguments.
+
+        Args:
+            tmp_path: Pytest temporary directory fixture.
+            monkeypatch: Pytest monkeypatch fixture.
+            engine_log_capture: Captures engine shim logs.
+        """
+
+        def _raise_argless(*args: object, **kwargs: object) -> object:
+            raise RuntimeError()
+
+        monkeypatch.setattr(yaml, "load", _raise_argless)
+        (tmp_path / "inventory.yml").write_text("all:\n  hosts:\n    localhost:\n")
+
+        inv = model_loader.load_inventory(str(tmp_path / "inventory.yml"), basedir=str(tmp_path))
+
+        assert inv.variables == {}
+        assert any("failed to load this yaml file (inventory)" in r.getMessage() for r in engine_log_capture.records)
+
+    def test_module_argument_required_flag_parse_failure_logs(
+        self, tmp_path: Path, engine_log_capture: pytest.LogCaptureFixture
+    ) -> None:
+        """An unparseable module argument `required` flag logs and defaults to False.
+
+        Args:
+            tmp_path: Pytest temporary directory fixture.
+            engine_log_capture: Captures engine shim logs.
+        """
+        module_file = tmp_path / "test_module.py"
+        module_file.write_text(
+            'DOCUMENTATION = """\n'
+            "---\n"
+            "module: test_module\n"
+            "options:\n"
+            "  flag:\n"
+            "    description: A flag.\n"
+            "    required: definitely not a bool\n"
+            '"""\n'
+        )
+
+        module = model_loader.load_module(str(module_file), basedir=str(tmp_path), use_ansible_doc=False)
+
+        arg = next(a for a in module.arguments if a.name == "flag")
+        assert arg.required is False
+        assert any(
+            "test_module.flag" in r.getMessage() and "required" in r.getMessage() for r in engine_log_capture.records
+        )
+
+
+class TestSilentScanLogOutput:
+    """Read-failure log output must respect stream ownership and the silent flag."""
+
+    def test_unreadable_file_during_silent_scan_emits_nothing(
+        self, tmp_path: Path, default_engine_handler: tuple[io.StringIO, io.StringIO]
+    ) -> None:
+        """A read failure during a silent scan emits no log output on any stream.
+
+        The daemon runs scans with silent=True while results are consumed
+        from stdout, so the engine's default handler must stay quiet; the
+        traceback is still recorded on File.error.
+
+        Args:
+            tmp_path: Pytest temporary directory fixture.
+            default_engine_handler: Captures the default engine handler's streams.
+        """
+        out, err = default_engine_handler
+        AnsibleProjectLoader(root_dir=str(tmp_path), silent=True)
+
+        # open() on a directory fails for every user, including root in CI.
+        (tmp_path / "not_a_file.yml").mkdir()
+        f = load_file(path="not_a_file.yml", basedir=str(tmp_path))
+
+        assert isinstance(f, File)
+        assert f.error  # the traceback is still recorded on the File object
+        assert "not_a_file.yml" not in out.getvalue()
+        assert "not_a_file.yml" not in err.getvalue()
+
+    def test_unreadable_file_logs_to_stderr_not_stdout(
+        self, tmp_path: Path, default_engine_handler: tuple[io.StringIO, io.StringIO]
+    ) -> None:
+        """A read failure during a non-silent scan logs to stderr, keeping stdout clean.
+
+        Logs are diagnostics (ADR-033): stdout carries scan results, so the
+        default engine handler must write to stderr.
+
+        Args:
+            tmp_path: Pytest temporary directory fixture.
+            default_engine_handler: Captures the default engine handler's streams.
+        """
+        out, err = default_engine_handler
+        AnsibleProjectLoader(root_dir=str(tmp_path), silent=False)
+
+        (tmp_path / "not_a_file.yml").mkdir()
+        f = load_file(path="not_a_file.yml", basedir=str(tmp_path))
+
+        assert isinstance(f, File)
+        assert f.error
+        assert "not_a_file.yml" not in out.getvalue()
+        assert "not_a_file.yml" in err.getvalue()
+
+    def test_dependency_load_restores_parent_silent_setting(
+        self, tmp_path: Path, default_engine_handler: tuple[io.StringIO, io.StringIO]
+    ) -> None:
+        """A non-silent scan resumes its log output after a silenced dependency load.
+
+        ``load()`` constructs dependency scanners with ``silent=True``, which
+        silences the shared engine handler for the duration of the dependency
+        load. When the dependency load returns, the parent scan's setting must
+        be restored so its diagnostics — including ERROR records — resume.
+
+        Args:
+            tmp_path: Pytest temporary directory fixture.
+            default_engine_handler: Captures the default engine handler's streams.
+        """
+        out, err = default_engine_handler
+        parent = AnsibleProjectLoader(root_dir=str(tmp_path), silent=False)
+        (tmp_path / "depdir").mkdir()
+        deps: list[YAMLDict] = [
+            {
+                "metadata": {"type": "collection", "name": "ns.dep", "version": "", "hash": ""},
+                "dir": "depdir",
+                "is_local_dir": False,
+            }
+        ]
+        dep_loads: list[dict[str, object]] = []
+        real_loader_cls = AnsibleProjectLoader
+
+        def _stub_load(**load_kwargs: object) -> None:
+            """Record the dependency load call and emit through the shim.
+
+            Args:
+                **load_kwargs: Keyword arguments the scanner passed to load().
+            """
+            dep_loads.append(load_kwargs)
+            logging.getLogger("apme.loader").info("during-dependency marker")
+
+        def _fake_dep_loader(**kwargs: object) -> AnsibleProjectLoader:
+            """Construct a real dependency loader with a stubbed load method.
+
+            The real ``__post_init__`` runs, silencing the shared engine
+            handler exactly as production dependency loads do.
+
+            Args:
+                **kwargs: AnsibleProjectLoader constructor kwargs.
+
+            Returns:
+                Real loader instance whose load method records its call.
+            """
+            dep = real_loader_cls(**kwargs)  # type: ignore[arg-type]
+            dep.load = _stub_load  # type: ignore[method-assign, assignment]
+            return dep
+
+        with (
+            patch.object(parent, "load_metadata_from_ram", return_value=(True, {}, deps)),
+            patch.object(parent, "load_definitions_from_ram", return_value=(False, {})),
+            patch.object(SingleScan, "load_definitions_root", return_value=None),
+            patch.object(SingleScan, "set_target_object", return_value=None),
+            # patch the module object this class resolves globals in, not the
+            # sys.modules entry: test_engine_logger re-imports the scanner
+            # module, which desynchronizes name-based patches from the class
+            patch.object(scanner_module, "AnsibleProjectLoader", _fake_dep_loader),
+        ):
+            assert parent.load(type=LoadType.COLLECTION, name="ns.coll", load_only=True) is None
+
+        assert len(dep_loads) == 1  # the dependency branch ran
+        # while the silenced dependency scanner was active, its output was suppressed
+        assert "during-dependency marker" not in err.getvalue()
+        # after the dependency load, the non-silent parent's diagnostics resume
+        logging.getLogger("apme.loader").info("post-dependency marker")
+        assert "post-dependency marker" in err.getvalue()
+        assert "during-dependency marker" not in out.getvalue()
+        assert "post-dependency marker" not in out.getvalue()
