@@ -173,8 +173,11 @@ async def test_wait_for_operation_returns_terminal_sse_event(monkeypatch: pytest
 
         async def aiter_lines(self) -> Any:
             for line in (
+                "event: snapshot",
+                'data: {"status":"running","operation_id":"op-1"}',
+                "",
                 "event: status_changed",
-                'data: {"status":"completed","operation_id":"op-1"}',
+                'data: {"status":"completed","previous":"running"}',
                 "",
             ):
                 yield line
@@ -210,6 +213,7 @@ async def test_wait_for_operation_returns_terminal_sse_event(monkeypatch: pytest
             "status": "completed",
             "operation_id": "op-1",
             "result": {"total_violations": 4},
+            "previous": "running",
         },
     }
 
@@ -273,8 +277,11 @@ async def test_wait_for_operation_ignores_snapshot_for_different_operation(
 
         async def aiter_lines(self) -> Any:
             for line in (
+                "event: snapshot",
+                'data: {"status":"running","operation_id":"op-1"}',
+                "",
                 "event: status_changed",
-                'data: {"status":"completed","operation_id":"op-1"}',
+                'data: {"status":"completed","previous":"running"}',
                 "",
             ):
                 yield line
@@ -302,7 +309,7 @@ async def test_wait_for_operation_ignores_snapshot_for_different_operation(
     assert await server.wait_for_operation("project-1", 5) == {
         "event": "status_changed",
         "terminal": True,
-        "operation": {"status": "completed", "operation_id": "op-1"},
+        "operation": {"status": "completed", "previous": "running"},
     }
 
 
@@ -321,8 +328,11 @@ async def test_wait_for_operation_preserves_terminal_event_when_snapshot_fails(
 
         async def aiter_lines(self) -> Any:
             for line in (
+                "event: snapshot",
+                'data: {"status":"running","operation_id":"op-1"}',
+                "",
                 "event: status_changed",
-                'data: {"status":"failed","operation_id":"op-1","error":"scan failed"}',
+                'data: {"status":"failed","previous":"running","error":"scan failed"}',
                 "",
             ):
                 yield line
@@ -350,7 +360,7 @@ async def test_wait_for_operation_preserves_terminal_event_when_snapshot_fails(
     assert await server.wait_for_operation("project-1", 5) == {
         "event": "status_changed",
         "terminal": True,
-        "operation": {"status": "failed", "operation_id": "op-1", "error": "scan failed"},
+        "operation": {"status": "failed", "previous": "running", "error": "scan failed"},
     }
 
 
