@@ -156,8 +156,21 @@ tox l
 
 ## Installation
 
+From the repository root, install the tox and tox-uv versions pinned in
+[`ci/tox-requirements.txt`](../../../ci/tox-requirements.txt), the same file CI uses.
+
 ```bash
-uv tool install tox==4.64.9 --with tox-uv==1.36.1
+uv tool install --python 3.12 --with-requirements ci/tox-requirements.txt tox
+```
+
+## Interpreters
+
+`tox.ini` pins `base_python = python3.12` for local parity with the container
+images. CI runs `tox -e unit` once per Python version and selects the
+interpreter with an override, so there is no per-version environment table:
+
+```bash
+tox -e unit -x testenv.base_python=python3.13
 ```
 
 ## Configuration

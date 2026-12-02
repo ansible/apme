@@ -616,7 +616,8 @@
       <h2 class="animate-in">Try APME <span class="accent">Today</span></h2>
       <ul class="cta-list animate-in">
         <li>Clone the repo: <code>git clone https://github.com/ansible/apme</code></li>
-        <li>Install: <code>uv tool install tox --with tox-uv</code></li>
+        <li>Enter the checkout: <code>cd apme</code></li>
+        <li>Install: <code>uv tool install --python 3.12 --with-requirements ci/tox-requirements.txt tox</code></li>
         <li>Run a check: <code>apme check /path/to/playbook</code></li>
         <li>Start the full pod: <code>tox -e up</code></li>
         <li>Open the dashboard: <code>http://localhost:8081</code></li>

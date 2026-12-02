@@ -31,7 +31,7 @@ A new contributor must discover 5+ tools and 10+ commands, documented inconsiste
 
 ## Decision
 
-**Adopt tox with the tox-uv plugin as the sole developer orchestration tool.** Install via `uv tool install tox --with tox-uv`. Every developer-facing task — lint, test, build containers, start the pod, generate protos — is a `tox -e <env>` command.
+**Adopt tox with the tox-uv plugin as the sole developer orchestration tool.** Install it using the pinned requirements in the [development guide](../../docs/guides/DEVELOPMENT.md#setup). Every developer-facing task — lint, test, build containers, start the pod, generate protos — is a `tox -e <env>` command.
 
 ### Environment layout
 
@@ -55,14 +55,14 @@ A new contributor must discover 5+ tools and 10+ commands, documented inconsiste
 - **prek (ADR-014)**: Remains the git hook runner. `tox -e lint` delegates to `prek run --all-files`. The single source of truth for hook configuration stays in `.pre-commit-config.yaml`.
 - **Shell scripts**: Pod lifecycle scripts stay as-is under `containers/podman/`. tox environments are thin wrappers via `allowlist_externals = bash`. The scripts remain directly callable, but tox is the documented primary path.
 - **Integration database**: Integration tests do not start PostgreSQL themselves. CI provisions PostgreSQL as a GitHub Actions service container. Local developers can use `tox -e integration-local`, which starts a disposable PostgreSQL container and delegates to `tox -e integration`. This keeps infrastructure lifecycle outside test code while preserving a repeatable tox entry point.
-- **CI (ADR-015)**: Test workflows call `uvx --with tox-uv tox -e <env>` instead of bespoke `uv sync` + `uv run pytest` sequences. The `prek.yml` lint workflow continues to use `j178/prek-action` directly for its built-in caching; `tox -e lint` is the local equivalent. Every CI check has a corresponding tox environment.
+- **CI (ADR-015)**: Test workflows call `uvx --with-requirements ci/tox-requirements.txt tox -e <env>`. The local linter and CI use `tox -e lint`. Every CI check has a corresponding tox environment.
 
 ## Rationale
 
 - **Single entry point**: `tox -e <tab>` or `tox l` shows everything a developer can do. No tool discovery problem.
-- **Local/CI parity**: CI runs `uvx --with tox-uv tox -e unit` — the same command a developer runs locally. This is the lean-CI principle (ADR-015) applied to all tasks, not just lint.
-- **tox-uv integration**: tox-uv uses the existing `uv.lock` for dependency resolution and `uv` for virtualenv creation. No separate dependency specification.
-- **Multi-Python**: `tox -e py310-unit,py311-unit,py312-unit` works out of the box. `requires-python = ">=3.10"` can be validated in CI when ready.
+- **Local/CI parity**: CI and local development share the tox requirements and unit environment. This is the lean-CI principle (ADR-015) applied to all tasks, not just lint.
+- **tox-uv integration**: tox selects Python 3.12. The Python test environments use tox-uv to install the project and test dependencies from `uv.lock`. The project's `.venv` remains available for the separate developer environment created by `uv sync`.
+- **Multi-Python**: One `unit` environment definition is reused across interpreters. CI overrides `base_python` per matrix entry (`tox -x testenv.base_python=python3.13`), so `requires-python = ">=3.12"` is verified without maintaining a per-version environment table.
 - **Ansible ecosystem alignment**: tox is the standard test runner for ansible-core, ansible collections, and most Ansible tooling projects. Contributors from the Ansible ecosystem will recognize it immediately.
 - **Non-Python tasks**: `allowlist_externals` cleanly wraps shell scripts and binaries without contorting them into Python. Pod lifecycle and proto generation stay in their natural form.
 
@@ -78,7 +78,7 @@ A new contributor must discover 5+ tools and 10+ commands, documented inconsiste
 
 ### Negative
 
-- Additional tool to install (`uv tool install tox --with tox-uv`)
+- Additional tool to install from the pinned CI requirements
 - Thin wrapper overhead for pod/grpc environments (mitigated: skip_install = true, near-zero latency)
 - prek and tox coexist — two tools, but with clear separation (hooks vs orchestration)
 
@@ -87,3 +87,11 @@ A new contributor must discover 5+ tools and 10+ commands, documented inconsiste
 - ADR-014: Ruff linter and prek pre-commit hooks (prek stays for hooks)
 - ADR-015: GitHub Actions CI with prek (CI parity principle extended to tests)
 - ADR-024: Thin CLI with local daemon mode (local dev without Docker)
+
+## Revision History
+
+| Date | Author | Change |
+|------|--------|--------|
+| 2026-03-30 | APME Team | Adopted tox with tox-uv as the sole developer orchestration tool. |
+| 2026-12-01 | APME Team | Standardized on Python 3.12 for tox environments in place of the original multi-Python guidance. Local setup and CI share `ci/tox-requirements.txt` for toolchain pins. Python test environments use the existing `uv.lock` for project and test dependencies, with the default developer tooling group excluded. CI runs lint through tox. |
+| 2026-12-01 | APME Team | Restored multi-Python coverage as a CI matrix over the single `unit` environment (3.12 and 3.13) via `tox -x testenv.base_python`, keeping 3.12 as the pinned local and container interpreter. |

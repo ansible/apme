@@ -431,7 +431,7 @@ Dep Audit) start only when `include_optional=True`.
 
 ```bash
 # Install tox + project (one-time)
-uv tool install tox --with tox-uv
+uv tool install --python 3.12 --with-requirements ci/tox-requirements.txt tox
 uv sync --extra dev --extra gateway
 
 # Start the local daemon
