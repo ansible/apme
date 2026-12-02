@@ -12,7 +12,7 @@ from typing import Any
 import httpx
 from mcp.server import MCPServer
 
-from apme_mcp.gateway_client import GatewayClient, project_path
+from apme_mcp.gateway_client import GatewayClient, GatewayError, project_path
 
 logger = logging.getLogger(__name__)
 mcp = MCPServer("apme")
@@ -155,9 +155,10 @@ async def wait_for_operation(project_id: str, timeout_seconds: int = 30) -> Any:
                                     snapshot = {}
                                     get_snapshot = getattr(gateway, "get", None)
                                     if get_snapshot is not None:
-                                        with contextlib.suppress(httpx.HTTPError):
+                                        with contextlib.suppress(httpx.HTTPError, GatewayError):
                                             snapshot = await get_snapshot(project_path(project_id, "/operation"))
-                                    payload = {**payload, **snapshot}
+                                    if isinstance(snapshot, dict) and snapshot.get("operation_id") == payload.get("operation_id"):
+                                        payload = {**snapshot, **payload}
                                 return {"event": event_name, "terminal": True, "operation": payload}
                             event_name = "message"
         except TimeoutError:

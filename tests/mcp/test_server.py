@@ -255,6 +255,102 @@ async def test_wait_for_operation_handles_terminal_snapshot(monkeypatch: pytest.
 
 
 @pytest.mark.asyncio
+async def test_wait_for_operation_ignores_snapshot_for_different_operation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class FakeResponse:
+        is_error = False
+
+        async def __aenter__(self) -> FakeResponse:
+            return self
+
+        async def __aexit__(self, *_exc: object) -> None:
+            return None
+
+        async def aiter_lines(self) -> Any:
+            for line in (
+                "event: status_changed",
+                'data: {"status":"completed","operation_id":"op-1"}',
+                "",
+            ):
+                yield line
+
+    class FakeGateway:
+        client = None
+
+        def __init__(self) -> None:
+            self.client = self
+
+        async def __aenter__(self) -> FakeGateway:
+            return self
+
+        async def __aexit__(self, *_exc: object) -> None:
+            return None
+
+        def stream(self, *_args: object, **_kwargs: object) -> FakeResponse:
+            return FakeResponse()
+
+        async def get(self, _path: str) -> dict[str, Any]:
+            return {"status": "running", "operation_id": "op-other", "result": {"stale": True}}
+
+    monkeypatch.setattr(server, "GatewayClient", FakeGateway)
+
+    assert await server.wait_for_operation("project-1", 5) == {
+        "event": "status_changed",
+        "terminal": True,
+        "operation": {"status": "completed", "operation_id": "op-1"},
+    }
+
+
+@pytest.mark.asyncio
+async def test_wait_for_operation_preserves_terminal_event_when_snapshot_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class FakeResponse:
+        is_error = False
+
+        async def __aenter__(self) -> FakeResponse:
+            return self
+
+        async def __aexit__(self, *_exc: object) -> None:
+            return None
+
+        async def aiter_lines(self) -> Any:
+            for line in (
+                "event: status_changed",
+                'data: {"status":"failed","operation_id":"op-1","error":"scan failed"}',
+                "",
+            ):
+                yield line
+
+    class FakeGateway:
+        client = None
+
+        def __init__(self) -> None:
+            self.client = self
+
+        async def __aenter__(self) -> FakeGateway:
+            return self
+
+        async def __aexit__(self, *_exc: object) -> None:
+            return None
+
+        def stream(self, *_args: object, **_kwargs: object) -> FakeResponse:
+            return FakeResponse()
+
+        async def get(self, _path: str) -> dict[str, Any]:
+            raise server.GatewayError(503, "/operation", "unavailable")
+
+    monkeypatch.setattr(server, "GatewayClient", FakeGateway)
+
+    assert await server.wait_for_operation("project-1", 5) == {
+        "event": "status_changed",
+        "terminal": True,
+        "operation": {"status": "failed", "operation_id": "op-1", "error": "scan failed"},
+    }
+
+
+@pytest.mark.asyncio
 async def test_wait_for_operation_handles_non_json_sse_and_nonterminal_stream(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
