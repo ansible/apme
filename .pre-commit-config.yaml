@@ -9,6 +9,7 @@ repos:
     rev: v2.4.0
     hooks:
       - id: mypy
+        language_version: python3.12
         args: [--strict, src/, tests/, scripts/]
         pass_filenames: false
         additional_dependencies:

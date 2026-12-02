@@ -101,7 +101,11 @@ async def test_tools_cover_project_and_remediation_routes(monkeypatch: pytest.Mo
 
 @pytest.mark.asyncio
 async def test_start_remediation_preserves_draft_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Default remediation request must not discard an interactive draft."""
+    """Default remediation request must not discard an interactive draft.
+
+    Args:
+        monkeypatch: Pytest fixture for replacing the Gateway call helper.
+    """
     calls: list[dict[str, Any]] = []
 
     async def fake_call(method: str, path: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
