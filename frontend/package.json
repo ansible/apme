@@ -65,14 +65,14 @@
     "type-fest": "^5.9.0",
     "typescript": "^7.0.2",
     "vite": "^8.3.5",
-    "vitest": "5.0.5",
+    "vitest": "5.1.0",
     "zustand": "^5.0.16"
   },
   "overrides": {
     "undici": "8.12.3",
     "@babel/core": ">=7.29.6",
     "postcss": "8.5.23",
-    "vitest": "5.0.5",
+    "vitest": "5.1.0",
     "@vitest/mocker": "5.0.5",
     "source-map-js": "1.2.2"
   },
