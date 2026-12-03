@@ -6,7 +6,7 @@ repos:
         args: [--fix]
       - id: ruff-format
   - repo: https://github.com/pre-commit/mirrors-mypy
-    rev: v2.4.0
+    rev: v2.4.1
     hooks:
       - id: mypy
         args: [--strict, src/, tests/, scripts/]
@@ -18,11 +18,11 @@ repos:
           - types-jsonschema
           - grpc-stubs
   - repo: https://github.com/astral-sh/uv-pre-commit
-    rev: 0.13.6
+    rev: 0.13.7
     hooks:
       - id: uv-lock
   - repo: https://github.com/jsh9/pydoclint
-    rev: 0.11.1
+    rev: 0.12.0
     hooks:
       - id: pydoclint
         args: [--exclude=src/apme/v1/, src/, tests/, scripts/]
