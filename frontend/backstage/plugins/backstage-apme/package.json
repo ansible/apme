@@ -79,10 +79,10 @@
   },
   "peerDependencies": {
     "@backstage/core-plugin-api": "^1.12.9",
+    "@backstage/frontend-plugin-api": "^0.18.2",
     "@backstage/ui": "^0.17.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "react-router-dom": "^6.30.6",
-    "@backstage/frontend-plugin-api": "^0.18.0"
+    "react-router-dom": "^6.30.6"
   }
 }
