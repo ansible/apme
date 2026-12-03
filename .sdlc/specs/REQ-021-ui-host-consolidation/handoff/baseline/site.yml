@@ -1,0 +1,8 @@
+---
+- name: Run the APME baseline fixture
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Check the fixture message
+      ansible.builtin.debug:
+        msg: APME UI baseline
