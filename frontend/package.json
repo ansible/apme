@@ -36,7 +36,8 @@
     "react-syntax-highlighter": "^16.1.2",
     "styled-components": "^6.6.0",
     "swr": "^2.5.1",
-    "undici": "8.12.3"
+    "undici": "8.12.3",
+    "@apme/client": "*"
   },
   "devDependencies": {
     "@testing-library/dom": "^10.4.2",
