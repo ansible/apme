@@ -14,10 +14,7 @@
  * limitations under the License.
  */
 
-import {
-  joinUrlFragment as joinDevSpacesFactoryUrl,
-  parseScmRepoUrl,
-} from "@ansible/portal-extension-common";
+import { joinUrlFragment as joinDevSpacesFactoryUrl } from "@ansible/portal-extension-common";
 
 /** OpenShift Dev Spaces factory URL (shared with scaffolder ansible action). */
 export function generateDevSpacesUrl(
@@ -38,17 +35,24 @@ export function buildDevSpacesUrlFromRepoUrl(
   repoUrl: string,
   branch?: string,
 ): string | null {
-  const parts = parseScmRepoUrl(repoUrl);
-  if (!parts) {
+  try {
+    const value = repoUrl.trim().replace(/^url:/, "").trim();
+    const url = new URL(
+      /^https?:\/\//i.test(value) ? value : `https://${value}`,
+    );
+    const path = url.pathname.split("/").filter(Boolean);
+    if (path.length < 2) return null;
+    const repo = path.pop()!.replace(/\.git$/, "");
+    return generateDevSpacesUrl(
+      devSpacesBaseUrl,
+      url.host,
+      path.join("/"),
+      repo,
+      branch,
+    );
+  } catch {
     return null;
   }
-  return generateDevSpacesUrl(
-    devSpacesBaseUrl,
-    parts.sourceControl,
-    parts.repoOwner,
-    parts.repoName,
-    branch,
-  );
 }
 
 export type BuildDevSpacesRemediationUrlOptions = {

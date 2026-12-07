@@ -51,7 +51,10 @@ export function projectNameFromRepoUrl(repoUrl: string): string {
 }
 
 /** Normalizes a raw annotation value to a repository root URL. */
-export function normalizeSourceLocation(sourceLocation: string): string | null {
+export function normalizeSourceLocation(
+  sourceLocation: string,
+  provider?: string,
+): string | null {
   let value = sourceLocation.trim();
   if (value.startsWith("url:")) {
     value = value.slice(4).trim();
@@ -62,7 +65,8 @@ export function normalizeSourceLocation(sourceLocation: string): string | null {
     const segments = url.pathname.split("/").filter(Boolean);
     const gitlabView = segments.indexOf("-", 2);
     const githubView =
-      url.hostname === "github.com" &&
+      (provider ?? (url.hostname === "github.com" ? "github" : undefined)) ===
+        "github" &&
       ["blob", "tree", "commit", "pull", "issues", "releases", "wiki"].includes(
         segments[2],
       );
@@ -88,12 +92,16 @@ export function normalizeSourceLocation(sourceLocation: string): string | null {
 /** Normalizes catalog annotations to a clone URL for project matching. */
 export function normalizeRepoUrlFromEntity(entity: Entity): string | null {
   const annotations = entity.metadata.annotations ?? {};
+  const projectSlug = annotations["github.com/project-slug"];
   const sourceLocation = annotations["backstage.io/source-location"];
   if (sourceLocation) {
-    return normalizeSourceLocation(sourceLocation);
+    const provider = annotations["ansible.io/scm-provider"]?.toLowerCase();
+    return normalizeSourceLocation(
+      sourceLocation,
+      provider || (projectSlug ? "github" : undefined),
+    );
   }
 
-  const projectSlug = annotations["github.com/project-slug"];
   if (projectSlug) {
     return normalizeRepoUrl(`https://github.com/${projectSlug}`);
   }

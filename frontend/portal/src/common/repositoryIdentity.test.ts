@@ -87,6 +87,25 @@ describe("catalogEntity", () => {
     expect(projectLookupKeyFromEntity(entity)).toBe(projectLookupKey(clone));
   });
 
+  it.each([
+    ["github", "acme/repo/tree/main", "acme/repo"],
+    ["github", "acme/repo/blob/main/site.yml", "acme/repo"],
+    ["gitlab", "acme/team/tree/repo/-/tree/main", "acme/team/tree/repo"],
+    ["gitlab", "acme/team/blob/repo", "acme/team/blob/repo"],
+  ])(
+    "uses the %s catalog provider to resolve %s",
+    (provider, source, clone) => {
+      const entity = gitEntity("main");
+      entity.metadata.annotations = {
+        "ansible.io/scm-provider": provider,
+        "backstage.io/source-location": `url:https://scm.example:8443/${source}`,
+      };
+      expect(projectLookupKeyFromEntity(entity)).toBe(
+        `https://scm.example:8443/${clone}#main`,
+      );
+    },
+  );
+
   it("strips userinfo and default ports while preserving the scheme", () => {
     expect(normalizeRepoUrl("https://user@git.example:443/Acme/Repo.git")).toBe(
       "https://git.example/Acme/Repo",
