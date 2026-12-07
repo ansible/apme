@@ -10,7 +10,7 @@ import shlex
 import subprocess
 import tempfile
 from collections import defaultdict, deque
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import cast
 
@@ -62,6 +62,14 @@ _PLAY_STRUCTURE_PATTERNS = (
 )
 
 
+class _AssessmentLimitError(yaml.YAMLError):
+    """Raised when bounded YAML assessment runs out of its allowance.
+
+    Distinct from invalid YAML: the document may still be valid for Ansible, so
+    callers that guard project code must treat it as unclassified.
+    """
+
+
 class _BoundedLoader(yaml.SafeLoader):
     """Compose inert YAML with limits enforced before recursive allocation."""
 
@@ -88,11 +96,11 @@ class _BoundedLoader(yaml.SafeLoader):
             An inert YAML node retaining aliases without expanding them.
 
         Raises:
-            yaml.YAMLError: If composition exceeds its assessment limits.
+            _AssessmentLimitError: If composition exceeds its assessment limits.
         """
         self.nodes += 1
         if self.nodes > self.limit or self.depth >= _MAX_YAML_DEPTH:
-            raise yaml.YAMLError("Static import assessment exceeds YAML limits")
+            raise _AssessmentLimitError("Static import assessment exceeds YAML limits")
         self.depth += 1
         try:
             return cast(yaml.Node, super().compose_node(parent, cast(int, index)))
@@ -111,10 +119,10 @@ def _load_yaml(source: str, budget: list[int] | None = None) -> yaml.Node | None
         Composed document, or None for an empty document.
 
     Raises:
-        yaml.YAMLError: If source or parsing exceeds assessment limits.
+        _AssessmentLimitError: If source or parsing exceeds assessment limits.
     """
     if len(source.encode("utf-8")) > _MAX_SOURCE_BYTES:
-        raise yaml.YAMLError("Static import source exceeds assessment limits")
+        raise _AssessmentLimitError("Static import source exceeds assessment limits")
     loader = _BoundedLoader(source, min(_MAX_YAML_NODES, budget[0]) if budget is not None else _MAX_YAML_NODES)
     try:
         return loader.get_single_node()
@@ -122,6 +130,26 @@ def _load_yaml(source: str, budget: list[int] | None = None) -> yaml.Node | None
         if budget is not None:
             budget[0] = max(0, budget[0] - loader.nodes)
         loader.dispose()
+
+
+_MERGE_TAG = "tag:yaml.org,2002:merge"
+
+
+def _is_merge_key(key: yaml.Node) -> bool:
+    """Return whether a mapping key merges another mapping.
+
+    PyYAML, and so Ansible, recognizes a merge by the ``tag:yaml.org,2002:merge``
+    tag rather than by the ``<<`` spelling, which an explicit tag can replace.
+
+    Args:
+        key: Mapping key node.
+
+    Returns:
+        True when the key performs a merge.
+    """
+    if key.tag == _MERGE_TAG:
+        return True
+    return isinstance(key, yaml.ScalarNode) and key.value == "<<"
 
 
 def _static_imports(source: str, budget: list[int], task_imports: set[str] | None = None) -> tuple[set[str], bool]:
@@ -164,7 +192,7 @@ def _static_imports(source: str, budget: list[int], task_imports: set[str] | Non
         active.add(id(node))
         result: dict[str, yaml.Node] = {}
         for key, value in node.value:
-            if isinstance(key, yaml.ScalarNode) and key.value == "<<":
+            if _is_merge_key(key):
                 layers = value.value if isinstance(value, yaml.SequenceNode) else [value]
                 for layer in reversed(layers):
                     merged = entries(layer)
@@ -176,7 +204,9 @@ def _static_imports(source: str, budget: list[int], task_imports: set[str] | Non
         if remaining < 0:
             raise yaml.YAMLError("Static import mappings exceed assessment limits")
         result.update(
-            (key.value, value) for key, value in node.value if isinstance(key, yaml.ScalarNode) and key.value != "<<"
+            (key.value, value)
+            for key, value in node.value
+            if isinstance(key, yaml.ScalarNode) and not _is_merge_key(key)
         )
         active.remove(id(node))
         mappings[id(node)] = result
@@ -546,6 +576,25 @@ def _find_playbooks(root: Path) -> list[Path]:
     return playbooks
 
 
+def _document_has_play(document: yaml.Node) -> bool:
+    """Return whether a composed document could be loaded as a playbook.
+
+    Args:
+        document: Composed YAML document.
+
+    Returns:
+        Whether the document holds a play, or is a single play mapping.
+    """
+    if isinstance(document, yaml.MappingNode):
+        return any(isinstance(key, yaml.ScalarNode) and key.value == "hosts" for key, _ in document.value)
+    plays = document.value if isinstance(document, yaml.SequenceNode) else [document]
+    return any(
+        isinstance(play, yaml.MappingNode)
+        and any(isinstance(key, yaml.ScalarNode) and key.value in _PLAY_KEYS for key, _ in play.value)
+        for play in plays
+    )
+
+
 def _looks_like_playbook(text: str) -> bool:
     """Recognize runtime syntax candidates without confusing config with plays.
 
@@ -569,14 +618,70 @@ def _looks_like_playbook(text: str) -> bool:
         document = _load_yaml(text)
     except (yaml.YAMLError, RecursionError):
         return bool(_PLAY_MARKER.search(text))
-    if isinstance(document, yaml.MappingNode):
-        return any(isinstance(key, yaml.ScalarNode) and key.value == "hosts" for key, _ in document.value)
-    plays = document.value if isinstance(document, yaml.SequenceNode) else [document]
-    return any(
-        isinstance(play, yaml.MappingNode)
-        and any(isinstance(key, yaml.ScalarNode) and key.value in _PLAY_KEYS for key, _ in play.value)
-        for play in plays
-    )
+    return document is not None and _document_has_play(document)
+
+
+def _uses_merge_key(document: yaml.Node) -> bool:
+    """Return whether any mapping in a document merges another mapping.
+
+    A play can take its ``hosts`` key from a ``<<`` merge, so the decoded keys
+    alone cannot prove a file is not a playbook. Aliases share nodes, and the
+    visited set keeps a cyclic or self-referential document bounded.
+
+    Args:
+        document: Composed YAML document.
+
+    Returns:
+        True when a mapping uses a merge key.
+    """
+    pending = [document]
+    visited: set[int] = set()
+    while pending:
+        node = pending.pop()
+        if id(node) in visited:
+            continue
+        visited.add(id(node))
+        if isinstance(node, yaml.MappingNode):
+            for key, value in node.value:
+                if _is_merge_key(key):
+                    return True
+                pending.append(key)
+                pending.append(value)
+        elif isinstance(node, yaml.SequenceNode):
+            pending.extend(node.value)
+    return False
+
+
+_YAML_SUFFIXES = frozenset({".yml", ".yaml"})
+
+
+def _could_be_playbook(name: str, text: str) -> bool:
+    """Classify a file that Ansible might load as a playbook.
+
+    ``_looks_like_playbook`` prefilters on literal play tokens, which YAML
+    escape sequences avoid while still decoding to a play key, and discovery
+    can be heuristic because the syntax checker re-parses each candidate. A
+    basedir decision decides whether project code runs, so it reads the decoded
+    document and treats anything it cannot classify safely as loadable: a merge
+    user, and a document that exhausts the assessment allowance whatever its
+    name.
+
+    Args:
+        name: File name, keeping unparseable non-YAML documentation out of the gate.
+        text: File content, already bounded in size.
+
+    Returns:
+        Whether Ansible could load the file as a playbook.
+    """
+    try:
+        document = _load_yaml(text)
+    except (yaml.YAMLError, RecursionError) as error:
+        # An unparseable YAML file may still be an import target, and a document
+        # this assessment could not finish is not evidence of anything.
+        if isinstance(error, (_AssessmentLimitError, RecursionError)):
+            return True
+        return Path(name).suffix.lower() in _YAML_SUFFIXES or bool(_PLAY_MARKER.search(text))
+    return document is not None and (_document_has_play(document) or _uses_merge_key(document))
 
 
 def _molecule_directories(root: Path) -> frozenset[Path]:
@@ -660,6 +765,8 @@ def _project_search_paths(root: Path) -> tuple[dict[str, list[str]], list[str]]:
             entry = entry.strip()
             if not entry:
                 continue
+            # Ansible substitutes its working directory, which is the project root here.
+            entry = entry.replace("{{CWD}}", str(resolved_root))
             if _UNSAFE_PATH_CHARS.intersection(entry) or any(ord(char) < 32 for char in entry):
                 lossy = True
                 continue
@@ -692,27 +799,27 @@ def _write_isolated_config(directory: Path, carried: Mapping[str, list[str]]) ->
     return config
 
 
-def _is_role_directory(directory: Path) -> bool:
-    """Return whether a directory is a role that cannot be a playbook basedir.
+def _is_playbook_basedir(directory: Path) -> bool:
+    """Return whether Ansible would load this directory's plugins for a playbook.
 
-    Ansible adds ``<basedir>/*_plugins`` for every playbook it loads, including
-    ``import_playbook`` targets of any name; a role's plugin directories are
-    only added when the role is used. A directory under ``roles/`` qualifies
-    only when none of its top-level files, hidden or not and whatever their
-    extension, could be loaded as a playbook.
+    Ansible adds ``<basedir>/*_plugins`` and resolves ``<basedir>/collections``
+    for the directory of every playbook file it loads, including
+    ``import_playbook`` targets of any name or extension, and for no other
+    directory. A directory qualifies when one of its top-level files, hidden or
+    not and whatever their extension, could be loaded as a playbook; anything
+    else, such as a role or a documentation directory holding plugin examples,
+    never contributes a plugin or collection path.
 
     Args:
-        directory: Directory containing a ``*_plugins`` subdirectory.
+        directory: Directory whose plugin and collection paths could be loaded.
 
     Returns:
-        True when the directory is a role without top-level playbook candidates.
+        True when the directory could be a playbook basedir.
     """
-    if directory.parent.name != "roles":
-        return False
     try:
         entries = list(directory.iterdir())
     except OSError:
-        return False
+        return True
     for entry in entries:
         try:
             if entry.is_dir():
@@ -720,10 +827,43 @@ def _is_role_directory(directory: Path) -> bool:
             with entry.open("rb") as stream:
                 data = stream.read(_MAX_SOURCE_BYTES + 1)
         except OSError:
-            return False
-        if len(data) > _MAX_SOURCE_BYTES or _looks_like_playbook(data.decode("utf-8", errors="replace")):
-            return False
-    return True
+            return True
+        if len(data) > _MAX_SOURCE_BYTES or _could_be_playbook(entry.name, data.decode("utf-8", errors="replace")):
+            return True
+    return False
+
+
+def _plugin_directory_has_python(directory: Path) -> bool:
+    """Return whether a plugin directory ships a module Ansible could import.
+
+    The directory alone is on the plugin search path but loads nothing, so an
+    empty one, or one holding only documentation, cannot run project code and
+    must not suppress the syntax check. Ansible's plugin loader imports ``.py``
+    files from these directories.
+
+    Args:
+        directory: ``*_plugins`` directory beside a playbook.
+
+    Returns:
+        True when Python is present; unreadable trees are assumed to hold plugins.
+    """
+    try:
+        return next(directory.rglob("*.py"), None) is not None
+    except OSError:
+        return True
+
+
+def _is_within(path: Path, directories: tuple[Path, ...]) -> bool:
+    """Return whether a path is one of, or below, the given directories.
+
+    Args:
+        path: Directory being classified.
+        directories: Directories whose content is excluded from runtime checks.
+
+    Returns:
+        True when path is inside an excluded directory.
+    """
+    return any(path == directory or directory in path.parents for directory in directories)
 
 
 def _collection_has_python_plugins(collection: Path) -> bool:
@@ -742,35 +882,190 @@ def _collection_has_python_plugins(collection: Path) -> bool:
         return True
 
 
-def _project_python_sources(root: Path) -> list[str]:
+def _collection_root_key(path: str) -> str:
+    """Normalize a configured collection search entry to its parent directory.
+
+    Ansible's collection finder strips a trailing ``ansible_collections``
+    component from configured entries, so ``collections_path = ./vendor`` and
+    ``collections_path = ./vendor/ansible_collections`` both search
+    ``vendor/ansible_collections``. Only configured entries lose the suffix; a
+    discovered directory keeps its path, so nested trees stay distinct.
+
+    Args:
+        path: Directory named as a collection search root.
+
+    Returns:
+        Normalized path without a trailing ``ansible_collections`` component.
+    """
+    normalized = os.path.normpath(path)
+    parent, name = os.path.split(normalized)
+    return parent if name == "ansible_collections" else normalized
+
+
+def _normalized_path(path: Path) -> str:
+    """Return a comparable absolute path for a discovered directory.
+
+    Args:
+        path: Directory to normalize.
+
+    Returns:
+        Absolute path with symlinks resolved when that succeeds.
+    """
+    try:
+        return os.path.normpath(str(path.resolve()))
+    except OSError:
+        return os.path.normpath(str(path.absolute()))
+
+
+def _collection_root_reachable(root: Path, configured: frozenset[str], excluded: tuple[Path, ...]) -> bool:
+    """Return whether Ansible can load this collection root while checking playbooks.
+
+    Ansible resolves ``ansible_collections`` from the in-project
+    ``collections_path`` entries the private configuration and environment
+    overrides carry, and from ``collections`` beside a playbook basedir that is
+    syntax-checked. A root outside both is never searched, so its plugins
+    cannot run.
+
+    Args:
+        root: Directory whose ``ansible_collections`` child was found.
+        configured: Normalized in-project collection search entries.
+        excluded: Directories whose content is never syntax-checked.
+
+    Returns:
+        True when a checked playbook or the private configuration reaches root.
+    """
+    if _normalized_path(root) in configured:
+        return True
+    # The exclusion applies to the playbook basedir, not to its collection root:
+    # a scenario that happens to hold one still leaves the basedir checked.
+    return root.name == "collections" and not _is_within(root.parent, excluded) and _is_playbook_basedir(root.parent)
+
+
+_COLLECTION_PATH_VARIABLES = ("ANSIBLE_COLLECTIONS_PATH", "ANSIBLE_COLLECTIONS_PATHS")
+
+
+_VARIABLE_REFERENCE = re.compile(r"\$(?:\{(?P<braced>[A-Za-z_][A-Za-z0-9_]*)\}|(?P<plain>[A-Za-z_][A-Za-z0-9_]*))")
+
+
+_MAX_VARIABLE_EXPANSION = 16
+
+
+def _expanded_path_entry(entry: str, root: Path, env: Mapping[str, str]) -> str | None:
+    """Expand a collection path entry the way ansible-core resolves it.
+
+    ``ansible.config.manager.resolve_path`` substitutes ``{{CWD}}`` with the
+    working directory and expands ``~`` and environment variables before
+    resolving relative entries against it, so a literal reading of the entry
+    does not say where Ansible searches. Variables are read from the prepared
+    subprocess environment, not this process, because the subprocess expands
+    them itself; expansion repeats until the entry stops changing so the value
+    handed back holds nothing Ansible would expand again. A variable cycle
+    never settles and yields no answer.
+
+    Args:
+        entry: One path entry from a configuration or environment override.
+        root: Project root, which is also the subprocess working directory.
+        env: Prepared subprocess environment holding any referenced variables.
+
+    Returns:
+        Absolute path with those expansions applied, or None for a variable cycle.
+    """
+    value = entry
+    for _attempt in range(_MAX_VARIABLE_EXPANSION):
+        expanded = _VARIABLE_REFERENCE.sub(
+            lambda match: env.get(match.group("braced") or match.group("plain"), match.group(0)), value
+        ).replace("{{CWD}}", str(root))
+        if expanded == value:
+            break
+        value = expanded
+    else:
+        return None
+    path = Path(os.path.expanduser(value))
+    if not path.is_absolute():
+        path = root / path
+    try:
+        return str(path.resolve())
+    except OSError:
+        return os.path.normpath(str(path.absolute()))
+
+
+def _screened_collection_overrides(env: dict[str, str], root: Path) -> list[str]:
+    """Return the collection roots inherited overrides reach, rewriting them.
+
+    The syntax-check subprocess inherits ``ANSIBLE_COLLECTIONS_PATH`` and its
+    plural alias, and Ansible expands and resolves those entries itself, so the
+    preflight reads the expanded entries and hands the subprocess exactly those
+    absolute paths instead of the original text.
+
+    Args:
+        env: Prepared subprocess environment, updated in place.
+        root: Uploaded project root, which is also the subprocess working directory.
+
+    Returns:
+        Absolute collection search entries named by the environment.
+    """
+    roots: list[str] = []
+    for name in _COLLECTION_PATH_VARIABLES:
+        if name not in env:
+            continue
+        expanded = (_expanded_path_entry(entry, root, env) for entry in env[name].split(os.pathsep))
+        entries = [entry for entry in expanded if entry is not None]
+        roots.extend(entries)
+        if entries:
+            env[name] = os.pathsep.join(entries)
+        else:
+            del env[name]
+    return roots
+
+
+def _project_python_sources(
+    root: Path,
+    collection_roots: Iterable[str] = (),
+    excluded_dirs: Iterable[Path] = (),
+) -> list[str]:
     """Find project Python that ansible-playbook could import while parsing.
 
     ``ansible-playbook`` adds every ``*_plugins`` directory next to a playbook,
     or next to an imported playbook, to its plugin search path regardless of
-    ``ansible.cfg``, and imports some of them during ``--syntax-check``. It also
-    adds ``<playbook dir>/collections`` to the collection search path, so a
-    lookup or filter from a project-local collection runs when a templated
-    import is resolved.
+    ``ansible.cfg``, and imports some of them during ``--syntax-check``. A
+    directory that is empty, or that is not next to a playbook, supplies
+    nothing, so it does not count here. Ansible also resolves
+    ``ansible_collections`` through ``<playbook dir>/collections`` and the
+    in-project ``collections_path`` entries carried into the private
+    configuration, so only collections under those roots can run project code.
+    Playbooks inside ``excluded_dirs`` are never syntax-checked, so the plugin
+    paths they would add cannot load either.
 
     Args:
         root: Uploaded project root.
+        collection_roots: Normalized in-project ``collections_path`` entries
+            carried into the private configuration.
+        excluded_dirs: Directories whose content is never syntax-checked.
 
     Returns:
         Sorted project-relative paths of plugin directories and collections.
     """
+    configured = frozenset(_collection_root_key(entry) for entry in collection_roots)
+    excluded = tuple(excluded_dirs)
     found: list[str] = []
     for current, dirnames, _files in os.walk(root, followlinks=False):
         directory = Path(current)
-        plugin_dirs = [name for name in dirnames if name.endswith("_plugins")]
-        if plugin_dirs and not _is_role_directory(directory):
-            found.extend((directory / name).relative_to(root).as_posix() for name in plugin_dirs)
-        if directory.name == "ansible_collections":
+        if directory.name == "ansible_collections" and _collection_root_reachable(
+            directory.parent, configured, excluded
+        ):
             found.extend(
                 collection.relative_to(root).as_posix()
                 for namespace in sorted(directory.iterdir())
                 if namespace.is_dir()
                 for collection in sorted(namespace.iterdir())
                 if collection.is_dir() and _collection_has_python_plugins(collection)
+            )
+        plugin_dirs = [name for name in dirnames if name.endswith("_plugins")]
+        if plugin_dirs and not _is_within(directory, excluded) and _is_playbook_basedir(directory):
+            found.extend(
+                (directory / name).relative_to(root).as_posix()
+                for name in plugin_dirs
+                if _plugin_directory_has_python(directory / name)
             )
     return sorted(found)
 
@@ -827,7 +1122,13 @@ def run(
     if _trusts_project_code(env_extra):
         return _run_checks(ansible_playbook, venv_root, root_dir, env, file_snapshot, [])
 
-    python_sources = _project_python_sources(root_dir)
+    carried, dropped = _project_search_paths(root_dir)
+    molecule_dirs = _molecule_directories(root_dir)
+    python_sources = _project_python_sources(
+        root_dir,
+        collection_roots=[*carried.get("collections_path", ()), *_screened_collection_overrides(env, root_dir)],
+        excluded_dirs=molecule_dirs,
+    )
     if python_sources:
         shown = ", ".join(python_sources[:5]) + (", ..." if len(python_sources) > 5 else "")
         return [
@@ -843,7 +1144,6 @@ def run(
             }
         ]
 
-    carried, dropped = _project_search_paths(root_dir)
     notices: list[dict[str, object]] = [
         {
             "rule_id": RULE_ID,
@@ -859,7 +1159,7 @@ def run(
     with tempfile.TemporaryDirectory(prefix="apme-l057-") as isolated:
         # Never let the project ansible.cfg configure the Ansible that checks it.
         env["ANSIBLE_CONFIG"] = str(_write_isolated_config(Path(isolated), carried))
-        return _run_checks(ansible_playbook, venv_root, root_dir, env, file_snapshot, notices)
+        return _run_checks(ansible_playbook, venv_root, root_dir, env, file_snapshot, notices, molecule_dirs)
 
 
 def _run_checks(
@@ -869,6 +1169,7 @@ def _run_checks(
     env: dict[str, str],
     file_snapshot: Mapping[str, bytes] | None,
     notices: list[dict[str, object]],
+    molecule_dirs: frozenset[Path] | None = None,
 ) -> list[dict[str, object]]:
     """Run the role-path probe and per-playbook syntax checks.
 
@@ -879,6 +1180,7 @@ def _run_checks(
         env: Prepared subprocess environment.
         file_snapshot: Uploaded bytes for complete static scenario exclusions.
         notices: Informational findings appended to the result.
+        molecule_dirs: Scenario directories already discovered by the caller.
 
     Returns:
         List of violation dicts.
@@ -919,7 +1221,7 @@ def _run_checks(
             ]
         env["ANSIBLE_ROLES_PATH"] = os.pathsep.join([*paths, *(str(path) for path in git_roles)])
 
-    molecule_dirs = _molecule_directories(root_dir)
+    molecule_dirs = _molecule_directories(root_dir) if molecule_dirs is None else molecule_dirs
     static_paths: frozenset[str] = frozenset()
     advisory: dict[str, object] | None = None
     if file_snapshot is not None:
