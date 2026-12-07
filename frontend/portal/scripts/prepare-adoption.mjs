@@ -10,17 +10,34 @@ import {
 import { dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { parseArgs } from "node:util";
+import {
+    releaseArtifactFiles,
+    verifyArtifactChecksums,
+} from "../../backstage/scripts/release-artifacts.mjs";
 
 const { values } = parseArgs({
     options: {
         version: { type: "string" },
         "portal-checkout": { type: "string" },
         artifacts: { type: "string" },
+        "release-dir": { type: "string" },
         output: { type: "string", default: "dist/portal-adoption.patch" },
     },
 });
 if (!values.version || !/^\d+\.\d+\.\d+(?:-[\da-z.-]+)?$/i.test(values.version))
     throw new Error("Supply --version for the APME release to adopt");
+if (Boolean(values.artifacts) === Boolean(values["release-dir"])) {
+    throw new Error(
+        "Supply --release-dir for published tarballs or --artifacts for local rehearsal",
+    );
+}
+const packageFiles = releaseArtifactFiles(values.version, true);
+if (values["release-dir"]) {
+    verifyArtifactChecksums(
+        resolve(values["release-dir"]),
+        packageFiles.values(),
+    );
+}
 const portal = resolve(
     values["portal-checkout"] ??
         process.env.APME_PORTAL_CHECKOUT ??
@@ -28,7 +45,7 @@ const portal = resolve(
 );
 const output = resolve(values.output);
 const packageUrl = (name) => {
-    const file = `${name.slice(1).replace("/", "-")}-${values.version}.tgz`;
+    const file = packageFiles.get(name);
     return values.artifacts
         ? `file:${join(resolve(values.artifacts), file)}`
         : `https://github.com/ansible/apme/releases/download/v${values.version}/${file}`;

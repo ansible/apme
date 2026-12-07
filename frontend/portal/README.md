@@ -76,10 +76,11 @@ Run authorization/lifecycle regressions with `tox -e portal-unit`, native UI and
 frontend regressions with `tox -e portal-unit -- --frontend`, and clean tarball
 installation/browser/backend/type checks with `tox -e portal-pack-smoke`.
 
-Prepare Portal's cutover patch from a clean checkout of the CI revision.
+Prepare Portal's cutover patch from a clean checkout of the CI revision and
+the downloaded release assets.
 
 ```sh
-tox -e portal-adoption -- --version X.Y.Z
+tox -e portal-adoption -- --version X.Y.Z --release-dir "$release_dir"
 git -C "$APME_PORTAL_CHECKOUT" apply --check /path/to/apme/dist/portal-adoption.patch
 ```
 
@@ -106,12 +107,15 @@ version without the `v` prefix and run from the APME checkout.
 (
   set -eu
   release_dir=$(mktemp -d)
+  trap 'rm -rf "$release_dir"' EXIT
   gh release download "v${version}" --repo ansible/apme --dir "$release_dir" \
     --pattern SHA256SUMS --pattern 'apme-*.tgz'
-  (cd "$release_dir" && sha256sum --check SHA256SUMS)
-  tox -e portal-adoption -- --version "$version"
+  tox -e portal-adoption -- --version "$version" --release-dir "$release_dir"
 )
 ```
+
+Patch generation requires all six versioned tarballs and verifies each
+against its entry in `SHA256SUMS`.
 
 Rehearse against both the pinned SDK revision and current Portal `main`. Fetch
 `origin/main`, create a clean worktree at that revision, and set
