@@ -18,7 +18,7 @@ import { buildRulesById } from "../utils/gatewayRules";
 import {
   normalizeRepoUrlFromEntity,
   defaultBranchFromEntity,
-} from "@ansible/backstage-rhaap-common/catalogEntity";
+} from "../../common/repositoryIdentity";
 import { projectHasActiveOperation } from "../../common/operationStatus";
 import { apmeApiRef } from "../api";
 import { ensureRepoBranchForScan } from "../utils/ensureRepoBranchForScan";

@@ -66,7 +66,6 @@ try {
         "portal-extension-host",
         "portal-extension-common",
         "portal-plugin-node",
-        "backstage-rhaap-common",
     ]) {
         mkdirSync(join(temporary, "node_modules/@ansible"), {
             recursive: true,

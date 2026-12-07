@@ -6,7 +6,12 @@ import { parseArgs } from "node:util";
 
 const root = resolve(import.meta.dirname, "../../..");
 const artifactsDir = join(root, "dist/ui-packages");
-const { values } = parseArgs({ options: { version: { type: "string" } } });
+const { values } = parseArgs({
+    options: {
+        version: { type: "string" },
+        "with-portal": { type: "boolean", default: false },
+    },
+});
 if (!values.version || !/^\d+\.\d+\.\d+$/.test(values.version))
     throw new Error("Expected a stable release version in X.Y.Z format");
 
@@ -34,6 +39,16 @@ const expectedPackages = new Map([
         `apme-backstage-plugin-backend-${values.version}.tgz`,
     ],
 ]);
+if (values["with-portal"]) {
+    expectedPackages.set(
+        "@apme/portal-plugin",
+        `apme-portal-plugin-${values.version}.tgz`,
+    );
+    expectedPackages.set(
+        "@apme/portal-plugin-backend",
+        `apme-portal-plugin-backend-${values.version}.tgz`,
+    );
+}
 if (
     !Array.isArray(manifest.artifacts) ||
     manifest.artifacts.length !== expectedPackages.size

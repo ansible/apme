@@ -248,6 +248,10 @@ export interface ScanTriggerOptions {
   userIdentity?: { userEntityRef: string; orgEntityRef?: string };
   /** One-time SCM token for private-repo clone (portal integration / user). */
   scmToken?: string;
+  /** Clone identity required when sending a one-time credential. */
+  scmTokenRepoUrl?: string;
+  /** Use the token after configured credentials. */
+  scmTokenFallback?: boolean;
   /** Per-scan override (portal settings store). */
   enableAi?: boolean;
 }
@@ -482,6 +486,7 @@ export interface CreateProjectRequest {
   repo_url: string;
   branch?: string;
   scm_token?: string;
+  scm_provider?: "github" | "gitlab";
 }
 
 export interface Activity {

@@ -33,7 +33,7 @@ import {
 import {
   ansibleSettingsEditPermission,
   ansibleSettingsViewPermission,
-} from "@ansible/backstage-rhaap-common/permissions";
+} from "../../../common/permissions";
 import { ansibleCoreVersionOptions } from "../../../common/ansibleCoreVersionOptions";
 import { DEFAULT_APME_TARGET_ANSIBLE_CORE_VERSION } from "../../../common/scanTargetDefaults";
 import { apmeApiRef } from "../../api";

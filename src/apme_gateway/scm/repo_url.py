@@ -23,13 +23,10 @@ def normalize_repo_url(repo_url: str) -> str:
         Canonical ``scheme://host[:port]/org/repo`` form when parseable.
     """
     value = repo_url.strip().rstrip("/")
-    if value.endswith(".git"):
-        value = value[:-4]
-
     try:
         parsed = urlparse(value)
         if not parsed.scheme or not parsed.netloc:
-            return value
+            return value.removesuffix(".git")
         scheme = parsed.scheme.lower()
         try:
             port = parsed.port
@@ -42,7 +39,7 @@ def normalize_repo_url(repo_url: str) -> str:
             is_default = (scheme == "https" and port == 443) or (scheme == "http" and port == 80)
             if not is_default:
                 host = f"{host}:{port}"
-        path = parsed.path.rstrip("/")
+        path = parsed.path.rstrip("/").removesuffix(".git")
         return f"{scheme}://{host}{path}"
     except ValueError:
-        return value
+        return value.removesuffix(".git")

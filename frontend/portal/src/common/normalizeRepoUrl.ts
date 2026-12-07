@@ -14,9 +14,8 @@
  * limitations under the License.
  */
 
-// Canonical source is backstage-rhaap-common; re-exported for APME-internal consumers.
 export {
   normalizeRepoUrl,
   projectNameFromRepoUrl,
   normalizeSourceLocation,
-} from "@ansible/backstage-rhaap-common/catalogEntity";
+} from "./repositoryIdentity";

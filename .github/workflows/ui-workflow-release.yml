@@ -54,7 +54,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ansible/ansible-backstage-plugins
-          ref: 6ab7fce5a37406c8958d1dc0291a4bc96eb1d3f5
+          ref: 7c54ae91c7e1d5522c113f10dbf1c927c456b6e4
           path: .portal-sdk
           persist-credentials: false
 
@@ -77,7 +77,7 @@ jobs:
       - name: Verify release package manifests
         env:
           VERSION: ${{ steps.ver.outputs.version }}
-        run: uvx --with-requirements ci/tox-requirements.txt tox -e frontend-release-verify -- --version "${VERSION}"
+        run: uvx --with-requirements ci/tox-requirements.txt tox -e frontend-release-verify -- --version "${VERSION}" --with-portal
 
       - name: Upload packages and checksums to release
         env:

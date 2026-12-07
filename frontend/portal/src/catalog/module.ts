@@ -57,11 +57,11 @@ import {
   ansibleSettingsEditPermission,
   ansibleSettingsViewPermission,
   type AnsibleSettingsCapability,
-} from "@ansible/backstage-rhaap-common/permissions";
+} from "../common/permissions";
 import {
   ansibleSettingsResourceRef,
   settingsPermissionRules,
-} from "@ansible/backstage-rhaap-common/permissionRules";
+} from "./permissionRules";
 import { createRouter } from "./router";
 import { registerApmeCatalogSyncTasks } from "./apmeCatalogSyncScheduler";
 import { ApmePortalSettingsStore } from "./apmePortalSettingsStore";
@@ -194,6 +194,18 @@ export const catalogModuleApme = createBackendModule({
 
         const catalogClient = new CatalogClient({ discoveryApi: discovery });
         const manualProvider = new ManualGitRepositoryProvider();
+        const authorizeRepositoryOperation =
+          createRepositoryOperationAuthorizer({
+            userInfo,
+            organizations,
+            entitlements,
+            permissions,
+            auth,
+            catalogClient,
+            apmeService,
+            rootConfig,
+            manualProvider,
+          });
         const router = await createRouter({
           apmeService,
           logger,
@@ -212,17 +224,7 @@ export const catalogModuleApme = createBackendModule({
             rootConfig,
             manualProvider,
           }),
-          authorizeRepositoryOperation: createRepositoryOperationAuthorizer({
-            userInfo,
-            organizations,
-            entitlements,
-            permissions,
-            auth,
-            catalogClient,
-            apmeService,
-            rootConfig,
-            manualProvider,
-          }),
+          authorizeRepositoryOperation,
         });
 
         // Mounted on the catalog plugin stack — never apply global body parsers
@@ -264,6 +266,8 @@ export const catalogModuleApme = createBackendModule({
           auth,
           permissions,
           apmeService,
+          logger,
+          authorizeRepositoryOperation,
           resolveScanVersion,
           resolveEnableAi,
         });

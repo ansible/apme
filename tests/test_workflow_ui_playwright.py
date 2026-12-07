@@ -310,8 +310,12 @@ def test_shared_workflow_controls_and_results(workflow_app: Page) -> None:
         ) as streamed,
     ):
         page.get_by_role("button", name="Check repository", exact=True).click()
-    assert submitted.value.post_data_json == {
+    payload = submitted.value.post_data_json
+    request_id = payload["start_request_id"]
+    assert re.fullmatch(r"[0-9a-f]{32}", request_id)
+    assert payload == {
         "action": "check",
+        "start_request_id": request_id,
         "options": {
             "ansible_version": "2.16.3",
             "collection_specs": ["ansible.posix", "community.general"],

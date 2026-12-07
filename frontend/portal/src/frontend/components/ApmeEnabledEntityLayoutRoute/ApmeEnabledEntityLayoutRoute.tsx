@@ -20,7 +20,7 @@ import { useApmeEnabled } from "../../hooks/useApmeEnabled";
 import { isGitRepositoryEntity } from "../../utils/isGitRepositoryEntity";
 
 /**
- * Entity Quality tab route — hidden when APME is disabled (ADR-010) or the
+ * Entity Quality tab route — hidden when APME is disabled or the
  * entity is not a git-repository Component (User/Group/service/etc.).
  */
 export const ApmeEnabledEntityLayoutRoute = () => {

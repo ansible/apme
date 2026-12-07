@@ -3,7 +3,7 @@ import type { AuthService, LoggerService } from "@backstage/backend-plugin-api";
 import type { CatalogClient } from "@backstage/catalog-client";
 import { stringifyEntityRef, type Entity } from "@backstage/catalog-model";
 import { ConflictError, InputError, NotAllowedError } from "@backstage/errors";
-import { ScmClientFactory } from "@ansible/backstage-rhaap-common";
+import { ScmClientFactory } from "@ansible/portal-plugin-node";
 import {
   apmeRepositoryRegisterOperation,
   type RegisterRepositoryInput,
@@ -71,6 +71,7 @@ export function registerRepositoryOperation(options: {
       if (!(await client.repositoryExists(owner, name))) {
         throw new InputError("Repository does not exist or is not accessible");
       }
+      url.pathname = `/${owner}/${name}`;
       const entityName = `${owner}-${name}-${scm}-manual`
         .toLowerCase()
         .replaceAll(/[^a-z0-9-]/g, "-")

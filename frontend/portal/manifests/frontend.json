@@ -27,7 +27,7 @@
   "configSchema": "config.d.ts",
   "dependencies": {
     "@apme/ui-workflow": "*",
-    "@backstage/catalog-model": "1.10.0",
+    "@backstage/catalog-model": "1.10.2",
     "@backstage/core-compat-api": "0.5.14",
     "@backstage/core-components": "0.18.13",
     "@backstage/core-plugin-api": "1.12.9",
@@ -53,9 +53,9 @@
     "@backstage/plugin-permission-common": "0.9.10"
   },
   "peerDependencies": {
-    "@ansible/backstage-rhaap-common": "^2.2.10",
-    "@ansible/portal-extension-api": "^0.1.0",
-    "@ansible/portal-extension-host": "^0.1.0",
+    "@ansible/portal-extension-api": "^0.1.0-alpha.2",
+    "@ansible/portal-extension-common": "^0.1.0-alpha.2",
+    "@ansible/portal-extension-host": "^0.1.0-alpha.2",
     "@backstage/backend-plugin-api": "^1.10.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",

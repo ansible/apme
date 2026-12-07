@@ -253,6 +253,7 @@ class OperationState:
         begin_remediate_future: Resolved by ``POST /begin-remediate`` (ADR-064).
         escalate_ai_future: Resolved by ``POST /escalate-ai`` with target dicts.
         sse_subscribers: One queue per connected SSE client.
+        start_request_id: Optional client request identifier for matching the accepted operation.
     """
 
     operation_id: str
@@ -277,6 +278,7 @@ class OperationState:
     begin_remediate_future: asyncio.Future[None] | None = field(default=None, repr=False)
     escalate_ai_future: asyncio.Future[list[dict[str, Any]]] | None = field(default=None, repr=False)
     sse_subscribers: list[asyncio.Queue[dict[str, Any]]] = field(default_factory=list, repr=False)
+    start_request_id: str | None = None
 
     def to_snapshot(self) -> dict[str, Any]:
         """Serialise the full state for an SSE ``snapshot`` event or REST ``GET /``.
@@ -290,6 +292,7 @@ class OperationState:
             "scan_id": self.scan_id,
             "status": self.status.value,
             "scan_type": self.scan_type,
+            "start_request_id": self.start_request_id,
             "started_at": self.started_at.isoformat(),
             "progress": [
                 {

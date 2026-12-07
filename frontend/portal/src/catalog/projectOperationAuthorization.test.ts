@@ -114,6 +114,36 @@ describe("interactive APME project authorization", () => {
       { credentials },
     );
   });
+  it("finds a legacy manual registration whose source URL ends in .git/", async () => {
+    const source = "url:https://github.com/acme/repo.git/";
+    getEntities.mockImplementation(async ({ filter }) => ({
+      items: filter[1][
+        "metadata.annotations.backstage.io/source-location"
+      ].includes(source)
+        ? [
+            {
+              ...entity,
+              metadata: {
+                ...entity.metadata,
+                annotations: {
+                  "backstage.io/source-location": source,
+                  "ansible.io/registration-method": "manual",
+                },
+              },
+            },
+          ]
+        : [],
+    }));
+    await expect(
+      authorizeRepository()(
+        "https://github.com/acme/repo",
+        "main",
+        credentials,
+        "register",
+      ),
+    ).resolves.toBeUndefined();
+  });
+
   it("does not require scan-create permission for reading operation state/events", async () => {
     await authorize()("project-1", credentials, false);
     expect(permissions.authorize).toHaveBeenCalledTimes(1);

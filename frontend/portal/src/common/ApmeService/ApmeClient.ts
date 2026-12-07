@@ -26,6 +26,10 @@ import {
 } from "../gatewayRules";
 import { normalizeRemediationClass } from "../severity";
 import {
+  requireScmCredentialGateway,
+  scmCredentialGateway,
+} from "../resolveGatewayBaseUrl";
+import {
   Project,
   Violation,
   Rule,
@@ -124,11 +128,23 @@ export class ApmeClient {
   private async executeRequest<T>(
     endpoint: string,
     options: RequestInit = {},
-    requestOptions?: { timeoutMs?: number },
+    requestOptions?: {
+      timeoutMs?: number;
+      hasScmCredential?: boolean;
+      bodyWithoutScmFallback?: string;
+    },
   ): Promise<T> {
-    const baseUrl = this.resolveBaseUrlFn
+    const effectiveBaseUrl = this.resolveBaseUrlFn
       ? await this.currentBaseUrl()
       : this.configBaseUrl;
+    const omitScmFallback =
+      requestOptions?.bodyWithoutScmFallback !== undefined &&
+      !scmCredentialGateway(effectiveBaseUrl, this.configBaseUrl);
+    const hasScmCredential =
+      requestOptions?.hasScmCredential && !omitScmFallback;
+    const baseUrl = hasScmCredential
+      ? requireScmCredentialGateway(effectiveBaseUrl, this.configBaseUrl)
+      : effectiveBaseUrl;
     const url = this.buildUrl(endpoint, baseUrl);
     const customHeaders = options.headers as Record<string, string> | undefined;
     const headers: Record<string, string> = {
@@ -146,6 +162,10 @@ export class ApmeClient {
         ...options,
         headers,
         signal: controller.signal,
+        ...(omitScmFallback
+          ? { body: requestOptions.bodyWithoutScmFallback }
+          : {}),
+        ...(hasScmCredential ? { redirect: "error" } : {}),
         ...(this.dispatcher ? { dispatcher: this.dispatcher } : {}),
       } as RequestInit);
 
@@ -440,6 +460,41 @@ export class ApmeClient {
     );
   }
 
+  private async startOperation(
+    projectId: string,
+    body: Record<string, unknown>,
+    options?: ScanTriggerOptions,
+    headers?: Record<string, string>,
+  ): Promise<ScanResult> {
+    const scmToken = options?.scmToken?.trim();
+    const repoUrl = options?.scmTokenRepoUrl?.trim();
+    if (scmToken && !repoUrl) {
+      throw new InputError(
+        "A repository URL is required to scope the SCM credential",
+      );
+    }
+    const fallback = Boolean(scmToken && options?.scmTokenFallback);
+    const response = await this.executeRequest<{ operation_id: string }>(
+      `/api/v1/projects/${encodeURIComponent(projectId)}/operation`,
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          ...body,
+          ...(scmToken
+            ? { scm_token: scmToken, scm_token_repo_url: repoUrl }
+            : {}),
+          ...(fallback ? { scm_token_fallback: true } : {}),
+        }),
+      },
+      {
+        hasScmCredential: Boolean(scmToken),
+        bodyWithoutScmFallback: fallback ? JSON.stringify(body) : undefined,
+      },
+    );
+    return { scanId: response.operation_id, projectId, status: "running" };
+  }
+
   async triggerScan(
     projectId: string,
     options?: ScanTriggerOptions,
@@ -461,23 +516,7 @@ export class ApmeClient {
         options?.enableAi,
       ),
     };
-    if (options?.scmToken) {
-      body.scm_token = options.scmToken;
-    }
-    const response = await this.executeRequest<{ operation_id: string }>(
-      `/api/v1/projects/${encodeURIComponent(projectId)}/operation`,
-      {
-        method: "POST",
-        headers,
-        body: JSON.stringify(body),
-      },
-    );
-
-    return {
-      scanId: response.operation_id,
-      projectId,
-      status: "running",
-    };
+    return this.startOperation(projectId, body, options, headers);
   }
 
   async getScanStatus(projectId: string, scanId: string): Promise<ScanResult> {
@@ -487,10 +526,11 @@ export class ApmeClient {
   }
 
   async createProject(request: CreateProjectRequest): Promise<Project> {
-    return this.executeRequest<Project>("/api/v1/projects", {
-      method: "POST",
-      body: JSON.stringify(request),
-    });
+    return this.executeRequest<Project>(
+      "/api/v1/projects",
+      { method: "POST", body: JSON.stringify(request) },
+      { hasScmCredential: Boolean(request.scm_token) },
+    );
   }
 
   async deleteProject(projectId: string): Promise<void> {
@@ -552,22 +592,7 @@ export class ApmeClient {
       action: "remediate",
       options: scanOptions,
     };
-    const scmToken = options?.scmToken?.trim();
-    if (scmToken) {
-      body.scm_token = scmToken;
-    }
-    const response = await this.executeRequest<{ operation_id: string }>(
-      `/api/v1/projects/${encodeURIComponent(projectId)}/operation`,
-      {
-        method: "POST",
-        body: JSON.stringify(body),
-      },
-    );
-    return {
-      scanId: response.operation_id,
-      projectId,
-      status: "running",
-    };
+    return this.startOperation(projectId, body, options);
   }
 
   async approveProposals(
@@ -586,6 +611,7 @@ export class ApmeClient {
   async submitRemediation(
     projectId: string,
     body: SubmitRemediationRequest,
+    options?: { scmTokenFallback?: boolean },
   ): Promise<SubmitRemediationResult> {
     // Large remedia pushes often exceed the default short fetch timeout.
     return this.executeRequest<SubmitRemediationResult>(
@@ -594,7 +620,13 @@ export class ApmeClient {
         method: "POST",
         body: JSON.stringify(body),
       },
-      { timeoutMs: this.submitTimeoutMs },
+      {
+        timeoutMs: this.submitTimeoutMs,
+        hasScmCredential: Boolean(body.scm_token),
+        bodyWithoutScmFallback: options?.scmTokenFallback
+          ? JSON.stringify({ ...body, scm_token: undefined })
+          : undefined,
+      },
     );
   }
 

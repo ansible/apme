@@ -26,7 +26,7 @@ import {
   apmeScanningEntitlement,
 } from "../common/operations";
 import type { ManualGitRepositoryProvider } from "./providers/ManualGitRepositoryProvider";
-import { normalizeRepoUrl } from "@ansible/backstage-rhaap-common/catalogEntity";
+import { normalizeRepoUrl } from "../common/repositoryIdentity";
 
 export type ProjectOperationAuthorizer = (
   projectId: string,
@@ -109,6 +109,7 @@ async function authorizeCatalogRepository(
     normalizedRepoUrl,
     `${normalizedRepoUrl}.git`,
     `${normalizedRepoUrl}/`,
+    `${normalizedRepoUrl}.git/`,
   ];
   const { token } = await options.auth.getPluginRequestToken({
     onBehalfOf: credentials,

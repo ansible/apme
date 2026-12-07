@@ -106,6 +106,18 @@ documentation. Static descriptors provide activation until the host implements
 runtime manifest mounting. A release precedes the Portal dependency switch and
 workspace deletion; those changes must not reference nonexistent release assets.
 
+Portal forwards SCM credentials only to the Gateway URL in deployment
+configuration. Request credentials for scan starts are scoped to the authorized
+project clone. Scans and publishing at a Gateway override can use the
+destination Gateway's own credentials. Git requirements use the separate configured
+credential policy in [ADR-078](ADR-078-git-requirements.md).
+
+The shared workflow includes a client correlation ID in each start request.
+Gateway snapshots carry that ID so the workflow can match an accepted run
+after a timeout even when an earlier operation remains in the registry.
+For older Gateways, recovery compares the returned operation with a
+pre-start snapshot. A failed baseline lookup leaves the start unconfirmed.
+
 ## Alternatives Considered
 
 ### Keep separate UI ownership
@@ -175,6 +187,10 @@ The temporary native workspace/lockfile remains until replacement acceptance.
 | 2026-11-04 | Codex | Hardened Portal's inherited project/repository routes with host entitlement and catalog authorization, protected SCM branch lookup against untrusted origins and redirects, and added focused authorization/transport regressions. Overall host acceptance remains in progress under #833. |
 | 2026-11-12 | Codex | TASK-023 migrates shared presentation and tokens to BUI, exposes host shipping actions, and records the explicit native compatibility waiver; actual host acceptance remains #833. |
 | 2026-11-13 | Codex | Portal renders the shared workflow panel directly; while other Portal screens still use PatternFly, its theme bridge also sets and restores BUI's root theme mode. |
+| 2026-12-07 | Codex | Portal uses SDK blueprints for repository contributions and adopts verified APME release tarballs. Gateway scan starts accept repository-scoped credentials from Portal. Release deployment and live acceptance remain tracked in #833. |
+| 2026-12-07 | Codex | Restricted credential forwarding to the deployment-configured Gateway, required clone scope for request credentials, and kept automatic Portal credentials as fallbacks. |
+| 2026-12-07 | Codex | Omitted automatic clone credentials for Gateway overrides and bounded operation recovery using a start correlation ID. |
+| 2026-12-07 | Codex | Applied the Gateway override credential rule to publishing and required a known baseline for recovery on older Gateways. |
 
 ## Staged delivery
 

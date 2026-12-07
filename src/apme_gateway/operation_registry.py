@@ -144,6 +144,7 @@ class OperationRegistry:
         project_id: str,
         scan_id: str,
         scan_type: str,
+        start_request_id: str | None = None,
     ) -> OperationState:
         """Create a new operation in QUEUED state.
 
@@ -152,6 +153,7 @@ class OperationRegistry:
             project_id: Owning project UUID.
             scan_id: Engine scan identifier.
             scan_type: ``check`` or ``remediate``.
+            start_request_id: Client request identifier for matching the accepted operation.
 
         Returns:
             The newly created ``OperationState``.
@@ -173,6 +175,7 @@ class OperationRegistry:
             scan_id=scan_id,
             status=OperationStatus.QUEUED,
             scan_type=scan_type,
+            start_request_id=start_request_id,
         )
         self._ops[operation_id] = state
         self._by_project[project_id] = operation_id

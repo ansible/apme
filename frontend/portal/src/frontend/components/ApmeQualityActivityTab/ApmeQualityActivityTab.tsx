@@ -25,7 +25,7 @@ import type { Activity, ActivityDetail } from "../../../common/types";
 import {
   defaultBranchFromEntity,
   normalizeRepoUrlFromEntity,
-} from "@ansible/backstage-rhaap-common/catalogEntity";
+} from "../../../common/repositoryIdentity";
 import { apmeApiRef } from "../../api";
 import { useResolveApmeProject } from "../../hooks/useResolveApmeProject";
 import { useSyncPatternFlyTheme } from "../../hooks/useSyncPatternFlyTheme";

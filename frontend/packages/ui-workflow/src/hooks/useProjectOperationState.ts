@@ -17,6 +17,7 @@ import {
   type ApmeApiAdapter,
 } from "../api/apmeApiAdapter";
 import { readSseStream, type SseEvent } from "../api/sseFetch";
+import { withRequestTimeout } from "../api/withRequestTimeout";
 import type {
   OperationProgress,
   OperationProposal,
@@ -292,6 +293,7 @@ export interface ProjectOperationState {
   operation_id: string;
   project_id: string;
   scan_id: string;
+  start_request_id?: string | null;
   status: ProjectOperationStatus;
   scan_type: "check" | "remediate";
   started_at: string;
@@ -320,17 +322,23 @@ export interface ProjectOperationState {
  * Pass the `useApmeApi()` value when calling from React so nested
  * providers resolve correctly; the module default applies otherwise.
  */
+class OperationSnapshotError extends Error {
+  constructor(readonly status: number, statusText: string) {
+    super(`Failed to fetch project operation (${status} ${statusText})`);
+  }
+}
+
 export async function fetchProjectOperationState(
   projectId: string,
   adapter: ApmeApiAdapter = getApmeApiAdapter(),
+  signal?: AbortSignal,
 ): Promise<ProjectOperationState | null> {
   const { fetch: doFetch } = adapter;
-  const res = await doFetch(apmeApiUrl(`/projects/${encodeURIComponent(projectId)}/operation`, adapter));
+  const url = apmeApiUrl(`/projects/${encodeURIComponent(projectId)}/operation`, adapter);
+  const res = await (signal ? doFetch(url, { signal }) : doFetch(url));
   if (res.status === 404) return null;
   if (!res.ok) {
-    throw new Error(
-      `Failed to fetch project operation (${res.status} ${res.statusText})`,
-    );
+    throw new OperationSnapshotError(res.status, res.statusText);
   }
   return (await res.json()) as ProjectOperationState;
 }
@@ -338,6 +346,30 @@ export async function fetchProjectOperationState(
 export interface UseProjectOperationStateOptions {
   /** When false, skip poll/SSE and clear local state. Default true. */
   enabled?: boolean;
+}
+
+type StartRecovery = {
+  requestId: string;
+  /** Undefined means the pre-start lookup failed. Null means it returned 404. */
+  previousOperationId?: string | null;
+  deadline: number;
+};
+
+const START_RECOVERY_WINDOW_MS = 15_000;
+const START_RECOVERY_INTERVAL_MS = 1_000;
+const START_RECOVERY_PROBE_TIMEOUT_MS = 2_000;
+
+function matchesRecoveredStart(snapshot: ProjectOperationState, recovery: StartRecovery): boolean {
+  if (snapshot.start_request_id !== undefined) {
+    return snapshot.start_request_id === recovery.requestId;
+  }
+  // Older Gateways omit the correlation ID. A retained cancellation never
+  // confirms that a later start was accepted.
+  return (
+    recovery.previousOperationId !== undefined &&
+    snapshot.status !== "cancelled" &&
+    snapshot.operation_id !== recovery.previousOperationId
+  );
 }
 
 /** Apply one Gateway operation SSE event to React state (exported for tests). */
@@ -523,8 +555,12 @@ export function useProjectOperationState(
   apiRef.current = api;
   const [state, setState] = useState<ProjectOperationState | null>(null);
   const [connected, setConnected] = useState(false);
+  const [recoveryRevision, setRecoveryRevision] = useState(0);
+  const [startRecoveryExpired, setStartRecoveryExpired] = useState(false);
+  const startRecoveryRef = useRef<StartRecovery | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const reconnectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const snapshotRetryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mountedRef = useRef(true);
   const connectGenRef = useRef(0);
   /** Bumped on clear/cleanup so in-flight poll() results cannot update stale opState. */
@@ -533,7 +569,8 @@ export function useProjectOperationState(
   const statusRef = useRef<ProjectOperationStatus | null>(null);
   const errorBackoffRef = useRef(0);
   const connectRef = useRef<() => void>(() => {});
-  const gatewayKeyRef = useRef(`${api.apiBase}\0${api.origin}`);
+  const scopeKey = `${api.apiBase}\0${api.origin}\0${projectId}`;
+  const scopeKeyRef = useRef(scopeKey);
 
   const setStateTracked = useCallback(
     (next: SetStateAction<ProjectOperationState | null>) => {
@@ -556,6 +593,10 @@ export function useProjectOperationState(
     if (reconnectTimer.current) {
       clearTimeout(reconnectTimer.current);
       reconnectTimer.current = null;
+    }
+    if (snapshotRetryTimer.current) {
+      clearTimeout(snapshotRetryTimer.current);
+      snapshotRetryTimer.current = null;
     }
     setConnected(false);
   }, []);
@@ -634,11 +675,9 @@ export function useProjectOperationState(
   const poll = useCallback(
     async (opts?: {
       force?: boolean;
-      afterGatewayChange?: boolean;
       retryAttempt?: number;
     }) => {
       const force = opts?.force === true;
-      const afterGatewayChange = opts?.afterGatewayChange === true;
       const retryAttempt = opts?.retryAttempt ?? 0;
       if ((!enabled && !force) || !projectId) {
         if (!force) {
@@ -646,32 +685,72 @@ export function useProjectOperationState(
         }
         return;
       }
-      const pollGen = pollGenRef.current;
+      if (snapshotRetryTimer.current) {
+        clearTimeout(snapshotRetryTimer.current);
+        snapshotRetryTimer.current = null;
+      }
+      const recovery = startRecoveryRef.current;
+      const pollGen = recovery ? ++pollGenRef.current : pollGenRef.current;
+      const retryRecovery = (transient: boolean) => {
+        const remaining = (recovery?.deadline ?? 0) - Date.now();
+        if (transient && remaining > 0) {
+          snapshotRetryTimer.current = setTimeout(() => {
+            snapshotRetryTimer.current = null;
+            if (mountedRef.current && pollGen === pollGenRef.current) {
+              void poll({ force: true });
+            }
+          }, Math.min(START_RECOVERY_INTERVAL_MS, remaining));
+        } else {
+          startRecoveryRef.current = null;
+          setStartRecoveryExpired(true);
+        }
+      };
       try {
-        const s = await fetchProjectOperationState(projectId, apiRef.current);
+        const s = recovery
+          ? await withRequestTimeout(
+              (signal) => fetchProjectOperationState(projectId, apiRef.current, signal),
+              Math.max(1, Math.min(START_RECOVERY_PROBE_TIMEOUT_MS, recovery.deadline - Date.now())),
+              new Error("Timed out reading the Gateway operation."),
+            )
+          : await fetchProjectOperationState(projectId, apiRef.current);
         // Never update React state after unmount or after clear/cleanup invalidated this poll.
         if (!mountedRef.current || pollGen !== pollGenRef.current) return;
+        if (recovery && (!s || !matchesRecoveredStart(s, recovery))) {
+          retryRecovery(true);
+          return;
+        }
         if (!s) {
           setStateTracked(null);
           return;
         }
+        startRecoveryRef.current = null;
+        setStartRecoveryExpired(false);
         setStateTracked(s);
         if (!TERMINAL_STATUSES.has(s.status)) {
           connect();
         }
-      } catch {
+      } catch (err) {
         if (!mountedRef.current || pollGen !== pollGenRef.current) return;
-        if (afterGatewayChange) {
-          setStateTracked(null);
+        const transient =
+          !(err instanceof OperationSnapshotError) ||
+          err.status >= 500 ||
+          err.status === 408 ||
+          err.status === 429;
+        if (recovery) {
+          retryRecovery(transient);
+          return;
+        }
+        // Until the first snapshot arrives there is no stream to reconnect.
+        if (transient && statusRef.current === null && !snapshotRetryTimer.current) {
           const delayMs = Math.min(
             30_000,
             1_000 * 2 ** Math.min(retryAttempt, 5),
           );
-          setTimeout(() => {
+          snapshotRetryTimer.current = setTimeout(() => {
+            snapshotRetryTimer.current = null;
             if (mountedRef.current && pollGen === pollGenRef.current) {
               void poll({
                 force: true,
-                afterGatewayChange: true,
                 retryAttempt: retryAttempt + 1,
               });
             }
@@ -686,11 +765,12 @@ export function useProjectOperationState(
 
   useEffect(() => {
     mountedRef.current = true;
-    const gatewayKey = `${api.apiBase}\0${api.origin}`;
-    const gatewayChanged = gatewayKeyRef.current !== gatewayKey;
-    gatewayKeyRef.current = gatewayKey;
+    const scopeChanged = scopeKeyRef.current !== scopeKey;
+    scopeKeyRef.current = scopeKey;
 
     if (!enabled || !projectId) {
+      startRecoveryRef.current = null;
+      setStartRecoveryExpired(false);
       cleanup();
       setStateTracked(null);
       return () => {
@@ -698,10 +778,12 @@ export function useProjectOperationState(
         cleanup();
       };
     }
-    if (gatewayChanged) {
+    if (scopeChanged) {
+      startRecoveryRef.current = null;
+      setStartRecoveryExpired(false);
       setStateTracked(null);
     }
-    void poll({ afterGatewayChange: gatewayChanged });
+    void poll();
     return () => {
       mountedRef.current = false;
       cleanup();
@@ -710,10 +792,10 @@ export function useProjectOperationState(
     poll,
     cleanup,
     enabled,
+    recoveryRevision,
     projectId,
     setStateTracked,
-    api.apiBase,
-    api.origin,
+    scopeKey,
   ]);
 
   // Explicit refresh must not depend on ``enabled``: startScan calls
@@ -723,9 +805,22 @@ export function useProjectOperationState(
   }, [poll]);
 
   const clear = useCallback(() => {
-    pollGenRef.current += 1;
+    startRecoveryRef.current = null;
+    setStartRecoveryExpired(false);
     cleanup();
     setStateTracked(null);
+  }, [cleanup, setStateTracked]);
+
+  const recoverStart = useCallback((requestId: string, previousOperationId?: string | null) => {
+    cleanup();
+    setStateTracked(null);
+    setStartRecoveryExpired(false);
+    startRecoveryRef.current = {
+      requestId,
+      previousOperationId,
+      deadline: Date.now() + START_RECOVERY_WINDOW_MS,
+    };
+    setRecoveryRevision((revision) => revision + 1);
   }, [cleanup, setStateTracked]);
 
   /** Optimistic transition after POST approve — operation SSE has no approval_ack event. */
@@ -741,5 +836,5 @@ export function useProjectOperationState(
     );
   }, [setStateTracked]);
 
-  return { state, connected, refresh, clear, applyLocalApprovalAck };
+  return { state, connected, refresh, clear, recoverStart, startRecoveryExpired, applyLocalApprovalAck };
 }

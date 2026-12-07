@@ -54,6 +54,7 @@ function workflow(
     setAttachOp: vi.fn(),
     opState: operation(),
     isRunning: false,
+    isStarting: false,
     isCancelling: false,
     operationActive: true,
     sessionTabVisible: true,

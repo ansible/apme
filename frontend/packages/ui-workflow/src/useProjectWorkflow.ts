@@ -12,6 +12,7 @@ import {
   type ProjectOperationState,
 } from './hooks/useProjectOperationState';
 import {
+  OperationStartTimeoutError,
   SessionExpiredError,
   useProjectOperationActions,
   WorkingSetConflictError,
@@ -19,6 +20,7 @@ import {
 import type { AiEscalateTarget } from './components/AiEscalationPanel';
 import { AI_MODEL_STORAGE_KEY } from './shared/constants';
 import { listAiModels } from './api/listAiModels';
+import { withRequestTimeout } from './api/withRequestTimeout';
 import type { ApmeApiAdapter } from './api/apmeApiAdapter';
 
 export async function resolveAiModel(
@@ -37,7 +39,11 @@ export async function resolveAiModel(
 
   let models;
   try {
-    models = await listAiModels(api);
+    models = await withRequestTimeout(
+      (signal) => listAiModels(api, signal),
+      10_000,
+      new Error('Timed out reading the AI model catalog.'),
+    );
   } catch {
     throw new Error('Could not verify an AI model. Check AI provider availability and try again.');
   }
@@ -72,8 +78,11 @@ export interface UseProjectWorkflowOptions {
 export interface ProjectWorkflowController {
   attachOp: boolean;
   setAttachOp: (v: boolean) => void;
+  /** The Gateway did not report a new operation during timeout recovery. */
+  startRecoveryExpired?: boolean;
   opState: ProjectOperationState | null;
   isRunning: boolean;
+  isStarting: boolean;
   /** True while POST cancel is in flight (op snapshot may clear before dismiss). */
   isCancelling: boolean;
   operationActive: boolean;
@@ -113,12 +122,14 @@ export function useProjectWorkflow(
 
   const [attachOp, setAttachOp] = useState(initiallyAttached);
   const [isCancelling, setIsCancelling] = useState(false);
+  const [isStarting, setIsStarting] = useState(false);
+  const startingRef = useRef(false);
   /** Bumped when session dismissed or replaced so stale cancelOp() completions are ignored. */
   const cancelGenerationRef = useRef(0);
   /** operation_id for the attached session — gates server-side auto-dismiss on cancelled. */
   const trackedOpIdRef = useRef<string | null>(null);
 
-  const { state: opState, refresh: refreshOp, clear: clearOp, applyLocalApprovalAck } =
+  const { state: opState, refresh: refreshOp, clear: clearOp, recoverStart, startRecoveryExpired, applyLocalApprovalAck } =
     useProjectOperationState(projectId, {
       enabled: Boolean(projectId) && attachOp,
     });
@@ -130,9 +141,10 @@ export function useProjectWorkflow(
   useEffect(() => {
     if (!initiallyAttached || !projectId) return;
     let cancelled = false;
+    const generation = cancelGenerationRef.current;
     fetchProjectOperationState(projectId, api)
       .then((op) => {
-        if (cancelled || op) return;
+        if (cancelled || op || generation !== cancelGenerationRef.current) return;
         setAttachOp(false);
         onDismissSession?.();
       })
@@ -210,6 +222,27 @@ export function useProjectWorkflow(
     onOpenSession?.();
   }, [onOpenSession]);
 
+  const readStartBaseline = useCallback(async () => {
+    try {
+      const existing = await withRequestTimeout(
+        (signal) => fetchProjectOperationState(projectId, api, signal),
+        2_000,
+        new Error('Timed out reading the operation before starting.'),
+      );
+      return existing?.operation_id ?? null;
+    } catch {
+      return undefined;
+    }
+  }, [api, projectId]);
+
+  const reconcileStartFailure = useCallback((error: unknown, previousOperationId?: string | null) => {
+    if (error instanceof OperationStartTimeoutError) {
+      recoverStart(error.requestId, previousOperationId);
+    } else {
+      refreshOp();
+    }
+  }, [recoverStart, refreshOp]);
+
   const buildColls = useCallback(
     () =>
       collections
@@ -220,65 +253,89 @@ export function useProjectWorkflow(
   );
 
   const startScan = useCallback(async () => {
-    invalidatePendingCancel();
-    clearOp();
-    const scanGeneration = cancelGenerationRef.current;
-    const colls = buildColls();
-    let aiModel: string | undefined;
+    if (startingRef.current) return;
+    startingRef.current = true;
+    setIsStarting(true);
     try {
-      aiModel = enableAi ? await resolveAiModel(api, getAiModel) : undefined;
-    } catch (err) {
-      if (scanGeneration !== cancelGenerationRef.current) return;
-      console.error('Could not resolve AI model:', err);
-      refreshOp();
-      window.alert(err instanceof Error ? err.message : 'Could not verify an AI model.');
-      return;
-    }
-    if (scanGeneration !== cancelGenerationRef.current) return;
-    openSession();
-
-    const startOnce = (abandonWorkingSet: boolean) =>
-      startOp('check', {
-        ansible_version: ansibleVersion || undefined,
-        collection_specs: colls.length ? colls : undefined,
-        enable_ai: enableAi,
-        ai_model: aiModel,
-        assess_pause: true,
-        interactive: !autoApplyTier1,
-        ...(abandonWorkingSet ? { abandon_working_set: true } : {}),
-      });
-
-    try {
-      await startOnce(false);
-      refreshOp();
-    } catch (err) {
-      if (err instanceof WorkingSetConflictError) {
-        const ok = window.confirm(
-          `${err.message}\n\nDiscard the draft working set and start a new scan?`,
-        );
-        if (ok) {
-          try {
-            await startOnce(true);
-            refreshOp();
-          } catch (retryErr) {
-            console.error('Failed to start operation after abandon:', retryErr);
-            window.alert(
-              retryErr instanceof Error
-                ? retryErr.message
-                : 'Failed to start scan after discarding draft.',
-            );
-          }
-        } else {
-          refreshOp();
-        }
+      invalidatePendingCancel();
+      clearOp();
+      const scanGeneration = cancelGenerationRef.current;
+      const colls = buildColls();
+      let aiModel: string | undefined;
+      try {
+        aiModel = enableAi ? await resolveAiModel(api, getAiModel) : undefined;
+      } catch (err) {
+        if (scanGeneration !== cancelGenerationRef.current) return;
+        console.error('Could not resolve AI model:', err);
+        refreshOp();
+        window.alert(err instanceof Error ? err.message : 'Could not verify an AI model.');
         return;
       }
-      console.error('Failed to start operation:', err);
-      refreshOp();
-      const msg = err instanceof Error ? err.message : 'Failed to start scan.';
-      if (!/already has an active operation/i.test(msg)) {
-        window.alert(msg);
+      if (scanGeneration !== cancelGenerationRef.current) return;
+      let previousOperationId = await readStartBaseline();
+      if (scanGeneration !== cancelGenerationRef.current) return;
+
+      // The previous operation can still be cancelled when the start request is
+      // pending. Attach after the Gateway has accepted the new operation.
+      const attachCurrentOperation = (error?: unknown) => {
+        if (scanGeneration !== cancelGenerationRef.current) return;
+        openSession();
+        reconcileStartFailure(error, previousOperationId);
+      };
+
+      const startOnce = (abandonWorkingSet: boolean) =>
+        startOp('check', {
+          ansible_version: ansibleVersion || undefined,
+          collection_specs: colls.length ? colls : undefined,
+          enable_ai: enableAi,
+          ai_model: aiModel,
+          assess_pause: true,
+          interactive: !autoApplyTier1,
+          ...(abandonWorkingSet ? { abandon_working_set: true } : {}),
+        });
+
+      try {
+        await startOnce(false);
+        attachCurrentOperation();
+      } catch (err) {
+        if (scanGeneration !== cancelGenerationRef.current) return;
+        if (err instanceof WorkingSetConflictError) {
+          const ok = window.confirm(
+            `${err.message}\n\nDiscard the draft working set and start a new scan?`,
+          );
+          if (ok) {
+            previousOperationId = await readStartBaseline();
+            if (scanGeneration !== cancelGenerationRef.current) return;
+            try {
+              await startOnce(true);
+              attachCurrentOperation();
+            } catch (retryErr) {
+              if (scanGeneration !== cancelGenerationRef.current) return;
+              attachCurrentOperation(retryErr);
+              console.error('Failed to start operation after abandon:', retryErr);
+              if (retryErr instanceof OperationStartTimeoutError) return;
+              window.alert(
+                retryErr instanceof Error
+                  ? retryErr.message
+                  : 'Failed to start scan after discarding draft.',
+              );
+            }
+          } else {
+            attachCurrentOperation();
+          }
+          return;
+        }
+        console.error('Failed to start operation:', err);
+        attachCurrentOperation(err);
+        if (err instanceof OperationStartTimeoutError) return;
+        const msg = err instanceof Error ? err.message : 'Failed to start scan.';
+        if (!/already has an active operation/i.test(msg)) {
+          window.alert(msg);
+        }
       }
+    } finally {
+      startingRef.current = false;
+      setIsStarting(false);
     }
   }, [
     ansibleVersion,
@@ -290,6 +347,8 @@ export function useProjectWorkflow(
     clearOp,
     invalidatePendingCancel,
     openSession,
+    readStartBaseline,
+    reconcileStartFailure,
     refreshOp,
     startOp,
   ]);
@@ -320,6 +379,8 @@ export function useProjectWorkflow(
             return;
           }
           if (generation !== cancelGenerationRef.current) return;
+          const previousOperationId = await readStartBaseline();
+          if (generation !== cancelGenerationRef.current) return;
           openSession();
           try {
             await startOp('remediate', {
@@ -332,7 +393,10 @@ export function useProjectWorkflow(
             });
             refreshOp();
           } catch (startErr) {
+            if (generation !== cancelGenerationRef.current) return;
+            reconcileStartFailure(startErr, previousOperationId);
             console.error('Failed to restart remediation:', startErr);
+            if (startErr instanceof OperationStartTimeoutError) return;
             window.alert(
               startErr instanceof Error ? startErr.message : 'Failed to restart remediation.',
             );
@@ -351,6 +415,8 @@ export function useProjectWorkflow(
     api,
     getAiModel,
     openSession,
+    readStartBaseline,
+    reconcileStartFailure,
     refreshOp,
     startOp,
   ]);
@@ -418,7 +484,10 @@ export function useProjectWorkflow(
       return;
     }
     if (generation !== cancelGenerationRef.current) return;
+    const previousOperationId = await readStartBaseline();
+    if (generation !== cancelGenerationRef.current) return;
     invalidatePendingCancel();
+    const startGeneration = cancelGenerationRef.current;
     clearOp();
     setAttachOp(true);
     onOpenSession?.();
@@ -434,7 +503,10 @@ export function useProjectWorkflow(
       });
       refreshOp();
     } catch (err) {
+      if (startGeneration !== cancelGenerationRef.current) return;
+      reconcileStartFailure(err, previousOperationId);
       console.error('Failed to start over:', err);
+      if (err instanceof OperationStartTimeoutError) return;
       window.alert(
         err instanceof Error ? err.message : 'Could not start over. Try Scan again from Options.',
       );
@@ -448,6 +520,8 @@ export function useProjectWorkflow(
     getAiModel,
     invalidatePendingCancel,
     onOpenSession,
+    readStartBaseline,
+    reconcileStartFailure,
     refreshOp,
     startOp,
   ]);
@@ -497,8 +571,10 @@ export function useProjectWorkflow(
   return {
     attachOp,
     setAttachOp,
+    startRecoveryExpired,
     opState,
     isRunning,
+    isStarting,
     isCancelling,
     operationActive,
     sessionTabVisible,

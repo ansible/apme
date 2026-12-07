@@ -3,12 +3,15 @@ import type { CatalogClient } from "@backstage/catalog-client";
 import type { EntityProviderConnection } from "@backstage/plugin-catalog-node";
 import { ConfigReader } from "@backstage/config";
 import { AuthorizeResult } from "@backstage/plugin-permission-common";
-import { PortalOperations } from "@ansible/portal-plugin-node";
-import { ScmClientFactory } from "@ansible/backstage-rhaap-common";
+import {
+  PortalOperations,
+  ScmClientFactory,
+} from "@ansible/portal-plugin-node";
 import { registerRepositoryOperation } from "./registerOperation";
 import { ManualGitRepositoryProvider } from "../providers/ManualGitRepositoryProvider";
 
-jest.mock("@ansible/backstage-rhaap-common", () => ({
+jest.mock("@ansible/portal-plugin-node", () => ({
+  ...jest.requireActual("@ansible/portal-plugin-node"),
   ScmClientFactory: jest.fn(),
 }));
 
@@ -88,7 +91,7 @@ describe("repository registration operation", () => {
       createClient: async () => ({ repositoryExists }),
     }));
   });
-  it.each(["", ".git"])(
+  it.each(["", ".git", ".git/"])(
     "registers the reported repository with suffix %s",
     async (suffix) => {
       const result = await execute({
@@ -103,6 +106,12 @@ describe("repository registration operation", () => {
       const entity = applyMutation.mock.calls[0][0].added[0].entity;
       expect(entity.spec.owner).toBe(context.userEntityRef);
       expect(entity.metadata.namespace).toBe("default");
+      expect(entity.metadata.annotations["backstage.io/source-location"]).toBe(
+        `url:${input.repositoryUrl}`,
+      );
+      expect(JSON.stringify(entity.metadata.annotations)).not.toContain(
+        input.token,
+      );
       expect(entity.metadata.annotations).not.toHaveProperty(
         "ansible.io/portal-organization",
       );

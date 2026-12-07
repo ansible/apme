@@ -43,22 +43,12 @@ export {
 } from "../common/normalizeRepoUrl";
 export { useApmeEnabled } from "./hooks/useApmeEnabled";
 export { isGitRepositoryEntity } from "./utils/isGitRepositoryEntity";
-export { gitRepositoriesExtensionsApiFactory } from "./apis/gitRepositoriesExtensions";
-export {
-  createApmeGitRepositoriesExtensionsApi,
-  createGitRepositoriesExtensionsApiFactory,
-  withSuspense,
-} from "./apis/apmeGitRepositoriesExtensionsCore";
 export { ApmeViolationsCell } from "./apis/apmeViolationsCell";
 export { ApmeRepoStatusChip } from "./components/ApmeRepoStatusChip";
-export { ApmeRepositoryHeaderActions } from "./components/ApmeRepositoryHeaderActions/ApmeRepositoryHeaderActions";
-export { ApmeDeregisterRepositoryOverlay } from "./components/ApmeDeregisterRepositoryOverlay";
 export { ApmeRepositoryOverviewCard } from "./components/ApmeRepositoryOverviewCard/ApmeRepositoryOverviewCard";
-export { ApmeAddRepositoryHeaderAction } from "./components/ApmeAddRepositoryHeaderAction/ApmeAddRepositoryHeaderAction";
 export { ApmeQualitySettingsTab } from "./components/ApmeQualitySettingsTab";
 export { ApmeRulesTab } from "./components/ApmeRulesTab";
 export { ApmeAbbenaySettingsTabRoute } from "./components/ApmeAbbenaySettingsTab";
-export { APME_REGISTER_GIT_REPOSITORY_TEMPLATE_PATH } from "./components/ApmeAddRepositoryHeaderAction/ApmeAddRepositoryHeaderAction";
 export {
   PreviewChip,
   PreviewLabelRow,

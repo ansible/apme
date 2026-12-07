@@ -16,9 +16,11 @@ export interface AiModelInfo {
  */
 export async function listAiModels(
   adapter: ApmeApiAdapter = getApmeApiAdapter(),
+  signal?: AbortSignal,
 ): Promise<AiModelInfo[]> {
   const { fetch: f } = adapter;
-  const res = await f(apmeApiUrl('/ai/models', adapter));
+  const url = apmeApiUrl('/ai/models', adapter);
+  const res = await (signal ? f(url, { signal }) : f(url));
   if (!res.ok) {
     throw new Error(`Failed to list AI models: ${res.status}`);
   }

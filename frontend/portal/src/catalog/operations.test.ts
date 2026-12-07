@@ -5,19 +5,28 @@ import { AuthorizeResult } from "@backstage/plugin-permission-common";
 import type { IApmeService } from "../common/index";
 import { PortalOperations } from "@ansible/portal-plugin-node";
 import { registerApmeOperations } from "./operations";
+import { validateRepoBranch } from "./branchLookup";
+
+jest.mock("./branchLookup", () => ({
+  ...jest.requireActual("./branchLookup"),
+  validateRepoBranch: jest.fn(),
+}));
 import { ManualGitRepositoryProvider } from "./providers/ManualGitRepositoryProvider";
 import type { EntityProviderConnection } from "@backstage/plugin-catalog-node";
 
 describe("APME scan operation", () => {
   const getEntityByRef = jest.fn();
   const getProjectByRepoUrl = jest.fn();
+  const getProjects = jest.fn();
+  const createProject = jest.fn();
+  const authorizeRepositoryOperation = jest.fn();
   const triggerScan = jest.fn();
   const applyMutation = jest.fn();
   const deleteProject = jest.fn();
   let manualProvider: ManualGitRepositoryProvider;
   const permissions = mockServices.permissions.mock();
   const entitlements = { check: jest.fn() };
-  const registry = () => {
+  const registry = (rootConfig = new ConfigReader({})) => {
     const operations = new PortalOperations(
       mockServices.logger.mock(),
       { resolve: async () => "acme" },
@@ -26,12 +35,16 @@ describe("APME scan operation", () => {
     registerApmeOperations({
       manualProvider,
       operations,
-      rootConfig: new ConfigReader({}),
+      rootConfig,
       permissions,
+      logger: mockServices.logger.mock(),
+      authorizeRepositoryOperation,
       auth: mockServices.auth(),
       catalogClient: { getEntityByRef } as unknown as CatalogClient,
       apmeService: {
         getProjectByRepoUrl,
+        getProjects,
+        createProject,
         triggerScan,
         deleteProject,
       } as unknown as IApmeService,
@@ -76,6 +89,9 @@ describe("APME scan operation", () => {
       { result: AuthorizeResult.ALLOW },
     ]);
     getEntityByRef.mockResolvedValue(entity);
+    authorizeRepositoryOperation.mockReset().mockResolvedValue(undefined);
+    getProjects.mockResolvedValue([]);
+    createProject.mockResolvedValue({ id: "new-project" });
     getProjectByRepoUrl.mockResolvedValue({ id: "trusted-project" });
     triggerScan.mockResolvedValue({
       projectId: "trusted-project",
@@ -191,6 +207,99 @@ describe("APME scan operation", () => {
       userIdentity: { userEntityRef: "user:acme/alice" },
     });
   });
+
+  it.each([true, false])(
+    "uses the integration fallback only when the project has no stored credential (has_scm_token=%s)",
+    async (hasStoredToken) => {
+      getProjectByRepoUrl.mockResolvedValue({
+        id: "trusted-project",
+        has_scm_token: hasStoredToken,
+      });
+      const operations = registry(
+        new ConfigReader({
+          integrations: {
+            github: [{ host: "github.com", token: "integration-token" }],
+          },
+        }),
+      );
+      await operations.execute(
+        "apme.quality.scan",
+        { subject },
+        context,
+        permissions,
+      );
+      expect(triggerScan).toHaveBeenCalledWith("trusted-project", {
+        ansibleVersion: "2.16",
+        enableAi: false,
+        userIdentity: { userEntityRef: "user:acme/alice" },
+        ...(hasStoredToken
+          ? {}
+          : {
+              scmToken: "integration-token",
+              scmTokenRepoUrl: "https://github.com/acme/repo",
+              scmTokenFallback: true,
+            }),
+      });
+    },
+  );
+  it("provisions a verified .git/ registration without repeating Portal branch validation", async () => {
+    getEntityByRef.mockResolvedValue({
+      ...manualEntity,
+      metadata: {
+        ...manualEntity.metadata,
+        annotations: {
+          ...manualEntity.metadata.annotations,
+          "backstage.io/source-location":
+            "url:https://github.com/acme/repo.git/",
+        },
+      },
+    });
+    getProjectByRepoUrl.mockResolvedValue(null);
+    await registry().execute(
+      "apme.quality.scan",
+      { subject },
+      context,
+      permissions,
+    );
+
+    expect(authorizeRepositoryOperation).toHaveBeenCalledWith(
+      "https://github.com/acme/repo",
+      "main",
+      context.credentials,
+      "register",
+    );
+    expect(createProject).toHaveBeenCalledWith({
+      name: "repo",
+      repo_url: "https://github.com/acme/repo",
+      branch: "main",
+      scm_provider: "github",
+    });
+    expect(validateRepoBranch).not.toHaveBeenCalled();
+    expect(triggerScan).toHaveBeenCalledWith("new-project", {
+      ansibleVersion: "2.16",
+      enableAi: false,
+      userIdentity: { userEntityRef: "user:acme/alice" },
+    });
+  });
+
+  it("does not provision when the scanner lacks registration permission", async () => {
+    getEntityByRef.mockResolvedValue(manualEntity);
+    getProjectByRepoUrl.mockResolvedValue(null);
+    authorizeRepositoryOperation.mockRejectedValue(
+      new Error("registration denied"),
+    );
+    await expect(
+      registry().execute(
+        "apme.quality.scan",
+        { subject },
+        context,
+        permissions,
+      ),
+    ).rejects.toThrow("registration denied");
+    expect(createProject).not.toHaveBeenCalled();
+    expect(triggerScan).not.toHaveBeenCalled();
+  });
+
   it("denies scanning without a server-side entitlement before catalog or gateway access", async () => {
     entitlements.check.mockResolvedValue({
       allowed: false,

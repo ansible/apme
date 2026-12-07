@@ -40,7 +40,13 @@ Both Portal submission routes always use the Gateway.
 
 ## Build and pack
 
-Install the SDK checkout using its pinned Yarn lockfile, then run from APME:
+PR and release CI build against `ansible/ansible-backstage-plugins` at
+`7c54ae91c7e1d5522c113f10dbf1c927c456b6e4` (Backstage 1.54.9 and Portal SDK
+0.1.0-alpha.2). The frontend uses the SDK's Portal and native Scaffolder field
+registrations. Repository identity and settings rules live in APME, and SCM
+clients come from `@ansible/portal-plugin-node`.
+
+Check out that revision and run the following commands from APME.
 
 ```sh
 export APME_PORTAL_CHECKOUT=/path/to/ansible-backstage-plugins
@@ -70,20 +76,80 @@ Run authorization/lifecycle regressions with `tox -e portal-unit`, native UI and
 frontend regressions with `tox -e portal-unit -- --frontend`, and clean tarball
 installation/browser/backend/type checks with `tox -e portal-pack-smoke`.
 
-Prepare Portal's dependency/import changes after choosing a release version:
+Prepare Portal's cutover patch from a clean checkout of the CI revision.
 
 ```sh
 tox -e portal-adoption -- --version X.Y.Z
 git -C "$APME_PORTAL_CHECKOUT" apply --check /path/to/apme/dist/portal-adoption.patch
 ```
 
-The patch uses pinned release URLs, keeps the native static composition, and
-removes the obsolete APME dynamic overlay entries. It does not change the selected
-Portal checkout. To check an unreleased build, first run `portal-pack-smoke`, then
-generate a patch with `--version 0.0.0-portal --artifacts dist/portal-packages` and
-apply it to an isolated Portal worktree. Update its Yarn lockfile and run its
-composition checks before proposing the downstream change. Removing the original
-workspace and its root workspace/TypeScript globs is a release-dependent follow-up.
+The patch selects the native frontend feature and both backend modules in the
+source app, updates its composition tests, and removes the obsolete catalog
+compatibility test, workspace globs, and dynamic overlay entries. All catalog UI
+contributions use the Portal SDK blueprints in `src/frontend/alpha.tsx`.
+For a rehearsal, run `portal-pack-smoke`
+and generate the patch with
+`--version 0.0.0-portal --artifacts dist/portal-packages`. In the isolated
+Portal worktree, apply the patch, remove `workspaces/apme`, regenerate
+`yarn.lock`, then run an immutable install and the host composition and build
+checks. The rehearsal lockfile contains local paths. Generate a release patch
+and lockfile from the published tarballs for the production cutover.
+
+### Release cutover
+
+The APME release workflow attaches all six tarballs and `SHA256SUMS` to the
+release. Wait for that workflow to succeed and verify the published bytes
+before generating the downstream patch. Set `version` to the published
+version without the `v` prefix and run from the APME checkout.
+
+```sh
+(
+  set -eu
+  release_dir=$(mktemp -d)
+  gh release download "v${version}" --repo ansible/apme --dir "$release_dir" \
+    --pattern SHA256SUMS --pattern 'apme-*.tgz'
+  (cd "$release_dir" && sha256sum --check SHA256SUMS)
+  tox -e portal-adoption -- --version "$version"
+)
+```
+
+Rehearse against both the pinned SDK revision and current Portal `main`. Fetch
+`origin/main`, create a clean worktree at that revision, and set
+`APME_PORTAL_CHECKOUT` to that worktree when generating its patch. Apply each
+patch, remove `workspaces/apme`, and regenerate the Yarn lockfile. Use the
+published URLs for the cutover. Check for `workspaces/apme` references in
+`.github/workflows/` and `sonar-project.properties`, then run the immutable
+install, app tests, and host builds.
+
+Portal's trusted Sonar job uses the workflow from default-branch `main` for
+`workflow_run`. The old workflow can report a partial workspace layout on the
+removal PR. The adoption patch updates the fixed source layout for subsequent
+runs after merge.
+
+For deployments using RHDH's dynamic installer, export the frontend
+feature and the catalog and scaffolder modules from the installed release
+packages. Update the installer overlay to load those exports before starting
+the RHDH smoke test. Verify that the deployed UI opens Quality from Git
+Repositories and completes a scan and remediation against a writable test
+repository before merging the pins and workspace removal together.
+
+Keep the previous deployed Portal image digest, plugin configuration, and any
+externally mounted plugin archives available for rollback.
+
+Portal sends SCM credentials for scan starts and submission only to
+`ansible.apme.baseUrl` in the deployment configuration. A different Gateway
+URL in Portal settings receives scan and publish requests without automatic
+integration credentials. Use a trusted private connection or verified TLS to the
+Gateway. For scan starts, Portal resolves integration credentials against the authorized repository host
+when the project has no stored token. The Gateway requires a matching clone URL
+for each request token and prefers an explicit request token, then a project or
+deployment token, then the integration fallback. Git
+requirements use their own configured credential policy. Project registration
+stores an SCM credential only when the request body supplies it explicitly.
+
+The pinned SDK supports operation and workflow actions in repository menus.
+The repository overview provides the configured **Open in Dev Spaces** link
+for the default branch, including before the first scan.
 
 ## Provenance
 
@@ -91,8 +157,8 @@ The `src/common`, `src/frontend`, `src/catalog`, `src/scaffolder` and registrati
 template were transferred from `ansible/ansible-backstage-plugins`, branch
 `feat/apme-shared-host-integration`, revision
 `f8bb34f25e63182a26c3ed653024347e2a2e3370` (based on upstream
-`6ab7fce5a37406c8958d1dc0291a4bc96eb1d3f5`). Apache-2.0 notices and the existing
-tests are preserved. Internal common imports now use relative paths so release
+`6ab7fce5a37406c8958d1dc0291a4bc96eb1d3f5`). Apache-2.0 notices and tests for
+the retained behavior are preserved. Internal common imports use relative paths so release
 artifacts require no downstream APME workspace package.
 
 The adapter source is authoritative here after adoption. Portal should retain

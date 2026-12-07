@@ -76,7 +76,7 @@ describe("branchLookup", () => {
           repoUrl: "https://github.com/craig-br/ans-tower-devsecops",
           branch: "master",
         }),
-      ).resolves.toBeUndefined();
+      ).resolves.toBe("github");
       expect(global.fetch).toHaveBeenNthCalledWith(
         1,
         expect.any(String),

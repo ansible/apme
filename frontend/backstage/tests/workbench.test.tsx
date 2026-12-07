@@ -117,23 +117,24 @@ it.each(["", "2.18"])(
     fireEvent.click(
       await screen.findByRole("button", { name: "Check repository" }),
     );
-    await waitFor(() =>
-      expect(fetch).toHaveBeenCalledWith(
-        "/host/apme/projects/project-one/operation",
-        expect.objectContaining({
-          method: "POST",
-          body: JSON.stringify({
-            action: "check",
-            options: {
-              ...(ansibleVersion ? { ansible_version: ansibleVersion } : {}),
-              enable_ai: false,
-              assess_pause: true,
-              interactive: true,
-            },
-          }),
-        }),
-      ),
-    );
+    await waitFor(() => {
+      const start = fetch.mock.calls.find(
+        ([url, init]) =>
+          url === "/host/apme/projects/project-one/operation" &&
+          init?.method === "POST",
+      );
+      expect(start).toBeDefined();
+      expect(JSON.parse(String(start?.[1]?.body))).toEqual({
+        action: "check",
+        start_request_id: expect.stringMatching(/^[0-9a-f]{32}$/),
+        options: {
+          ...(ansibleVersion ? { ansible_version: ansibleVersion } : {}),
+          enable_ai: false,
+          assess_pause: true,
+          interactive: true,
+        },
+      });
+    });
   },
 );
 

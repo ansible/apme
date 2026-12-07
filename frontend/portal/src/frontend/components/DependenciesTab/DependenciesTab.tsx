@@ -24,7 +24,7 @@ import {
 import CheckCircleOutlineIcon from "@material-ui/icons/CheckCircleOutline";
 import HelpOutlineIcon from "@material-ui/icons/HelpOutline";
 import RefreshIcon from "@material-ui/icons/Refresh";
-import type { GitRepositoryDetailTabContext } from "@ansible/backstage-rhaap-common/gitRepositoriesExtensions";
+import type { EntityContributionContext } from "@ansible/portal-extension-api/alpha";
 import { useApmeProjectContext } from "../../hooks/useApmeProjectContext";
 import { ApmeUnavailable } from "../ApmeUnavailable";
 import {
@@ -90,11 +90,9 @@ type ModalTarget = {
   violations: ReturnType<typeof violationsForCollection>;
 } | null;
 
-export interface DependenciesTabProps {
-  context: GitRepositoryDetailTabContext;
-}
+export type DependenciesTabProps = Pick<EntityContributionContext, "entity">;
 
-export const DependenciesTab = ({ context }: DependenciesTabProps) => {
+export const DependenciesTab = ({ entity }: DependenciesTabProps) => {
   const classes = useStyles();
   const tableClasses = useApmeOutlinedTableStyles();
   const theme = useTheme();
@@ -102,7 +100,7 @@ export const DependenciesTab = ({ context }: DependenciesTabProps) => {
   const [, setSearchParams] = useSearchParams();
   const [modalTarget, setModalTarget] = useState<ModalTarget>(null);
   const pendingViolationsRefreshRef = useRef(false);
-  const ctx = useApmeProjectContext(context.entity);
+  const ctx = useApmeProjectContext(entity);
 
   const handleAcknowledgeChanged = useCallback(() => {
     if (modalTarget) {

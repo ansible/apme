@@ -12,7 +12,7 @@ import {
   normalizeRepoUrlFromEntity,
   defaultBranchFromEntity,
   projectLookupKey,
-} from "@ansible/backstage-rhaap-common/catalogEntity";
+} from "../../common/repositoryIdentity";
 import type { Project } from "../../common/types";
 import {
   inlineTextColorForSeverity,

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
 from unittest.mock import patch
 from uuid import uuid4
@@ -43,6 +44,7 @@ async def _seed_project(
     name: str = "Test Project",
     repo_url: str = "https://github.com/test/repo.git",
     branch: str = "main",
+    scm_token: str | None = None,
     add_scan: bool = False,
     scan_violations: int = 0,
 ) -> None:
@@ -53,6 +55,7 @@ async def _seed_project(
         name: Display name.
         repo_url: SCM clone URL.
         branch: Git branch.
+        scm_token: Optional stored project token.
         add_scan: If True, also seed a scan and associated session.
         scan_violations: Number of violations to attach to the scan.
     """
@@ -63,6 +66,7 @@ async def _seed_project(
                 name=name,
                 repo_url=repo_url,
                 branch=branch,
+                scm_token=scm_token,
                 created_at="2026-03-01T00:00:00Z",
                 health_score=100,
             )
@@ -114,11 +118,133 @@ async def test_trigger_project_scan(client: AsyncClient) -> None:
         snapshot = (await client.get(response.headers["Location"])).json()
         assert response.json() == {key: snapshot[key] for key in ("operation_id", "scan_id")}
         assert snapshot["scan_type"] == "check"
+        assert snapshot["start_request_id"] is None
         assert (await client.post(url)).status_code == 409
         assert (await client.post("/api/v1/projects/missing/scans")).status_code == 404
         drive.assert_called_once()
         assert drive.call_args.kwargs["branch"] == "stable"
         assert drive.call_args.kwargs["remediate"] is False
+
+
+async def test_cancel_queued_operation_during_galaxy_lookup(client: AsyncClient) -> None:
+    """Cancelling an accepted start also cancels its Galaxy setup.
+
+    Args:
+        client: Async HTTPX test client.
+    """
+    await _seed_project()
+    lookup_started = asyncio.Event()
+    release_lookup = asyncio.Event()
+
+    async def lookup() -> list[object]:
+        lookup_started.set()
+        await release_lookup.wait()
+        return []
+
+    url = "/api/v1/projects/proj-1/operation"
+    with (
+        patch("apme_gateway._galaxy_inject.load_galaxy_server_defs", side_effect=lookup),
+        patch("apme_gateway.scan.driver.fetch_remote_head", autospec=True) as remote_head,
+        patch("apme_gateway.scan.driver.run_project_operation", autospec=True) as scan,
+    ):
+        start = asyncio.create_task(client.post(url, json={"action": "check"}))
+        try:
+            await asyncio.wait_for(lookup_started.wait(), timeout=5)
+            snapshot = (await client.get(url)).json()
+            assert snapshot["status"] == "queued"
+            state = get_operation_registry().get(snapshot["operation_id"])
+            assert state is not None
+            assert state.grpc_task is not None
+            assert (await client.post(f"{url}/cancel")).json() == {"status": "cancelled"}
+        finally:
+            release_lookup.set()
+            response = await asyncio.wait_for(start, timeout=5)
+        assert response.status_code == 201
+        await asyncio.wait_for(state.grpc_task, timeout=5)
+        assert (await client.get(url)).json()["status"] == "cancelled"
+        remote_head.assert_not_called()
+        scan.assert_not_called()
+
+
+@pytest.mark.parametrize(  # type: ignore[untyped-decorator]
+    "fallback,stored_token,deployment_token,expected",
+    [
+        (True, None, None, "request-token"),
+        (True, "project-token", None, "project-token"),
+        (True, None, "deployment-token", "deployment-token"),
+        (False, "project-token", "deployment-token", "request-token"),
+    ],
+)
+async def test_operation_uses_request_credential_without_storing_it(
+    client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+    fallback: bool,
+    stored_token: str | None,
+    deployment_token: str | None,
+    expected: str,
+) -> None:
+    """Prefer configured credentials for scoped fallback requests and keep explicit overrides.
+
+    Args:
+        client: Async HTTPX test client.
+        monkeypatch: Isolate the deployment credential.
+        fallback: Whether the request token is used after configured credentials.
+        stored_token: Optional stored project credential.
+        deployment_token: Optional deployment credential.
+        expected: Credential accepted by the clone in this test case.
+    """
+    repo_url = "https://gitlab.example.test/team/subgroup/repo.git?clone=1"
+    scope_url = "https://gitlab.example.test/team/subgroup/repo"
+    monkeypatch.setenv("APME_SCM_TOKEN", deployment_token or "")
+    await _seed_project(repo_url=repo_url, scm_token=stored_token)
+    url = "/api/v1/projects/proj-1/operation"
+    request_id = uuid4().hex
+    payload = {
+        "action": "check",
+        "scm_token": "request-token",
+        "scm_token_fallback": fallback,
+        "start_request_id": request_id,
+    }
+    with patch("apme_gateway.api.operation_router._drive_operation", autospec=True) as drive:
+        missing = await client.post(url, json=payload)
+        assert missing.status_code == 422
+        rejected = await client.post(
+            url, json={**payload, "scm_token_repo_url": "https://gitlab.example.test/team/other"}
+        )
+        assert rejected.status_code == 409
+        assert get_operation_registry().get_by_project("proj-1") is None
+        drive.assert_not_called()
+        response = await client.post(url, json={**payload, "scm_token_repo_url": scope_url})
+        assert response.status_code == 201
+        assert "request-token" not in response.text
+        snapshot = (await client.get(url)).json()
+        assert snapshot["start_request_id"] == request_id
+        operation = get_operation_registry().get(response.json()["operation_id"])
+        assert operation is not None
+        assert operation.grpc_task is not None
+        await operation.grpc_task
+        drive.assert_awaited_once()
+        awaited = drive.await_args
+        assert awaited is not None
+        assert awaited.kwargs["scm_token"] == expected
+    async with get_session() as db:
+        project = await q.get_project(db, "proj-1")
+        assert project is not None
+        assert project.scm_token == stored_token
+
+
+async def test_invalid_start_does_not_echo_request_credentials(client: AsyncClient) -> None:
+    """Preserve validation messages without including the operation body.
+
+    Args:
+        client: Async HTTPX test client.
+    """
+    response = await client.post(
+        "/api/v1/projects/proj-1/operation",
+        json={"scm_token": "fixture-credential", "options": {"marker": "private-input"}},
+    )
+    assert response.status_code == 422
+    assert response.json() == {"detail": [{"loc": ["body", "action"], "type": "missing", "msg": "Field required"}]}
 
 
 async def test_create_project(client: AsyncClient) -> None:

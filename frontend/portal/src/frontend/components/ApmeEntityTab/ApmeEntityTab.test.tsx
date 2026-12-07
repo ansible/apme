@@ -97,6 +97,7 @@ describe("ApmeEntityTab", () => {
   const workflowStub = {
     sessionTabVisible: false,
     isRunning: false,
+    isStarting: false,
     startScan: jest.fn(),
     cancel: jest.fn(),
     dismiss: jest.fn(),

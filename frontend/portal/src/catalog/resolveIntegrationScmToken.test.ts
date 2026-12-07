@@ -4,7 +4,7 @@
  * Licensed under the Apache License, Version 2.0 (the "License");
  */
 
-jest.mock("@ansible/backstage-rhaap-common", () => ({
+jest.mock("@ansible/portal-plugin-node", () => ({
   ScmClientFactory: jest.fn(),
   resolveGithubToken: jest.fn(),
 }));
@@ -13,7 +13,7 @@ import { ConfigReader } from "@backstage/config";
 import {
   ScmClientFactory,
   resolveGithubToken,
-} from "@ansible/backstage-rhaap-common";
+} from "@ansible/portal-plugin-node";
 import { resolveIntegrationScmToken } from "./resolveIntegrationScmToken";
 
 const MockScmClientFactory = ScmClientFactory as jest.MockedClass<
@@ -35,6 +35,13 @@ describe("resolveIntegrationScmToken", () => {
 
   const rootConfig = new ConfigReader({
     integrations: {
+      gitlab: [
+        {
+          host: "gitlab.example.com",
+          apiBaseUrl: "https://gitlab.example.com/api/v4",
+          token: "scoped-gitlab-token",
+        },
+      ],
       github: [
         { host: "github.com", token: "test-token" },
         { host: "github.enterprise.test", token: "enterprise-token" },
@@ -64,7 +71,7 @@ describe("resolveIntegrationScmToken", () => {
     expect(MockScmClientFactory).not.toHaveBeenCalled();
   });
 
-  it("returns undefined for non-GitHub providers", async () => {
+  it("returns undefined for an unconfigured GitLab host", async () => {
     await expect(
       resolveIntegrationScmToken({
         rootConfig,
@@ -73,6 +80,28 @@ describe("resolveIntegrationScmToken", () => {
       }),
     ).resolves.toBeUndefined();
     expect(MockScmClientFactory).not.toHaveBeenCalled();
+  });
+
+  it("resolves the integration for a nested, self-hosted GitLab repository", async () => {
+    await expect(
+      resolveIntegrationScmToken({
+        rootConfig,
+        logger: logger as never,
+        repoUrl: "https://gitlab.example.com/acme/team/playbooks",
+      }),
+    ).resolves.toBe("scoped-gitlab-token");
+    expect(MockScmClientFactory).not.toHaveBeenCalled();
+  });
+
+  it("keeps the GitLab clone credential out of publishing requests", async () => {
+    await expect(
+      resolveIntegrationScmToken({
+        rootConfig,
+        logger: logger as never,
+        repoUrl: "https://gitlab.example.com/acme/team/playbooks",
+        purpose: "publish",
+      }),
+    ).resolves.toBeUndefined();
   });
 
   it("returns a trimmed GitHub integration token on success", async () => {
@@ -130,7 +159,7 @@ describe("resolveIntegrationScmToken", () => {
       }),
     ).resolves.toBeUndefined();
     expect(logger.debug).toHaveBeenCalledWith(
-      expect.stringContaining("No integration SCM token"),
+      "Unable to resolve GitHub integration credentials",
     );
   });
 });

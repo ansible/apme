@@ -105,6 +105,9 @@ export function ProjectDetailPage() {
   const openSessionTab = useCallback(() => {
     setActiveTab('session');
   }, []);
+  const dismissSessionTab = useCallback(() => {
+    setActiveTab('overview');
+  }, []);
 
   const workflow = useProjectWorkflow(projectId || '', {
     checkOptions: {
@@ -116,13 +119,14 @@ export function ProjectDetailPage() {
     getAiModel: () => localStorage.getItem(AI_MODEL_STORAGE_KEY) ?? undefined,
     initiallyAttached: attachFromResume,
     onOpenSession: openSessionTab,
-    onDismissSession: () => setActiveTab('overview'),
+    onDismissSession: dismissSessionTab,
   });
 
   const {
     attachOp,
     opState,
     isRunning,
+    isStarting,
     isCancelling,
     operationActive,
     sessionTabVisible,
@@ -503,7 +507,7 @@ export function ProjectDetailPage() {
                     idPrefix="proj"
                   />
                   <Flex gap={{ default: 'gapSm' }} style={{ marginTop: 12 }}>
-                    <Button variant="primary" isDisabled={isRunning} onClick={() => handleScan()}>
+                    <Button variant="primary" isDisabled={isStarting || isRunning} onClick={() => handleScan()}>
                       Scan
                     </Button>
                     {isRunning && <Button variant="link" onClick={() => cancelOp()}>Cancel</Button>}

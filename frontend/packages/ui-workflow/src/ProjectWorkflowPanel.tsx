@@ -28,6 +28,7 @@ export function ProjectWorkflowPanel({
 }: ProjectWorkflowPanelProps) {
   const {
     opState,
+    startRecoveryExpired,
     isCancelling,
     approve,
     beginRemediate,
@@ -72,8 +73,18 @@ export function ProjectWorkflowPanel({
     return (
       <Card>
         <CardBody style={{ textAlign: 'center', padding: '48px 24px' }}>
-          <LoadingIndicator />
-          <div style={{ marginTop: 12, fontSize: 16 }}>Starting scan…</div>
+          {startRecoveryExpired ? (
+            <Alert
+              status="warning"
+              title="The Gateway did not confirm the scan start"
+              description="Dismiss this panel to return to the repository and check for an active scan."
+            />
+          ) : (
+            <>
+              <LoadingIndicator />
+              <div style={{ marginTop: 12, fontSize: 16 }}>Starting scan…</div>
+            </>
+          )}
           <Button
             variant="tertiary"
             onPress={dismiss}

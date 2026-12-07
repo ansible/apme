@@ -272,7 +272,7 @@ async function gitlabBranchExists(
  */
 export async function validateRepoBranch(
   options: ValidateRepoBranchOptions,
-): Promise<void> {
+): Promise<ScmProvider> {
   const { rootConfig, repoUrl, logger } = options;
   const branch = options.branch?.trim();
   if (!branch) {
@@ -315,7 +315,7 @@ export async function validateRepoBranch(
       : await gitlabBranchExists(apiBase, owner, repo, branch, token);
 
   if (branchExists) {
-    return;
+    return provider;
   }
 
   logger?.warn("APME branch validation failed: requested branch unavailable");

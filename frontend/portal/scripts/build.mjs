@@ -25,6 +25,9 @@ const { values } = parseArgs({
     options: { "portal-checkout": { type: "string" } },
 });
 const portal = prepareSdk(values["portal-checkout"]);
+const permissionNodeRequire = createRequire(
+    join(portal, "node_modules/@backstage/plugin-permission-node/package.json"),
+);
 const output = join(source, "dist");
 rmSync(output, { recursive: true, force: true });
 mkdirSync(output, { recursive: true });
@@ -51,6 +54,19 @@ try {
             types: ["node", "react", "react-dom"],
             typeRoots: [join(portal, "node_modules/@types")],
             paths: {
+                // Check Portal middleware and the adapter's routers against
+                // the same locked Express 4 declarations.
+                express: [join(root, "node_modules/@types/express")],
+                // Portal may hoist another Zod version. Resolve rule schemas
+                // against the same declarations as createPermissionRule.
+                "zod/v3": [
+                    join(
+                        dirname(
+                            permissionNodeRequire.resolve("zod/package.json"),
+                        ),
+                        "v3",
+                    ),
+                ],
                 react: [join(portal, "node_modules/@types/react")],
                 "react/*": [join(portal, "node_modules/@types/react/*")],
                 "react-dom": [join(portal, "node_modules/@types/react-dom")],
@@ -134,6 +150,22 @@ try {
         target: "es2022",
         outdir: output,
         external,
+        plugins: [
+            {
+                name: "material-ui-esm-icons",
+                setup(builder) {
+                    // Material UI v4 deep imports resolve to CommonJS by default.
+                    // Ignore the CommonJS namespace wrapper in ESM Portal hosts.
+                    builder.onResolve(
+                        { filter: /^@material-ui\/icons\/[A-Z]\w*$/ },
+                        ({ path }) => ({
+                            path: path.replace("/icons/", "/icons/esm/"),
+                            external: true,
+                        }),
+                    );
+                },
+            },
+        ],
         jsx: "automatic",
         loader: { ".css": "css" },
         chunkNames: "frontend/chunks/[name]-[hash]",

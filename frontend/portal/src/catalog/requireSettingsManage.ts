@@ -3,7 +3,7 @@ import {
   PermissionsService,
 } from "@backstage/backend-plugin-api";
 import { AuthorizeResult } from "@backstage/plugin-permission-common";
-import { ansibleSettingsEditPermission } from "@ansible/backstage-rhaap-common/permissions";
+import { ansibleSettingsEditPermission } from "../common/permissions";
 import type { RequestHandler } from "express";
 
 export function createRequireSettingsManageMiddleware(deps: {

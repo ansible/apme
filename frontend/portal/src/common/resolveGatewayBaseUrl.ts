@@ -4,6 +4,7 @@
  * Effective APME Gateway URL: portal-settings override, then app-config.
  */
 
+import { NotAllowedError } from "@backstage/errors";
 import type { ApmePortalSettingsData } from "./resolveScanTarget";
 import { trimTrailingSlashes } from "./trimTrailingSlashes";
 
@@ -58,6 +59,30 @@ export function normalizeGatewayBaseUrl(
 
   const path = trimTrailingSlashes(parsed.pathname);
   return `${parsed.origin}${path === "/" ? "" : path}`;
+}
+
+/** Only the Gateway configured by the deployment may receive SCM tokens. */
+export function scmCredentialGateway(
+  effectiveBaseUrl: string,
+  configBaseUrl: string,
+): string | undefined {
+  const configured = normalizeGatewayBaseUrl(configBaseUrl);
+  return configured && normalizeGatewayBaseUrl(effectiveBaseUrl) === configured
+    ? configured
+    : undefined;
+}
+
+export function requireScmCredentialGateway(
+  effectiveBaseUrl: string,
+  configBaseUrl: string,
+): string {
+  const configured = scmCredentialGateway(effectiveBaseUrl, configBaseUrl);
+  if (configured) {
+    return configured;
+  }
+  throw new NotAllowedError(
+    "SCM credentials require the Gateway URL configured by the deployment",
+  );
 }
 
 export interface ResolveGatewayBaseUrlInput {
