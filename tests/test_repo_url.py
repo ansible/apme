@@ -18,3 +18,10 @@ def test_normalize_repo_url_lowercases_host() -> None:
 def test_normalize_repo_url_preserves_path_case() -> None:
     """Preserve owner and repository path casing."""
     assert normalize_repo_url("https://github.com/Org/MyRepo") == "https://github.com/Org/MyRepo"
+
+
+def test_normalize_repo_url_keeps_ipv6_address_and_port_distinct() -> None:
+    """Keep literal host brackets so a port cannot be mistaken for part of the address."""
+    assert normalize_repo_url("https://[2001:DB8::1]:443/acme/repo.git") == "https://[2001:db8::1]/acme/repo"
+    assert normalize_repo_url("https://[2001:db8::1]:8443/acme/repo") == "https://[2001:db8::1]:8443/acme/repo"
+    assert normalize_repo_url("https://[2001:db8::1:8443]/acme/repo") == "https://[2001:db8::1:8443]/acme/repo"

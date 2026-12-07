@@ -193,8 +193,8 @@ async def test_operation_uses_request_credential_without_storing_it(
         deployment_token: Optional deployment credential.
         expected: Credential accepted by the clone in this test case.
     """
-    repo_url = "https://gitlab.example.test/team/subgroup/repo.git?clone=1"
-    scope_url = "https://gitlab.example.test/team/subgroup/repo"
+    repo_url = "https://gitlab.example.test/team/./subgroup/repo.git?clone=1"
+    scope_url = "https://gitlab.example.test/team/./subgroup/repo"
     monkeypatch.setenv("APME_SCM_TOKEN", deployment_token or "")
     await _seed_project(repo_url=repo_url, scm_token=stored_token)
     url = "/api/v1/projects/proj-1/operation"

@@ -34,7 +34,10 @@ def normalize_repo_url(repo_url: str) -> str:
             # Malformed port (e.g. ``:notaport``) — still strip userinfo from host.
             port = None
         netloc_no_userinfo = parsed.netloc.rsplit("@", 1)[-1]
-        host = parsed.hostname.lower() if parsed.hostname else netloc_no_userinfo.lower()
+        hostname = parsed.hostname
+        host = hostname.lower() if hostname else netloc_no_userinfo.lower()
+        if hostname and ":" in hostname:
+            host = f"[{host}]"
         if port is not None:
             is_default = (scheme == "https" and port == 443) or (scheme == "http" and port == 80)
             if not is_default:

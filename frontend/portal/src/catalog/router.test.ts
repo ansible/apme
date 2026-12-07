@@ -172,7 +172,9 @@ describe("catalog-backend-module-apme router", () => {
       { result: AuthorizeResult.ALLOW },
     ]);
     mockPermissions.authorizeConditional.mockResolvedValue([]);
-    authorizeProjectOperation.mockReset().mockResolvedValue(undefined);
+    authorizeProjectOperation
+      .mockReset()
+      .mockImplementation((projectId) => mockApmeService.getProject(projectId));
     authorizeRepositoryOperation.mockReset().mockResolvedValue(undefined);
     mockApmeService.getProject.mockResolvedValue({
       id: "proj-1",
@@ -1261,6 +1263,64 @@ describe("catalog-backend-module-apme router", () => {
     });
   });
 
+  it("binds the scan credential to the original URL of the authorized snapshot", async () => {
+    const authorizedRepo = "https://github.com/acme/./repo.git";
+    mockApmeService.getProject
+      .mockResolvedValueOnce({ repo_url: authorizedRepo, has_scm_token: false })
+      .mockResolvedValueOnce({
+        repo_url: "https://gitlab.example.com/another/repo",
+      });
+    const fetchMock = jest.mocked(global.fetch);
+    fetchMock
+      .mockReset()
+      .mockResolvedValueOnce(new Response(null, { status: 201 }));
+
+    await request(app)
+      .post("/apme/projects/proj-1/operation")
+      .send({ action: "check" })
+      .expect(201);
+
+    expect(mockApmeService.getProject).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toMatchObject({
+      scm_token: "test-token",
+      scm_token_repo_url: authorizedRepo,
+      scm_token_fallback: true,
+    });
+  });
+
+  it("leaves the stored project credential in charge of publishing through both routes", async () => {
+    mockApmeService.getProject.mockResolvedValue({
+      repo_url: "https://github.com/acme/terrible-playbook",
+      has_scm_token: true,
+    });
+    const fetchMock = jest.mocked(global.fetch);
+    fetchMock
+      .mockReset()
+      .mockResolvedValueOnce(new Response(null, { status: 200 }));
+    mockApmeService.submitRemediation.mockResolvedValueOnce({
+      branch_name: "remediation",
+    });
+    const body = { activity_id: "scan-1", create_pr: true };
+
+    await request(app)
+      .post("/apme/projects/proj-1/operation/submit")
+      .send(body)
+      .expect(200);
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual(body);
+    expect(fetchMock.mock.calls[0][1]?.headers).not.toHaveProperty(
+      "X-SCM-Token",
+    );
+
+    await request(app)
+      .post("/apme/projects/proj-1/submit")
+      .send(body)
+      .expect(200);
+    expect(mockApmeService.submitRemediation).toHaveBeenCalledWith(
+      "proj-1",
+      expect.objectContaining({ ...body, scm_token: undefined }),
+    );
+  });
+
   it("proxies operation subpaths to the Gateway", async () => {
     (global.fetch as jest.Mock).mockReset().mockResolvedValueOnce({
       ok: true,
@@ -1387,7 +1447,7 @@ describe("catalog-backend-module-apme router", () => {
     },
   );
 
-  it("skips Gateway dispatch if the client disconnects during credential lookup", async () => {
+  it("skips Gateway dispatch if the client disconnects during project authorization", async () => {
     let enteredLookup!: () => void;
     let finishLookup!: (value: unknown) => void;
     let disconnected!: () => void;
@@ -1418,7 +1478,7 @@ describe("catalog-backend-module-apme router", () => {
     pending.abort();
     await closed;
     finishLookup({ repo_url: "https://github.com/acme/repo" });
-    // Drain the settings read that preceded dispatch. The response is already closed.
+    // Let the handler resume after authorization. The response is already closed.
     await new Promise((resolve) => setImmediate(resolve));
     await new Promise((resolve) => setImmediate(resolve));
     expect(global.fetch).not.toHaveBeenCalled();
@@ -1437,6 +1497,10 @@ describe("catalog-backend-module-apme router", () => {
   });
 
   it("enriches project list rows with severity_breakdown from detail", async () => {
+    authorizeProjectOperation.mockResolvedValueOnce({
+      repo_url: "https://github.com/acme/demo",
+      has_scm_token: false,
+    });
     mockApmeService.getProjects.mockResolvedValueOnce([
       {
         id: "proj-1",
