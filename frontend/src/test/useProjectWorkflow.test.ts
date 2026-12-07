@@ -318,6 +318,43 @@ describe('resolveAiModel', () => {
     expect(vi.mocked(fetchProjectOperationState).mock.calls[0]?.[2]?.aborted).toBe(true);
   });
 
+  it.each(['unmounts', 'changes project'] as const)(
+    'drops the pending scan if the workflow %s before the baseline resolves',
+    async (departure) => {
+      let finishBaseline!: (state: null) => void;
+      vi.mocked(fetchProjectOperationState).mockReturnValueOnce(
+        new Promise((resolve) => { finishBaseline = resolve; }),
+      );
+      const onOpenSession = vi.fn();
+      const { result, rerender, unmount } = renderHook(
+        ({ projectId }) => useProjectWorkflow(projectId, {
+          checkOptions: {
+            ansibleVersion: '', collections: '', enableAi: false, autoApplyTier1: false,
+          },
+          onOpenSession,
+        }),
+        { initialProps: { projectId: 'proj-1' } },
+      );
+      let pending!: Promise<void>;
+      await act(async () => { pending = result.current.startScan(); });
+      expect(fetchProjectOperationState).toHaveBeenCalledOnce();
+      if (departure === 'unmounts') unmount();
+      else rerender({ projectId: 'proj-2' });
+      await act(async () => {
+        finishBaseline(null);
+        await pending;
+      });
+
+      expect(workflowMocks.start).not.toHaveBeenCalled();
+      expect(onOpenSession).not.toHaveBeenCalled();
+      if (departure === 'changes project') {
+        expect(result.current.isStarting).toBe(false);
+        await act(async () => result.current.startScan());
+        expect(workflowMocks.start).toHaveBeenCalledOnce();
+      }
+    },
+  );
+
   it('reattaches when the response to a discard-and-retry start is lost', async () => {
     vi.mocked(listAiModels).mockResolvedValue([
       { id: 'model-a', provider: 'provider', name: 'Model A' },

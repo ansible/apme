@@ -352,25 +352,16 @@ type StartRecovery = {
   requestId: string;
   /** Undefined means the pre-start lookup failed. Null means it returned 404. */
   previousOperationId?: string | null;
-  deadline: number;
+  /** Null after the initial, fast polling window. */
+  deadline: number | null;
+  legacyOperationId?: string;
+  unverifiedOperationId?: string;
 };
 
 const START_RECOVERY_WINDOW_MS = 15_000;
 const START_RECOVERY_INTERVAL_MS = 1_000;
 const START_RECOVERY_PROBE_TIMEOUT_MS = 2_000;
-
-function matchesRecoveredStart(snapshot: ProjectOperationState, recovery: StartRecovery): boolean {
-  if (snapshot.start_request_id !== undefined) {
-    return snapshot.start_request_id === recovery.requestId;
-  }
-  // Older Gateways omit the correlation ID. A retained cancellation never
-  // confirms that a later start was accepted.
-  return (
-    recovery.previousOperationId !== undefined &&
-    snapshot.status !== "cancelled" &&
-    snapshot.operation_id !== recovery.previousOperationId
-  );
-}
+const START_RECOVERY_RECHECK_MS = 15_000;
 
 /** Apply one Gateway operation SSE event to React state (exported for tests). */
 export function applyOperationSseEvent(
@@ -557,6 +548,7 @@ export function useProjectOperationState(
   const [connected, setConnected] = useState(false);
   const [recoveryRevision, setRecoveryRevision] = useState(0);
   const [startRecoveryExpired, setStartRecoveryExpired] = useState(false);
+  const [unverifiedStartId, setUnverifiedStartId] = useState<string>();
   const startRecoveryRef = useRef<StartRecovery | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const reconnectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -690,34 +682,57 @@ export function useProjectOperationState(
         snapshotRetryTimer.current = null;
       }
       const recovery = startRecoveryRef.current;
+      if (recovery?.unverifiedOperationId) return;
+      const deadline = recovery?.deadline;
       const pollGen = recovery ? ++pollGenRef.current : pollGenRef.current;
-      const retryRecovery = (transient: boolean) => {
-        const remaining = (recovery?.deadline ?? 0) - Date.now();
-        if (transient && remaining > 0) {
+      const retryRecovery = (transient: boolean, unverifiedId?: string) => {
+        if (!recovery) return;
+        const remaining = (deadline ?? 0) - Date.now();
+        if (remaining <= 0 || !transient) {
+          startRecoveryRef.current = {
+            ...recovery,
+            deadline: null,
+            unverifiedOperationId: unverifiedId,
+          };
+          setStartRecoveryExpired(true);
+          setUnverifiedStartId(unverifiedId);
+        }
+        if (transient) {
+          // A disconnected start can still be accepted. Keep checking while
+          // this session is open, with fewer requests after the initial window.
           snapshotRetryTimer.current = setTimeout(() => {
             snapshotRetryTimer.current = null;
             if (mountedRef.current && pollGen === pollGenRef.current) {
               void poll({ force: true });
             }
-          }, Math.min(START_RECOVERY_INTERVAL_MS, remaining));
-        } else {
-          startRecoveryRef.current = null;
-          setStartRecoveryExpired(true);
+          }, remaining > 0
+            ? Math.min(START_RECOVERY_INTERVAL_MS, remaining)
+            : START_RECOVERY_RECHECK_MS);
         }
       };
       try {
-        const s = recovery
+        const s = deadline !== undefined
           ? await withRequestTimeout(
               (signal) => fetchProjectOperationState(projectId, apiRef.current, signal),
-              Math.max(1, Math.min(START_RECOVERY_PROBE_TIMEOUT_MS, recovery.deadline - Date.now())),
+              deadline === null
+                ? START_RECOVERY_PROBE_TIMEOUT_MS
+                : Math.max(1, Math.min(START_RECOVERY_PROBE_TIMEOUT_MS, deadline - Date.now())),
               new Error("Timed out reading the Gateway operation."),
             )
           : await fetchProjectOperationState(projectId, apiRef.current);
         // Never update React state after unmount or after clear/cleanup invalidated this poll.
         if (!mountedRef.current || pollGen !== pollGenRef.current) return;
-        if (recovery && (!s || !matchesRecoveredStart(s, recovery))) {
-          retryRecovery(true);
-          return;
+        if (recovery && s?.start_request_id !== recovery.requestId) {
+          const legacyId =
+            s && s.start_request_id === undefined && s.status !== "cancelled" &&
+            recovery.previousOperationId !== undefined &&
+            s.operation_id !== recovery.previousOperationId
+              ? s.operation_id
+              : undefined;
+          if (!legacyId || legacyId !== recovery.legacyOperationId) {
+            retryRecovery(!legacyId, legacyId);
+            return;
+          }
         }
         if (!s) {
           setStateTracked(null);
@@ -725,6 +740,7 @@ export function useProjectOperationState(
         }
         startRecoveryRef.current = null;
         setStartRecoveryExpired(false);
+        setUnverifiedStartId(undefined);
         setStateTracked(s);
         if (!TERMINAL_STATUSES.has(s.status)) {
           connect();
@@ -771,6 +787,7 @@ export function useProjectOperationState(
     if (!enabled || !projectId) {
       startRecoveryRef.current = null;
       setStartRecoveryExpired(false);
+      setUnverifiedStartId(undefined);
       cleanup();
       setStateTracked(null);
       return () => {
@@ -781,6 +798,7 @@ export function useProjectOperationState(
     if (scopeChanged) {
       startRecoveryRef.current = null;
       setStartRecoveryExpired(false);
+      setUnverifiedStartId(undefined);
       setStateTracked(null);
     }
     void poll();
@@ -807,21 +825,41 @@ export function useProjectOperationState(
   const clear = useCallback(() => {
     startRecoveryRef.current = null;
     setStartRecoveryExpired(false);
+    setUnverifiedStartId(undefined);
     cleanup();
     setStateTracked(null);
   }, [cleanup, setStateTracked]);
 
-  const recoverStart = useCallback((requestId: string, previousOperationId?: string | null) => {
-    cleanup();
-    setStateTracked(null);
-    setStartRecoveryExpired(false);
-    startRecoveryRef.current = {
-      requestId,
-      previousOperationId,
-      deadline: Date.now() + START_RECOVERY_WINDOW_MS,
-    };
-    setRecoveryRevision((revision) => revision + 1);
-  }, [cleanup, setStateTracked]);
+  const recoverStart = useCallback(
+    (requestId: string, previousOperationId?: string | null, legacyOperationId?: string) => {
+      cleanup();
+      setStateTracked(null);
+      setStartRecoveryExpired(false);
+      setUnverifiedStartId(undefined);
+      startRecoveryRef.current = {
+        requestId,
+        previousOperationId,
+        legacyOperationId,
+        deadline: Date.now() + START_RECOVERY_WINDOW_MS,
+      };
+      setRecoveryRevision((revision) => revision + 1);
+    },
+    [cleanup, setStateTracked],
+  );
+
+  const retryStartRecovery = useCallback(() => {
+    const recovery = startRecoveryRef.current;
+    if (recovery?.deadline === null) {
+      recoverStart(recovery.requestId, recovery.previousOperationId);
+    }
+  }, [recoverStart]);
+
+  const resumeUnverifiedStart = useCallback(() => {
+    const recovery = startRecoveryRef.current;
+    if (recovery?.deadline === null && unverifiedStartId) {
+      recoverStart(recovery.requestId, recovery.previousOperationId, unverifiedStartId);
+    }
+  }, [recoverStart, unverifiedStartId]);
 
   /** Optimistic transition after POST approve — operation SSE has no approval_ack event. */
   const applyLocalApprovalAck = useCallback(() => {
@@ -836,5 +874,8 @@ export function useProjectOperationState(
     );
   }, [setStateTracked]);
 
-  return { state, connected, refresh, clear, recoverStart, startRecoveryExpired, applyLocalApprovalAck };
+  return {
+    state, connected, refresh, clear, recoverStart, startRecoveryExpired,
+    unverifiedStartId, retryStartRecovery, resumeUnverifiedStart, applyLocalApprovalAck,
+  };
 }

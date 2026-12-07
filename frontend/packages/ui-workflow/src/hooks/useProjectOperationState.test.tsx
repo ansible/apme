@@ -96,7 +96,11 @@ describe('useProjectOperationState gateway lifecycle (#447)', () => {
       .mockResolvedValueOnce(okResponse(opSnapshot('previous')))
       .mockResolvedValueOnce({ ok: false, status: 404 })
       .mockResolvedValueOnce(okResponse(opSnapshot('previous')))
-      .mockResolvedValueOnce(okResponse({ ...opSnapshot('accepted'), operation_id: 'op-2' }));
+      .mockResolvedValueOnce(okResponse({
+        ...opSnapshot('accepted'),
+        operation_id: 'op-2',
+        start_request_id: 'start-request',
+      }));
     providerProps = { apiBase: '/api/v1', fetch: fetchOperation };
     const { result, rerender } = renderHook(
       ({ enabled }) => useProjectOperationState('p1', { enabled }),
@@ -116,7 +120,7 @@ describe('useProjectOperationState gateway lifecycle (#447)', () => {
     expect(fetchOperation).toHaveBeenCalledTimes(4);
   });
 
-  it('ends start recovery even when every status request stalls', async () => {
+  it('slows down recovery when every status request stalls and stops on dismissal', async () => {
     vi.useFakeTimers();
     const fetchOperation = vi.fn()
       .mockResolvedValueOnce({ ok: false, status: 404 })
@@ -130,7 +134,31 @@ describe('useProjectOperationState gateway lifecycle (#447)', () => {
     expect(result.current.startRecoveryExpired).toBe(true);
     const requests = fetchOperation.mock.calls.length;
     await act(async () => vi.advanceTimersByTimeAsync(30_000));
-    expect(fetchOperation).toHaveBeenCalledTimes(requests);
+    expect(fetchOperation).toHaveBeenCalledTimes(requests + 1);
+    act(() => result.current.clear());
+    await act(async () => vi.advanceTimersByTimeAsync(30_000));
+    expect(fetchOperation).toHaveBeenCalledTimes(requests + 1);
+  });
+
+  it.each([false, true])('finds a late start after fast recovery (manual: %s)', async (manual) => {
+    vi.useFakeTimers();
+    const fetchOperation = vi.fn().mockResolvedValue({ ok: false, status: 404 });
+    providerProps = { apiBase: '/api/v1', fetch: fetchOperation };
+    const { result } = renderHook(() => useProjectOperationState('p1'), { wrapper });
+    await flush();
+
+    act(() => result.current.recoverStart('start-request', null));
+    await act(async () => vi.advanceTimersByTimeAsync(15_001));
+    expect(result.current.startRecoveryExpired).toBe(true);
+
+    fetchOperation.mockResolvedValueOnce(okResponse({
+      ...opSnapshot('accepted-later'),
+      start_request_id: 'start-request',
+    }));
+    if (manual) await act(async () => result.current.retryStartRecovery());
+    else await act(async () => vi.advanceTimersByTimeAsync(15_000));
+    expect(result.current.state?.scan_id).toBe('accepted-later');
+    expect(result.current.startRecoveryExpired).toBe(false);
   });
 
   it.each([false, true])(
@@ -142,7 +170,7 @@ describe('useProjectOperationState gateway lifecycle (#447)', () => {
           ...opSnapshot('cancelled', 'cancelled'),
           ...(legacyGateway ? {} : { start_request_id: 'previous-request' }),
         }))
-        .mockResolvedValueOnce(okResponse({
+        .mockResolvedValue(okResponse({
           ...opSnapshot('replacement'),
           operation_id: 'op-2',
           ...(legacyGateway ? {} : { start_request_id: 'start-request' }),
@@ -159,9 +187,33 @@ describe('useProjectOperationState gateway lifecycle (#447)', () => {
       await flush();
       expect(result.current.state).toBeNull();
       await act(async () => vi.advanceTimersByTimeAsync(1_000));
+      if (legacyGateway) {
+        expect(result.current.unverifiedStartId).toBe('op-2');
+        expect(result.current.state).toBeNull();
+        await act(async () => result.current.refresh());
+        expect(result.current.state).toBeNull();
+        await act(async () => result.current.resumeUnverifiedStart());
+      }
       expect(result.current.state?.scan_id).toBe('replacement');
     },
   );
+
+  it('asks again if a different legacy operation replaces the one selected for resume', async () => {
+    const fetchOperation = vi.fn()
+      .mockResolvedValueOnce({ ok: false, status: 404 })
+      .mockResolvedValueOnce(okResponse(opSnapshot('unverified')))
+      .mockResolvedValueOnce(okResponse({ ...opSnapshot('replacement'), operation_id: 'op-2' }));
+    providerProps = { apiBase: '/api/v1', fetch: fetchOperation };
+    const { result } = renderHook(() => useProjectOperationState('p1'), { wrapper });
+    await flush();
+
+    await act(async () => result.current.recoverStart('start-request', null));
+    expect(result.current.unverifiedStartId).toBe('op-1');
+    expect(result.current.state).toBeNull();
+    await act(async () => result.current.resumeUnverifiedStart());
+    expect(result.current.unverifiedStartId).toBe('op-2');
+    expect(result.current.state).toBeNull();
+  });
 
   it('does not confirm an old uncorrelated result when the pre-start lookup failed', async () => {
     vi.useFakeTimers();

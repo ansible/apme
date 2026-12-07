@@ -29,6 +29,9 @@ export function ProjectWorkflowPanel({
   const {
     opState,
     startRecoveryExpired,
+    unverifiedStartId,
+    retryStartRecovery,
+    resumeUnverifiedStart,
     isCancelling,
     approve,
     beginRemediate,
@@ -76,8 +79,23 @@ export function ProjectWorkflowPanel({
           {startRecoveryExpired ? (
             <Alert
               status="warning"
-              title="The Gateway did not confirm the scan start"
-              description="Dismiss this panel to return to the repository and check for an active scan."
+              title={unverifiedStartId
+                ? 'An operation is available to resume'
+                : 'The Gateway did not confirm the scan start'}
+              description={unverifiedStartId
+                ? 'This Gateway cannot confirm whether the operation came from your scan request.'
+                : 'You can check the status again or dismiss the session.'}
+              customActions={
+                unverifiedStartId && resumeUnverifiedStart ? (
+                  <Button variant="secondary" onPress={resumeUnverifiedStart}>
+                    Resume operation
+                  </Button>
+                ) : retryStartRecovery ? (
+                  <Button variant="secondary" onPress={retryStartRecovery}>
+                    Check scan status
+                  </Button>
+                ) : undefined
+              }
             />
           ) : (
             <>

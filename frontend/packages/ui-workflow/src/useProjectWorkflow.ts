@@ -3,7 +3,7 @@
  * Owns attach/session state and operation actions; presentation is ProjectWorkflowPanel.
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useApmeApi } from './api/apmeApiAdapter';
 import {
   fetchProjectOperationState,
@@ -78,8 +78,11 @@ export interface UseProjectWorkflowOptions {
 export interface ProjectWorkflowController {
   attachOp: boolean;
   setAttachOp: (v: boolean) => void;
-  /** The Gateway did not report a new operation during timeout recovery. */
+  /** Automatic recovery stopped without confirming this scan start. */
   startRecoveryExpired?: boolean;
+  unverifiedStartId?: string;
+  retryStartRecovery?: () => void;
+  resumeUnverifiedStart?: () => void;
   opState: ProjectOperationState | null;
   isRunning: boolean;
   isStarting: boolean;
@@ -123,16 +126,28 @@ export function useProjectWorkflow(
   const [attachOp, setAttachOp] = useState(initiallyAttached);
   const [isCancelling, setIsCancelling] = useState(false);
   const [isStarting, setIsStarting] = useState(false);
-  const startingRef = useRef(false);
-  /** Bumped when session dismissed or replaced so stale cancelOp() completions are ignored. */
+  const startingRef = useRef<symbol | null>(null);
+  /** Invalidates async work when the session is dismissed, replaced, or unmounted. */
   const cancelGenerationRef = useRef(0);
   /** operation_id for the attached session — gates server-side auto-dismiss on cancelled. */
   const trackedOpIdRef = useRef<string | null>(null);
 
-  const { state: opState, refresh: refreshOp, clear: clearOp, recoverStart, startRecoveryExpired, applyLocalApprovalAck } =
-    useProjectOperationState(projectId, {
-      enabled: Boolean(projectId) && attachOp,
-    });
+  useLayoutEffect(() => {
+    setIsStarting(false);
+    setIsCancelling(false);
+    return () => {
+      cancelGenerationRef.current += 1;
+      startingRef.current = null;
+    };
+  }, [projectId, api.apiBase, api.origin]);
+
+  const {
+    state: opState, refresh: refreshOp, clear: clearOp, recoverStart,
+    startRecoveryExpired, unverifiedStartId, retryStartRecovery, resumeUnverifiedStart,
+    applyLocalApprovalAck,
+  } = useProjectOperationState(projectId, {
+    enabled: Boolean(projectId) && attachOp,
+  });
 
   // Resume (?resume=1 / initiallyAttached): if Gateway has no live op (404),
   // detach so hosts do not keep a permanent "Starting scan…" Session tab.
@@ -254,7 +269,8 @@ export function useProjectWorkflow(
 
   const startScan = useCallback(async () => {
     if (startingRef.current) return;
-    startingRef.current = true;
+    const startTicket = Symbol();
+    startingRef.current = startTicket;
     setIsStarting(true);
     try {
       invalidatePendingCancel();
@@ -334,8 +350,10 @@ export function useProjectWorkflow(
         }
       }
     } finally {
-      startingRef.current = false;
-      setIsStarting(false);
+      if (startingRef.current === startTicket) {
+        startingRef.current = null;
+        setIsStarting(false);
+      }
     }
   }, [
     ansibleVersion,
@@ -358,10 +376,11 @@ export function useProjectWorkflow(
     try {
       openSession();
       await beginRemediateOp();
+      if (generation !== cancelGenerationRef.current) return;
       refreshOp();
     } catch (err) {
+      if (generation !== cancelGenerationRef.current) return;
       if (err instanceof SessionExpiredError) {
-        if (generation !== cancelGenerationRef.current) return;
         const ok = window.confirm(
           'Assessment session expired. Start a full remediate (rescan)?',
         );
@@ -391,6 +410,7 @@ export function useProjectWorkflow(
               interactive: !autoApplyTier1,
               abandon_working_set: true,
             });
+            if (generation !== cancelGenerationRef.current) return;
             refreshOp();
           } catch (startErr) {
             if (generation !== cancelGenerationRef.current) return;
@@ -501,6 +521,7 @@ export function useProjectWorkflow(
         interactive: true,
         abandon_working_set: true,
       });
+      if (startGeneration !== cancelGenerationRef.current) return;
       refreshOp();
     } catch (err) {
       if (startGeneration !== cancelGenerationRef.current) return;
@@ -572,6 +593,9 @@ export function useProjectWorkflow(
     attachOp,
     setAttachOp,
     startRecoveryExpired,
+    unverifiedStartId,
+    retryStartRecovery,
+    resumeUnverifiedStart,
     opState,
     isRunning,
     isStarting,
