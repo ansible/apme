@@ -6,7 +6,9 @@ import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 
 from apme_gateway._galaxy_proxy_sync import reconcile_galaxy_config, stop_pending_push
 from apme_gateway.api.abbenay_proxy import router as abbenay_proxy_router
@@ -14,6 +16,20 @@ from apme_gateway.api.feedback import router as feedback_router
 from apme_gateway.api.operation_router import operation_router, project_scan_router
 from apme_gateway.api.router import router
 from apme_gateway.operation_registry import get_operation_registry
+
+
+async def _request_validation_error(_request: Request, error: RequestValidationError) -> JSONResponse:
+    """Report invalid fields without reflecting request values or validator context.
+
+    Args:
+        _request: Incoming Gateway request.
+        error: Validation failure from FastAPI.
+
+    Returns:
+        An HTTP 422 response with field locations and validation messages.
+    """
+    details = [{key: item[key] for key in ("loc", "type", "msg")} for item in error.errors()]
+    return JSONResponse(status_code=422, content={"detail": details})
 
 
 @asynccontextmanager
@@ -56,6 +72,7 @@ def create_app() -> FastAPI:
         ),
         version="0.1.0",
         lifespan=_lifespan,
+        exception_handlers={RequestValidationError: _request_validation_error},
     )
     # Main router first so GET /api/v1/ai/models (Engine) wins over the
     # ADR-070 Abbenay admin catch-all /api/v1/ai/{path}.

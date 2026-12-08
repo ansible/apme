@@ -17,6 +17,17 @@ describe("resolveDefaultBranchDevSpacesUrl", () => {
     );
   });
 
+  it("keeps every GitLab subgroup in the factory URL", () => {
+    expect(
+      resolveDefaultBranchDevSpacesUrl({
+        ...base,
+        repoUrl: "https://gitlab.example.com/group/subgroup/repo.git",
+      }),
+    ).toBe(
+      "https://devspaces.example.com/#https://gitlab.example.com/group/subgroup/repo/tree/main",
+    );
+  });
+
   it("returns null when devSpaces base URL is missing", () => {
     expect(
       resolveDefaultBranchDevSpacesUrl({

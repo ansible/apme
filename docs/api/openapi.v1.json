@@ -1240,7 +1240,7 @@
         "type": "object"
       },
       "OperateRequest": {
-        "description": "Body for ``POST /operate``.\n\nAttributes:\n    action: ``check`` or ``remediate``.\n    options: Additional operation options.\n    abandon_working_set: When True, allow a new remediate to flush an\n        interactive draft working set (ADR-062 Phase 2).",
+        "description": "Body for ``POST /operate``.\n\nAttributes:\n    action: ``check`` or ``remediate``.\n    options: Additional operation options.\n    start_request_id: Client-generated correlation ID for recovering an ambiguous start.\n    scm_token: Request-scoped credential for the project clone.\n    scm_token_repo_url: Required clone identity when a request credential is supplied.\n    scm_token_fallback: Use the request credential after configured credentials when True.\n    abandon_working_set: When True, allow a new remediate to flush an\n        interactive draft working set (ADR-062 Phase 2).",
         "properties": {
           "abandon_working_set": {
             "default": false,
@@ -1256,6 +1256,47 @@
             "additionalProperties": true,
             "title": "Options",
             "type": "object"
+          },
+          "scm_token": {
+            "anyOf": [
+              {
+                "format": "password",
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scm Token"
+          },
+          "scm_token_fallback": {
+            "default": false,
+            "title": "Scm Token Fallback",
+            "type": "boolean"
+          },
+          "scm_token_repo_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scm Token Repo Url"
+          },
+          "start_request_id": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{32}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Request Id"
           }
         },
         "required": [

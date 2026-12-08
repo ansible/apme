@@ -32,13 +32,14 @@ import { AuthorizeResult } from "@backstage/plugin-permission-common";
 import {
   ansibleSettingsEditPermission,
   ansibleSettingsViewPermission,
-} from "@ansible/backstage-rhaap-common/permissions";
+} from "../common/permissions";
 import type {
   ProjectOperationAuthorizer,
   RepositoryOperationAuthorizer,
 } from "./projectOperationAuthorization";
 import {
   IApmeService,
+  type Project,
   getApmeConfig,
   isAllowedAnsibleCoreVersion,
   mergeActivityPortalOutcomes,
@@ -115,18 +116,29 @@ function scmTokenFromRequest(req: ApmeHttpRequest): string | undefined {
   return token || undefined;
 }
 
+function explicitScmToken(req: ApmeHttpRequest): string | undefined {
+  const header = scmTokenFromRequest(req);
+  const body = scmTokenFromBody(req.body);
+  if (header && body && header !== body) {
+    throw new InputError(
+      "Conflicting SCM credentials in request header and body",
+    );
+  }
+  return header ?? body;
+}
+
 async function ensureRepoBranchValid(
   rootConfig: Config,
   logger: LoggerService,
   repoUrl: string,
   branch: string | undefined,
   scmToken?: string,
-): Promise<void> {
+) {
   const resolvedBranch = branch?.trim();
   if (!resolvedBranch) {
     throw new InputError("branch is required");
   }
-  await validateRepoBranch({
+  return validateRepoBranch({
     rootConfig,
     repoUrl,
     branch: resolvedBranch,
@@ -159,26 +171,45 @@ export async function createRouter(options: RouterOptions): Promise<Router> {
     permissions,
   });
 
-  const resolveScmTokenForProject = async (
+  const resolveScmCredentialForProject = async (
     req: ApmeHttpRequest,
-    projectId: string,
-  ): Promise<string | undefined> => {
-    let scmToken = scmTokenFromRequest(req) ?? scmTokenFromBody(req.body);
-    if (scmToken) {
-      return scmToken;
+    project: Pick<Project, "repo_url" | "has_scm_token">,
+    purpose: "clone" | "publish",
+  ): Promise<{
+    scmToken?: string;
+    scmTokenRepoUrl?: string;
+    scmTokenFallback?: boolean;
+  }> => {
+    const explicitToken = explicitScmToken(req);
+    // Let the Gateway normalize both sides of its scope check. Strip any
+    // URL userinfo without reserializing the path.
+    const cloneScope =
+      purpose === "clone"
+        ? {
+            scmTokenRepoUrl: project.repo_url
+              .trim()
+              .replace(/^([a-z][a-z\d+.-]*:\/\/)[^/?#]*@/i, "$1"),
+          }
+        : {};
+    if (explicitToken) {
+      return { scmToken: explicitToken, ...cloneScope };
     }
-    const project = await apmeService.getProject(projectId);
-    scmToken = await resolveIntegrationScmToken({
+    if (project.has_scm_token) {
+      return {};
+    }
+    const scmToken = await resolveIntegrationScmToken({
       rootConfig,
       logger,
       repoUrl: project.repo_url,
+      purpose,
     });
-    if (scmToken) {
-      logger.info(
-        `APME using integration/GitHub App token for project ${projectId}`,
-      );
-    }
-    return scmToken;
+    return scmToken
+      ? {
+          scmToken,
+          ...cloneScope,
+          scmTokenFallback: true,
+        }
+      : {};
   };
 
   const settingsService = createPortalSettingsService(
@@ -216,7 +247,7 @@ export async function createRouter(options: RouterOptions): Promise<Router> {
         "Project operation authorization is unavailable",
       );
     }
-    await options.authorizeProjectOperation(projectId, credentials, mutating);
+    return options.authorizeProjectOperation(projectId, credentials, mutating);
   };
   const authorizeWorkflow = async (req: {
     method: string;
@@ -224,12 +255,12 @@ export async function createRouter(options: RouterOptions): Promise<Router> {
   }) => {
     const credentials = await ensureUser(req);
     if (!req.params.projectId) throw new InputError("projectId is required");
-    await authorizeProject(
+    const project = await authorizeProject(
       req.params.projectId,
       credentials,
       !["GET", "HEAD"].includes(req.method),
     );
-    return credentials.principal.userEntityRef;
+    return { userEntityRef: credentials.principal.userEntityRef, project };
   };
   const authorizeRepository = async (
     req: unknown,
@@ -743,9 +774,13 @@ export async function createRouter(options: RouterOptions): Promise<Router> {
     "/apme/projects/:projectId/operation",
     jsonBodyUnlessGet,
     async (req, res) => {
-      const userEntityRef = await authorizeWorkflow(req);
+      const { project, userEntityRef } = await authorizeWorkflow(req);
+      if (res.closed || res.destroyed) return;
       const { projectId } = req.params;
-      const scmToken = await resolveScmTokenForProject(req, projectId);
+      const credential =
+        req.method === "POST"
+          ? await resolveScmCredentialForProject(req, project, "clone")
+          : {};
       await proxyProjectOperation({
         req,
         res,
@@ -753,7 +788,7 @@ export async function createRouter(options: RouterOptions): Promise<Router> {
         logger,
         projectId,
         operationSuffix: "",
-        scmToken,
+        ...credential,
         userEntityRef,
         gatewayBaseUrl: await resolveEffectiveGatewayBaseUrl(),
       });
@@ -768,10 +803,13 @@ export async function createRouter(options: RouterOptions): Promise<Router> {
       // Normalize the positional capture before the existing project authorizer.
       const projectId = req.params[0];
       req.params.projectId = projectId;
-      const userEntityRef = await authorizeWorkflow(req);
-      const scmToken = await resolveScmTokenForProject(req, projectId);
+      const { project, userEntityRef } = await authorizeWorkflow(req);
       const splat = req.params[1];
       const rest = splat ? `/${splat}` : "";
+      const credential =
+        req.method === "POST" && rest === "/submit"
+          ? await resolveScmCredentialForProject(req, project, "publish")
+          : {};
       await proxyProjectOperation({
         req,
         res,
@@ -779,7 +817,7 @@ export async function createRouter(options: RouterOptions): Promise<Router> {
         logger,
         projectId,
         operationSuffix: rest,
-        scmToken,
+        ...credential,
         userEntityRef,
         gatewayBaseUrl: await resolveEffectiveGatewayBaseUrl(),
       });
@@ -950,10 +988,19 @@ export async function createRouter(options: RouterOptions): Promise<Router> {
       throw new InputError("branch is required");
     }
     await authorizeRepository(req, repo_url, branch, "register");
-    const scmToken = scmTokenFromRequest(req) ?? scmTokenFromBody(req.body);
-    await ensureRepoBranchValid(rootConfig, logger, repo_url, branch, scmToken);
+    const scmToken = explicitScmToken(req);
+    const scmProvider = await ensureRepoBranchValid(
+      rootConfig,
+      logger,
+      repo_url,
+      branch,
+      scmToken,
+    );
     logger.info("APME create project requested");
-    const project = await apmeService.createProject(req.body);
+    const project = await apmeService.createProject({
+      ...req.body,
+      scm_provider: scmProvider,
+    });
     res.status(201).json(project);
   });
 
@@ -980,7 +1027,7 @@ export async function createRouter(options: RouterOptions): Promise<Router> {
   });
 
   router.get("/apme/activity/:activityId", async (req, res) => {
-    await ensureUser(req);
+    const credentials = await ensureUser(req);
     const { activityId } = req.params;
     logger.debug(`APME activity detail ${activityId} requested`);
     const detail = await apmeService.getActivityDetail(activityId);
@@ -988,10 +1035,7 @@ export async function createRouter(options: RouterOptions): Promise<Router> {
       res.status(404).json({ error: "Activity not found" });
       return;
     }
-    await authorizeWorkflow({
-      method: "GET",
-      params: { projectId: detail.project_id },
-    });
+    await authorizeProject(detail.project_id, credentials, false);
     const store = await portalSettingsStore.read();
     const [merged] = mergeActivityPortalOutcomes([detail], store.activities);
     res.json(merged);
@@ -1003,7 +1047,7 @@ export async function createRouter(options: RouterOptions): Promise<Router> {
     "/apme/projects/:projectId/submit",
     jsonBody,
     async (req, res) => {
-      await authorizeWorkflow(req);
+      const { project } = await authorizeWorkflow(req);
       const { projectId } = req.params;
       const {
         activity_id: activityId,
@@ -1035,15 +1079,24 @@ export async function createRouter(options: RouterOptions): Promise<Router> {
         `APME SCM submit for project ${projectId} activity ${activityId}`,
       );
 
-      const token = await resolveScmTokenForProject(req, projectId);
-      const result = await apmeService.submitRemediation(projectId, {
+      const credential = await resolveScmCredentialForProject(
+        req,
+        project,
+        "publish",
+      );
+      const submission = {
         activity_id: activityId,
         branch_name: branchName,
         create_pr: createPr,
         title,
         body: prBody,
-        scm_token: token,
-      });
+        scm_token: credential.scmToken,
+      };
+      const result = credential.scmTokenFallback
+        ? await apmeService.submitRemediation(projectId, submission, {
+            scmTokenFallback: true,
+          })
+        : await apmeService.submitRemediation(projectId, submission);
 
       await portalSettingsStore.updateActivityOutcome(activityId, {
         branch_name: result.branch_name,

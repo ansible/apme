@@ -6,6 +6,7 @@
  */
 
 import { useCallback } from "react";
+import { withRequestTimeout } from "../api/withRequestTimeout";
 import {
   apmeApiUrl,
   useApmeApi,
@@ -29,6 +30,13 @@ export class SessionExpiredError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "SessionExpiredError";
+  }
+}
+
+export class OperationStartTimeoutError extends Error {
+  constructor(readonly requestId: string) {
+    super("Timed out waiting for the Gateway to start the operation.");
+    this.name = "OperationStartTimeoutError";
   }
 }
 
@@ -70,6 +78,7 @@ async function postJson<T>(
   adapter: ApmeApiAdapter,
   path: string,
   body?: unknown,
+  signal?: AbortSignal,
 ): Promise<T> {
   const { fetch: doFetch } = adapter;
   const res = await doFetch(apmeApiUrl(path, adapter), {
@@ -79,6 +88,7 @@ async function postJson<T>(
       Accept: "application/json",
     },
     body: body !== undefined ? JSON.stringify(body) : undefined,
+    ...(signal ? { signal } : {}),
   });
   if (!res.ok) {
     const text = await res.text();
@@ -126,14 +136,23 @@ export function useProjectOperationActions(projectId: string) {
   const start = useCallback(
     async (action: "check" | "remediate", options: StartOperationOptions = {}) => {
       const { abandon_working_set, ...opOptions } = options;
-      return postJson<{ operation_id: string }>(
-        api,
-        `/projects/${encodeURIComponent(projectId)}/operation`,
-        {
-          action,
-          options: opOptions,
-          ...(abandon_working_set ? { abandon_working_set: true } : {}),
-        },
+      const requestId = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+        byte.toString(16).padStart(2, "0"),
+      ).join("");
+      return withRequestTimeout(
+        (signal) => postJson<{ operation_id: string }>(
+          api,
+          `/projects/${encodeURIComponent(projectId)}/operation`,
+          {
+            action,
+            start_request_id: requestId,
+            options: opOptions,
+            ...(abandon_working_set ? { abandon_working_set: true } : {}),
+          },
+          signal,
+        ),
+        30_000,
+        new OperationStartTimeoutError(requestId),
       );
     },
     [api, projectId],

@@ -61,9 +61,10 @@ The registration template ships with the catalog module and requires no reposito
 catalog file. Native composition activates descriptors statically: runtime manifest
 mounting, settings/nav blueprints and installed-plugin discovery remain host work.
 
-`tox -e portal-adoption -- --version X.Y.Z` generates a reviewable downstream
-patch. APME must release those artifacts before Portal can pin their immutable
-URLs and delete its old APME workspace after workflow acceptance.
+`tox -e portal-adoption -- --version X.Y.Z --release-dir "$release_dir"`
+generates a reviewable downstream patch after checking all six downloaded
+tarballs against `SHA256SUMS`. Portal can then pin the release URLs and delete
+its old APME workspace after workflow acceptance.
 
 ## Dependency triage capability
 

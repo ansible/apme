@@ -7,11 +7,15 @@ import os
 import subprocess
 import tempfile
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from apme.v1 import engine_pb2
+from apme_gateway.scan import git_requirements
 from apme_gateway.scan.driver import (
     _REMOTE_HEAD_CACHE,
     _REMOTE_HEAD_NEG_CACHE,
@@ -211,9 +215,41 @@ async def _async_iter(
 
 
 @pytest.mark.asyncio  # type: ignore[untyped-decorator]
-async def test_run_project_operation_check_flow() -> None:
-    """Verify the check operation clones, chunks, and streams FixSession (check mode)."""
+async def test_run_project_operation_check_flow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stream a check and keep the operation credential on the project clone.
+
+    Args:
+        tmp_path: Disposable snapshot of a Git dependency.
+        monkeypatch: Isolated dependency and deployment configuration.
+    """
     mock_chunks = [engine_pb2.ScanChunk(last=True, scan_id="test-scan")]
+    repo_url = "https://github.com/test/repo.git"
+    dependency_url = "https://github.com/test/dependency.git"
+    db = SimpleNamespace(
+        get=AsyncMock(
+            side_effect=[
+                SimpleNamespace(enabled=True),
+                SimpleNamespace(requirements_token=None, scm_token=None, scm_provider="github", repo_url=repo_url),
+            ]
+        )
+    )
+
+    @asynccontextmanager
+    async def session() -> AsyncIterator[SimpleNamespace]:
+        yield db
+
+    @asynccontextmanager
+    async def snapshot(url: str, ref: str, token: str | None, **kwargs: object) -> AsyncIterator[Path]:
+        assert (url, ref, token) == (dependency_url, "HEAD", None)
+        (tmp_path / "main.yml").write_text("[]")
+        yield tmp_path
+
+    async def clone(_url: str, _branch: str, directory: str, **kwargs: object) -> None:
+        (Path(directory) / "requirements.yml").write_text(f"roles:\n- src: git+{dependency_url}\n")
+
+    monkeypatch.setenv("APME_SCM_TOKEN", "")
+    monkeypatch.setattr(git_requirements, "get_session", session)
+    monkeypatch.setattr(git_requirements, "git_snapshot", snapshot)
 
     progress_events: list[object] = []
 
@@ -221,7 +257,7 @@ async def test_run_project_operation_check_flow() -> None:
         progress_events.append(event)
 
     with (
-        patch("apme_gateway.scan.driver.clone_repo", new_callable=AsyncMock) as mock_clone,
+        patch("apme_gateway.scan.driver.clone_repo", new_callable=AsyncMock, side_effect=clone) as mock_clone,
         patch("apme_gateway.scan.driver.get_clone_head", return_value="abc123def456" * 4),
         patch("apme_gateway.scan.driver.yield_scan_chunks", return_value=mock_chunks),
         patch("apme_gateway.scan.driver.grpc.aio.insecure_channel") as mock_channel_cls,
@@ -252,14 +288,18 @@ async def test_run_project_operation_check_flow() -> None:
         ):
             scan_id, result, commit_sha = await run_project_operation(
                 project_id="test-proj",
-                repo_url="https://github.com/test/repo.git",
+                repo_url=repo_url,
                 branch="main",
                 engine_address="127.0.0.1:50051",
                 progress_callback=track_progress,
                 remediate=False,
+                scm_token="request-token",
+                scm_provider="github",
             )
 
-        mock_clone.assert_called_once()
+        mock_clone.assert_awaited_once()
+        assert mock_clone.call_args.kwargs["scm_token"] == "request-token"
+        assert db.get.await_count == 2
         assert scan_id is not None
         assert len(scan_id) == 32
         assert result is not None

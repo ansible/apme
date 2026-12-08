@@ -2,6 +2,7 @@ import type { CatalogClient } from "@backstage/catalog-client";
 import type { Config } from "@backstage/config";
 import type {
   AuthService,
+  LoggerService,
   PermissionsService,
 } from "@backstage/backend-plugin-api";
 import { catalogEntityReadPermission } from "@backstage/plugin-catalog-common/alpha";
@@ -15,11 +16,19 @@ import {
   type IApmeService,
   normalizeRepoUrlFromEntity,
   defaultBranchFromEntity,
+  createProjectRequestFromEntity,
 } from "../common/index";
+
+import { registerOrResolveApmeProject } from "../common/registerOrResolveApmeProject";
+import { resolveIntegrationScmToken } from "./resolveIntegrationScmToken";
+import { parseGitRepoUrl } from "./branchLookup";
+import type { RepositoryOperationAuthorizer } from "./projectOperationAuthorization";
 
 export function registerApmeOperations(options: {
   operations: PortalOperations;
   rootConfig: Config;
+  logger: LoggerService;
+  authorizeRepositoryOperation: RepositoryOperationAuthorizer;
   catalogClient: CatalogClient;
   auth: AuthService;
   permissions: PermissionsService;
@@ -64,20 +73,58 @@ export function registerApmeOperations(options: {
         throw new NotFoundError("Repository is no longer tracked by Portal");
       }
       if (!repoUrl) throw new InputError("Repository has no source URL");
-      const project = await options.apmeService.getProjectByRepoUrl(
+      const branch = defaultBranchFromEntity(entity);
+      let project = await options.apmeService.getProjectByRepoUrl(
         repoUrl,
-        defaultBranchFromEntity(entity),
+        branch,
       );
-      if (!project)
-        throw new NotFoundError("Repository has no APME project yet");
+      if (!project) {
+        if (
+          entity.metadata.annotations?.["ansible.io/registration-method"] !==
+          "manual"
+        ) {
+          throw new NotFoundError("Repository has no APME project yet");
+        }
+        await options.authorizeRepositoryOperation(
+          repoUrl,
+          branch,
+          context.credentials,
+          "register",
+        );
+        const request = createProjectRequestFromEntity(entity);
+        if (!request) throw new InputError("Repository has no source URL");
+        // Manual registration already checked access with the caller's
+        // credential. The Gateway validates the branch when it clones.
+        const { provider: scmProvider } = parseGitRepoUrl(
+          repoUrl,
+          options.rootConfig,
+        );
+        if (options.manualProvider?.isTrackingStopped(entity)) {
+          throw new NotFoundError("Repository is no longer tracked by Portal");
+        }
+        project = await registerOrResolveApmeProject(options.apmeService, {
+          ...request,
+          scm_provider: scmProvider,
+        });
+      }
       const ansibleVersion = await options.resolveScanVersion(project.id);
       const enableAi = await options.resolveEnableAi();
+      const scmToken = project.has_scm_token
+        ? undefined
+        : await resolveIntegrationScmToken({
+            rootConfig: options.rootConfig,
+            logger: options.logger,
+            repoUrl,
+          });
       if (options.manualProvider?.isTrackingStopped(entity)) {
         throw new NotFoundError("Repository is no longer tracked by Portal");
       }
       return options.apmeService.triggerScan(project.id, {
         ansibleVersion,
         enableAi,
+        ...(scmToken
+          ? { scmToken, scmTokenRepoUrl: repoUrl, scmTokenFallback: true }
+          : {}),
         userIdentity: { userEntityRef: context.userEntityRef },
       });
     },

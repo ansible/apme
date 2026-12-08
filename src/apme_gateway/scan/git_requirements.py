@@ -16,13 +16,14 @@ from apme_engine.git_requirements import REQUIREMENTS_PATHS, git_entries
 from apme_gateway.config import GatewayConfig
 from apme_gateway.db import get_session
 from apme_gateway.db.models import GitRequirementsSettings, Project
+from apme_gateway.scm.repo_url import normalize_repo_url
 from apme_gateway.scm.safe_fetch import git_snapshot
 from apme_gateway.scm.tokens import select_usable_scm_token
 from galaxy_proxy.metadata import normalize_source_collection_metadata
 
 
 async def resolve_git_requirements(
-    project_id: str, project_root: str, *, repo_url: str, scm_token: str | None = None, scm_provider: str | None = None
+    project_id: str, project_root: str, *, repo_url: str, scm_provider: str | None = None
 ) -> list[File]:
     """Fetch declared Git dependencies using the project credential policy.
 
@@ -30,7 +31,6 @@ async def resolve_git_requirements(
         project_id: Owning project UUID.
         project_root: Temporary project clone.
         repo_url: URL used for the project clone.
-        scm_token: Effective project clone credential, including per-operation credentials.
         scm_provider: Effective project SCM provider.
 
     Returns:
@@ -50,14 +50,21 @@ async def resolve_git_requirements(
         project = await db.get(Project, project_id)
         if project is None:
             raise ValueError("Project not found while resolving Git requirements")
-        token = select_usable_scm_token(
-            project.requirements_token, scm_token, project.scm_token, GatewayConfig().scm_token
-        )
         project_origin = _origin(repo_url)
-        project_provider = scm_provider or project.scm_provider
+        # Settings can change while the clone is in progress. Credentials read
+        # from the current project row only apply to that row's repository.
+        same_repository = _origin(project.repo_url) == project_origin and normalize_repo_url(
+            project.repo_url
+        ) == normalize_repo_url(repo_url)
+        token = (
+            select_usable_scm_token(project.requirements_token, project.scm_token, GatewayConfig().scm_token)
+            if same_repository
+            else None
+        )
+        project_provider = scm_provider or (project.scm_provider if same_repository else None)
         from apme_gateway.scan.driver import _url_embedded_userpass
 
-        url_userpass = _url_embedded_userpass(repo_url) if not token else None
+        url_userpass = _url_embedded_userpass(repo_url) if same_repository and not token else None
     files: dict[str, File] = {}
     total = 0
     for kind, entry in declarations:

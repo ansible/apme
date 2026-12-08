@@ -18,6 +18,7 @@ import {
   createPortalScaffolderPage,
   NativeScaffolderFields,
   NativeCatalogHeaderActions,
+  NativeCatalogItemActions,
   useNativeCatalogTabs,
   useNativeCatalogColumns,
 } from "@ansible/portal-extension-host/alpha";
@@ -144,11 +145,9 @@ jest.mock("./components/EntityQualityActivityTab", () => ({
   }) => <div>APME activity: {entity.metadata.name}</div>,
 }));
 jest.mock("./components/DependenciesTab/DependenciesTab", () => ({
-  DependenciesTab: ({
-    context,
-  }: {
-    context: { entity: { metadata: { name: string } } };
-  }) => <div>APME dependencies: {context.entity.metadata.name}</div>,
+  DependenciesTab: ({ entity }: { entity: { metadata: { name: string } } }) => (
+    <div>APME dependencies: {entity.metadata.name}</div>
+  ),
 }));
 jest.mock(
   "./components/ApmeRepositoryOverviewCard/ApmeRepositoryOverviewCard",
@@ -343,6 +342,18 @@ describe("APME NFS entry point", () => {
     const execute = jest
       .fn()
       .mockResolvedValue({ result: { scanId: "test-scan" } });
+    const entity = {
+      apiVersion: "backstage.io/v1alpha1",
+      kind: "Component",
+      metadata: {
+        name: "my-repo",
+        annotations: {
+          "github.com/project-slug": "acme/my-repo",
+          "ansible.io/registration-method": "manual",
+        },
+      },
+      spec: { type: "git-repository", repository_default_branch: "stable" },
+    };
     const page = createPortalEntityPage({
       path: "/entity",
       loader: async (tabs, actions, cards) =>
@@ -355,20 +366,16 @@ describe("APME NFS entry point", () => {
                 `/self-service/create/templates/${namespace}/${name}`
               }
             />
+            <NativeCatalogItemActions
+              entity={entity}
+              contentType="playbook-repository"
+            />
             <PortalEntitySurface
               tabs={tabs}
               actions={actions}
               cards={cards}
               context={{
-                entity: {
-                  apiVersion: "backstage.io/v1alpha1",
-                  kind: "Component",
-                  metadata: {
-                    name: "my-repo",
-                    annotations: { "github.com/project-slug": "acme/my-repo" },
-                  },
-                  spec: { type: "git-repository" },
-                },
+                entity,
                 contentType: "playbook-repository",
               }}
               checkEntitlement={async () => true}
@@ -386,12 +393,17 @@ describe("APME NFS entry point", () => {
       ],
       config: {
         backend: { baseUrl: "http://localhost:7007" },
-        ansible: { apme: { enabled: true, mockMode: true } },
+        ansible: {
+          apme: { enabled: true, mockMode: true },
+          devSpaces: { baseUrl: "https://devspaces.example.com/" },
+        },
       },
       initialRouteEntries: ["/entity?rule=R001&category=quality"],
-      apis: [[portalOperationsApiRef, { execute }], mockApis.permission()],
+      apis: [[portalOperationsApiRef, { execute }], ...entitledApis()],
     });
-    expect(await screen.findByText("APME Quality: my-repo")).toBeTruthy();
+    expect(
+      await screen.findByText("APME Quality: my-repo", {}, { timeout: 5000 }),
+    ).toBeTruthy();
     expect(await screen.findByText("Filters: R001/quality")).toBeTruthy();
     expect(
       await screen.findByText("APME API database: connected"),
@@ -415,6 +427,25 @@ describe("APME NFS entry point", () => {
       "aria-selected",
       "true",
     );
+    expect(
+      await screen.findByRole("link", { name: "Open in Dev Spaces" }),
+    ).toHaveAttribute(
+      "href",
+      "https://devspaces.example.com/#https://github.com/acme/my-repo/tree/stable",
+    );
+    expect(execute).not.toHaveBeenCalled();
+    expect(
+      await screen.findByRole("menuitem", { name: "Scan for quality issues" }),
+    ).toBeVisible();
+    expect(
+      await screen.findByRole("menuitem", { name: "Deregister repository" }),
+    ).toBeVisible();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Deregister repository" }),
+    );
+    const confirmation = await screen.findByRole("dialog");
+    expect(confirmation).toHaveTextContent("Remove repository?");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(execute).not.toHaveBeenCalled();
     fireEvent.click(
       await screen.findByRole("button", { name: "Scan for quality issues" }),

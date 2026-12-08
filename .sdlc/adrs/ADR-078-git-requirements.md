@@ -37,6 +37,9 @@ The upload contract carries collection files rather than opaque wheel artifacts,
 so the Engine can enforce the same paths and file limits for every FixSession
 client.
 Credentials follow requirements override, project token, deployment fallback.
+Request-scoped scan credentials are reserved for the project clone.
+If the project's repository changes after the clone starts, Git requirements
+from that checkout are fetched without SCM credentials.
 
 ## Alternatives Considered
 
@@ -73,6 +76,8 @@ ADR-045, ADR-060.
 | 2026-11-13 | Implemented global policy, project credential override, gateway fetching and isolated Engine dependency payloads (REQ-023). |
 | 2026-11-23 | Install Git collections as local wheels in the shared venv resolver. |
 | 2026-11-23 | Enforce Git collection Ansible Core compatibility during wheel resolution. |
+| 2026-12-07 | Keep request-scoped scan credentials separate from the Git requirements credential policy. |
+| 2026-12-07 | Match the current project repository to the clone before using configured dependency credentials. |
 
 Disk cleanup follow-up: [ansible/apme#878](https://github.com/ansible/apme/issues/878).
 

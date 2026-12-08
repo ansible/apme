@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SecretStr
 
 from apme.v1.common_pb2 import Violation
 from apme.v1.engine_pb2 import SessionEvent
@@ -40,6 +40,7 @@ from apme_gateway.operation_types import (
     is_must_deliver,
     is_terminal,
 )
+from apme_gateway.scm.repo_url import normalize_repo_url
 
 if TYPE_CHECKING:
     from apme_gateway.scan.operator_queue import OperatorAnswerQueue
@@ -128,12 +129,20 @@ class OperateRequest(BaseModel):  # type: ignore[misc]
     Attributes:
         action: ``check`` or ``remediate``.
         options: Additional operation options.
+        start_request_id: Client-generated correlation ID for recovering an ambiguous start.
+        scm_token: Request-scoped credential for the project clone.
+        scm_token_repo_url: Required clone identity when a request credential is supplied.
+        scm_token_fallback: Use the request credential after configured credentials when True.
         abandon_working_set: When True, allow a new remediate to flush an
             interactive draft working set (ADR-062 Phase 2).
     """
 
     action: str = Field(..., pattern="^(check|remediate)$")
     options: dict[str, Any] = Field(default_factory=dict)
+    start_request_id: str | None = Field(default=None, pattern="^[0-9a-f]{32}$")
+    scm_token: SecretStr | None = None
+    scm_token_repo_url: str | None = None
+    scm_token_fallback: bool = False
     abandon_working_set: bool = False
 
 
@@ -274,7 +283,6 @@ async def _start_project_operation(project_id: str, body: OperateRequest) -> Ope
     Raises:
         HTTPException: Project missing, active operation, or working set conflict.
     """
-    from apme_gateway._galaxy_inject import load_galaxy_server_defs
     from apme_gateway.config import load_config
     from apme_gateway.scm.tokens import select_usable_scm_token
 
@@ -283,6 +291,7 @@ async def _start_project_operation(project_id: str, body: OperateRequest) -> Ope
     if not proj:
         raise HTTPException(status_code=404, detail="Project not found")
 
+    cfg = load_config()
     registry = get_operation_registry()
     operation_id = uuid.uuid4().hex
     scan_id = uuid.uuid4().hex
@@ -298,6 +307,13 @@ async def _start_project_operation(project_id: str, body: OperateRequest) -> Ope
             proj = await q.resolve_project(db, proj.id)
         if proj is None:
             raise HTTPException(status_code=404, detail="Project not found")
+        if body.scm_token:
+            if not body.scm_token_repo_url:
+                raise HTTPException(status_code=422, detail="A repository URL is required to scope the SCM credential")
+            if normalize_repo_url(body.scm_token_repo_url) != normalize_repo_url(proj.repo_url):
+                raise HTTPException(
+                    status_code=409, detail="Project repository does not match the SCM credential scope"
+                )
         prior_op = registry.get_by_project(proj.id)
         if prior_op is not None and prior_op.status not in TERMINAL_STATUSES:
             raise HTTPException(
@@ -333,14 +349,16 @@ async def _start_project_operation(project_id: str, body: OperateRequest) -> Ope
                 project_id=proj.id,
                 scan_id=scan_id,
                 scan_type=scan_type,
+                start_request_id=body.start_request_id,
             )
         except ValueError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 
-    cfg = load_config()
-    galaxy_servers = await load_galaxy_server_defs()
+    request_token = body.scm_token.get_secret_value() if body.scm_token else None
 
-    task = asyncio.create_task(
+    # A queued operation can be cancelled as soon as it is visible. Assign
+    # the task without yielding so cancellation always has a task to stop.
+    state.grpc_task = asyncio.create_task(
         _drive_operation(
             operation_id=operation_id,
             project_id=proj.id,
@@ -350,12 +368,15 @@ async def _start_project_operation(project_id: str, body: OperateRequest) -> Ope
             remediate=scan_type == "remediate",
             options=body.options,
             scan_id=scan_id,
-            galaxy_servers=galaxy_servers,
-            scm_token=select_usable_scm_token(proj.scm_token, cfg.scm_token),
+            scm_token=select_usable_scm_token(
+                request_token if not body.scm_token_fallback else None,
+                proj.scm_token,
+                cfg.scm_token,
+                request_token if body.scm_token_fallback else None,
+            ),
             scm_provider=proj.scm_provider,
         )
     )
-    state.grpc_task = task
     registry.start_reaper()
 
     return state
@@ -1250,7 +1271,6 @@ async def _drive_operation(
     remediate: bool,
     options: dict[str, Any],
     scan_id: str,
-    galaxy_servers: Any = None,
     scm_token: str | None = None,
     scm_provider: str | None = None,
 ) -> None:
@@ -1268,10 +1288,10 @@ async def _drive_operation(
         remediate: Whether this is a remediation.
         options: Client-supplied options.
         scan_id: Engine scan identifier.
-        galaxy_servers: Galaxy server defs.
         scm_token: Optional SCM token for private repository access.
         scm_provider: Optional explicit SCM provider for clone auth.
     """
+    from apme_gateway._galaxy_inject import load_galaxy_server_defs
     from apme_gateway.scan.driver import (
         coerce_option_bool,
         fetch_remote_head,
@@ -1282,6 +1302,7 @@ async def _drive_operation(
     registry = get_operation_registry()
 
     try:
+        galaxy_servers = await load_galaxy_server_defs()
         await fetch_remote_head(repo_url, branch, scm_token=scm_token, scm_provider=scm_provider)
 
         registry.transition(operation_id, OperationStatus.CLONING)

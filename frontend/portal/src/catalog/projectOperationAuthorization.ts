@@ -19,6 +19,7 @@ import {
   normalizeRepoUrlFromEntity,
   defaultBranchFromEntity,
   type IApmeService,
+  type Project,
 } from "../common/index";
 import {
   apmeQualityScanPermission,
@@ -26,13 +27,13 @@ import {
   apmeScanningEntitlement,
 } from "../common/operations";
 import type { ManualGitRepositoryProvider } from "./providers/ManualGitRepositoryProvider";
-import { normalizeRepoUrl } from "@ansible/backstage-rhaap-common/catalogEntity";
+import { normalizeRepoUrl } from "../common/repositoryIdentity";
 
 export type ProjectOperationAuthorizer = (
   projectId: string,
   credentials: BackstageCredentials,
   mutating: boolean,
-) => Promise<void>;
+) => Promise<Pick<Project, "repo_url" | "has_scm_token">>;
 
 export type RepositoryOperationAuthorizer = (
   repoUrl: string,
@@ -109,6 +110,7 @@ async function authorizeCatalogRepository(
     normalizedRepoUrl,
     `${normalizedRepoUrl}.git`,
     `${normalizedRepoUrl}/`,
+    `${normalizedRepoUrl}.git/`,
   ];
   const { token } = await options.auth.getPluginRequestToken({
     onBehalfOf: credentials,
@@ -167,15 +169,17 @@ export function createProjectOperationAuthorizer(
       credentials,
       mutating ? "scan" : undefined,
     );
-    const project = await options.apmeService.getProject(projectId);
-    if (!project.branch) {
+    const { branch, repo_url, has_scm_token } =
+      await options.apmeService.getProject(projectId);
+    if (!branch) {
       throw new NotAllowedError("Project has no authorized repository subject");
     }
     // Catalog access is repository-scoped. Branches are validated against the
     // SCM integration at registration time, but are not separate catalog
     // entities; requiring the catalog's default branch here would strand
     // projects registered against another valid branch.
-    await authorizeCatalogRepository(options, credentials, project.repo_url);
+    await authorizeCatalogRepository(options, credentials, repo_url);
+    return { repo_url, has_scm_token };
   };
 }
 

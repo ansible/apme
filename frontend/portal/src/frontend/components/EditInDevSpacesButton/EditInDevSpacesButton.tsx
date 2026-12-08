@@ -15,6 +15,13 @@
  */
 
 import { Button } from "@patternfly/react-core";
+import type { Entity } from "@backstage/catalog-model";
+import { configApiRef, useApi } from "@backstage/core-plugin-api";
+import {
+  defaultBranchFromEntity,
+  normalizeRepoUrlFromEntity,
+} from "../../../common/repositoryIdentity";
+import { resolveDefaultBranchDevSpacesUrl } from "../../utils/resolveDefaultBranchDevSpacesUrl";
 import { CodeIcon } from "@patternfly/react-icons";
 
 export interface EditInDevSpacesButtonProps {
@@ -45,3 +52,14 @@ export const EditInDevSpacesButton = ({
     </Button>
   );
 };
+
+/** Opens the configured branch from the repository overview, before any scan. */
+export function DefaultBranchDevSpacesLink({ entity }: { entity: Entity }) {
+  const config = useApi(configApiRef);
+  const url = resolveDefaultBranchDevSpacesUrl({
+    devSpacesBaseUrl: config.getOptionalString("ansible.devSpaces.baseUrl"),
+    repoUrl: normalizeRepoUrlFromEntity(entity),
+    branch: defaultBranchFromEntity(entity),
+  });
+  return <EditInDevSpacesButton url={url} />;
+}

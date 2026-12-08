@@ -36,10 +36,12 @@ import { useApmeEnabled, useApmeAiEnabled } from "../../hooks/useApmeEnabled";
 import { PreviewLabelRow } from "../PreviewChip";
 import { ApmeUnavailable } from "../ApmeUnavailable";
 import { APME_GATEWAY_UNAVAILABLE_MESSAGE } from "../../utils/apmeConnectionError";
-import { APME_REGISTER_GIT_REPOSITORY_TEMPLATE_PATH } from "../ApmeAddRepositoryHeaderAction/ApmeAddRepositoryHeaderAction";
 import { FleetQualityNoScansEmptyState } from "./FleetQualityNoScansEmptyState";
 import { useFleetQualityData } from "./useFleetQualityData";
 import { formatFleetViolationSummary } from "./fleetViolationSummary";
+
+const APME_REGISTER_GIT_REPOSITORY_TEMPLATE_PATH =
+  "/self-service/create/templates/default/apme-register-git-repository";
 
 const SEVERITY_WEIGHT: Record<SeverityLevel, number> = {
   critical: 50,

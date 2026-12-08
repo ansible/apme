@@ -17,6 +17,7 @@ import {
   type ApmeApiAdapter,
 } from "../api/apmeApiAdapter";
 import { readSseStream, type SseEvent } from "../api/sseFetch";
+import { withRequestTimeout } from "../api/withRequestTimeout";
 import type {
   OperationProgress,
   OperationProposal,
@@ -292,6 +293,7 @@ export interface ProjectOperationState {
   operation_id: string;
   project_id: string;
   scan_id: string;
+  start_request_id?: string | null;
   status: ProjectOperationStatus;
   scan_type: "check" | "remediate";
   started_at: string;
@@ -320,17 +322,23 @@ export interface ProjectOperationState {
  * Pass the `useApmeApi()` value when calling from React so nested
  * providers resolve correctly; the module default applies otherwise.
  */
+class OperationSnapshotError extends Error {
+  constructor(readonly status: number, statusText: string) {
+    super(`Failed to fetch project operation (${status} ${statusText})`);
+  }
+}
+
 export async function fetchProjectOperationState(
   projectId: string,
   adapter: ApmeApiAdapter = getApmeApiAdapter(),
+  signal?: AbortSignal,
 ): Promise<ProjectOperationState | null> {
   const { fetch: doFetch } = adapter;
-  const res = await doFetch(apmeApiUrl(`/projects/${encodeURIComponent(projectId)}/operation`, adapter));
+  const url = apmeApiUrl(`/projects/${encodeURIComponent(projectId)}/operation`, adapter);
+  const res = await (signal ? doFetch(url, { signal }) : doFetch(url));
   if (res.status === 404) return null;
   if (!res.ok) {
-    throw new Error(
-      `Failed to fetch project operation (${res.status} ${res.statusText})`,
-    );
+    throw new OperationSnapshotError(res.status, res.statusText);
   }
   return (await res.json()) as ProjectOperationState;
 }
@@ -339,6 +347,21 @@ export interface UseProjectOperationStateOptions {
   /** When false, skip poll/SSE and clear local state. Default true. */
   enabled?: boolean;
 }
+
+type StartRecovery = {
+  requestId: string;
+  /** Undefined means the pre-start lookup failed. Null means it returned 404. */
+  previousOperationId?: string | null;
+  /** Null after the initial, fast polling window. */
+  deadline: number | null;
+  legacyOperationId?: string;
+  unverifiedOperationId?: string;
+};
+
+const START_RECOVERY_WINDOW_MS = 15_000;
+const START_RECOVERY_INTERVAL_MS = 1_000;
+const START_RECOVERY_PROBE_TIMEOUT_MS = 2_000;
+const START_RECOVERY_RECHECK_MS = 15_000;
 
 /** Apply one Gateway operation SSE event to React state (exported for tests). */
 export function applyOperationSseEvent(
@@ -523,8 +546,13 @@ export function useProjectOperationState(
   apiRef.current = api;
   const [state, setState] = useState<ProjectOperationState | null>(null);
   const [connected, setConnected] = useState(false);
+  const [recoveryRevision, setRecoveryRevision] = useState(0);
+  const [startRecoveryExpired, setStartRecoveryExpired] = useState(false);
+  const [unverifiedStartId, setUnverifiedStartId] = useState<string>();
+  const startRecoveryRef = useRef<StartRecovery | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const reconnectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const snapshotRetryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mountedRef = useRef(true);
   const connectGenRef = useRef(0);
   /** Bumped on clear/cleanup so in-flight poll() results cannot update stale opState. */
@@ -533,7 +561,8 @@ export function useProjectOperationState(
   const statusRef = useRef<ProjectOperationStatus | null>(null);
   const errorBackoffRef = useRef(0);
   const connectRef = useRef<() => void>(() => {});
-  const gatewayKeyRef = useRef(`${api.apiBase}\0${api.origin}`);
+  const scopeKey = `${api.apiBase}\0${api.origin}\0${projectId}`;
+  const scopeKeyRef = useRef(scopeKey);
 
   const setStateTracked = useCallback(
     (next: SetStateAction<ProjectOperationState | null>) => {
@@ -556,6 +585,10 @@ export function useProjectOperationState(
     if (reconnectTimer.current) {
       clearTimeout(reconnectTimer.current);
       reconnectTimer.current = null;
+    }
+    if (snapshotRetryTimer.current) {
+      clearTimeout(snapshotRetryTimer.current);
+      snapshotRetryTimer.current = null;
     }
     setConnected(false);
   }, []);
@@ -634,11 +667,9 @@ export function useProjectOperationState(
   const poll = useCallback(
     async (opts?: {
       force?: boolean;
-      afterGatewayChange?: boolean;
       retryAttempt?: number;
     }) => {
       const force = opts?.force === true;
-      const afterGatewayChange = opts?.afterGatewayChange === true;
       const retryAttempt = opts?.retryAttempt ?? 0;
       if ((!enabled && !force) || !projectId) {
         if (!force) {
@@ -646,32 +677,96 @@ export function useProjectOperationState(
         }
         return;
       }
-      const pollGen = pollGenRef.current;
+      if (snapshotRetryTimer.current) {
+        clearTimeout(snapshotRetryTimer.current);
+        snapshotRetryTimer.current = null;
+      }
+      const recovery = startRecoveryRef.current;
+      if (recovery?.unverifiedOperationId) return;
+      const deadline = recovery?.deadline;
+      const pollGen = recovery ? ++pollGenRef.current : pollGenRef.current;
+      const retryRecovery = (transient: boolean, unverifiedId?: string) => {
+        if (!recovery) return;
+        const remaining = (deadline ?? 0) - Date.now();
+        if (remaining <= 0 || !transient) {
+          startRecoveryRef.current = {
+            ...recovery,
+            deadline: null,
+            unverifiedOperationId: unverifiedId,
+          };
+          setStartRecoveryExpired(true);
+          setUnverifiedStartId(unverifiedId);
+        }
+        if (transient) {
+          // A disconnected start can still be accepted. Keep checking while
+          // this session is open, with fewer requests after the initial window.
+          snapshotRetryTimer.current = setTimeout(() => {
+            snapshotRetryTimer.current = null;
+            if (mountedRef.current && pollGen === pollGenRef.current) {
+              void poll({ force: true });
+            }
+          }, remaining > 0
+            ? Math.min(START_RECOVERY_INTERVAL_MS, remaining)
+            : START_RECOVERY_RECHECK_MS);
+        }
+      };
       try {
-        const s = await fetchProjectOperationState(projectId, apiRef.current);
+        const s = deadline !== undefined
+          ? await withRequestTimeout(
+              (signal) => fetchProjectOperationState(projectId, apiRef.current, signal),
+              deadline === null
+                ? START_RECOVERY_PROBE_TIMEOUT_MS
+                : Math.max(1, Math.min(START_RECOVERY_PROBE_TIMEOUT_MS, deadline - Date.now())),
+              new Error("Timed out reading the Gateway operation."),
+            )
+          : await fetchProjectOperationState(projectId, apiRef.current);
         // Never update React state after unmount or after clear/cleanup invalidated this poll.
         if (!mountedRef.current || pollGen !== pollGenRef.current) return;
+        if (recovery && s?.start_request_id !== recovery.requestId) {
+          const legacyId =
+            s && s.start_request_id === undefined && s.status !== "cancelled" &&
+            recovery.previousOperationId !== undefined &&
+            s.operation_id !== recovery.previousOperationId
+              ? s.operation_id
+              : undefined;
+          if (!legacyId || legacyId !== recovery.legacyOperationId) {
+            retryRecovery(!legacyId, legacyId);
+            return;
+          }
+        }
         if (!s) {
           setStateTracked(null);
           return;
         }
+        startRecoveryRef.current = null;
+        setStartRecoveryExpired(false);
+        setUnverifiedStartId(undefined);
         setStateTracked(s);
         if (!TERMINAL_STATUSES.has(s.status)) {
           connect();
         }
-      } catch {
+      } catch (err) {
         if (!mountedRef.current || pollGen !== pollGenRef.current) return;
-        if (afterGatewayChange) {
-          setStateTracked(null);
+        const transient =
+          !(err instanceof OperationSnapshotError) ||
+          err.status >= 500 ||
+          err.status === 408 ||
+          err.status === 429;
+        if (recovery) {
+          retryRecovery(transient);
+          return;
+        }
+        // Until the first snapshot arrives there is no stream to reconnect.
+        if (transient && statusRef.current === null && !snapshotRetryTimer.current) {
           const delayMs = Math.min(
             30_000,
             1_000 * 2 ** Math.min(retryAttempt, 5),
           );
-          setTimeout(() => {
+          snapshotRetryTimer.current = setTimeout(() => {
+            snapshotRetryTimer.current = null;
             if (mountedRef.current && pollGen === pollGenRef.current) {
               void poll({
                 force: true,
-                afterGatewayChange: true,
                 retryAttempt: retryAttempt + 1,
               });
             }
@@ -686,11 +781,13 @@ export function useProjectOperationState(
 
   useEffect(() => {
     mountedRef.current = true;
-    const gatewayKey = `${api.apiBase}\0${api.origin}`;
-    const gatewayChanged = gatewayKeyRef.current !== gatewayKey;
-    gatewayKeyRef.current = gatewayKey;
+    const scopeChanged = scopeKeyRef.current !== scopeKey;
+    scopeKeyRef.current = scopeKey;
 
     if (!enabled || !projectId) {
+      startRecoveryRef.current = null;
+      setStartRecoveryExpired(false);
+      setUnverifiedStartId(undefined);
       cleanup();
       setStateTracked(null);
       return () => {
@@ -698,10 +795,13 @@ export function useProjectOperationState(
         cleanup();
       };
     }
-    if (gatewayChanged) {
+    if (scopeChanged) {
+      startRecoveryRef.current = null;
+      setStartRecoveryExpired(false);
+      setUnverifiedStartId(undefined);
       setStateTracked(null);
     }
-    void poll({ afterGatewayChange: gatewayChanged });
+    void poll();
     return () => {
       mountedRef.current = false;
       cleanup();
@@ -710,10 +810,10 @@ export function useProjectOperationState(
     poll,
     cleanup,
     enabled,
+    recoveryRevision,
     projectId,
     setStateTracked,
-    api.apiBase,
-    api.origin,
+    scopeKey,
   ]);
 
   // Explicit refresh must not depend on ``enabled``: startScan calls
@@ -723,10 +823,43 @@ export function useProjectOperationState(
   }, [poll]);
 
   const clear = useCallback(() => {
-    pollGenRef.current += 1;
+    startRecoveryRef.current = null;
+    setStartRecoveryExpired(false);
+    setUnverifiedStartId(undefined);
     cleanup();
     setStateTracked(null);
   }, [cleanup, setStateTracked]);
+
+  const recoverStart = useCallback(
+    (requestId: string, previousOperationId?: string | null, legacyOperationId?: string) => {
+      cleanup();
+      setStateTracked(null);
+      setStartRecoveryExpired(false);
+      setUnverifiedStartId(undefined);
+      startRecoveryRef.current = {
+        requestId,
+        previousOperationId,
+        legacyOperationId,
+        deadline: Date.now() + START_RECOVERY_WINDOW_MS,
+      };
+      setRecoveryRevision((revision) => revision + 1);
+    },
+    [cleanup, setStateTracked],
+  );
+
+  const retryStartRecovery = useCallback(() => {
+    const recovery = startRecoveryRef.current;
+    if (recovery?.deadline === null) {
+      recoverStart(recovery.requestId, recovery.previousOperationId);
+    }
+  }, [recoverStart]);
+
+  const resumeUnverifiedStart = useCallback(() => {
+    const recovery = startRecoveryRef.current;
+    if (recovery?.deadline === null && unverifiedStartId) {
+      recoverStart(recovery.requestId, recovery.previousOperationId, unverifiedStartId);
+    }
+  }, [recoverStart, unverifiedStartId]);
 
   /** Optimistic transition after POST approve — operation SSE has no approval_ack event. */
   const applyLocalApprovalAck = useCallback(() => {
@@ -741,5 +874,8 @@ export function useProjectOperationState(
     );
   }, [setStateTracked]);
 
-  return { state, connected, refresh, clear, applyLocalApprovalAck };
+  return {
+    state, connected, refresh, clear, recoverStart, startRecoveryExpired,
+    unverifiedStartId, retryStartRecovery, resumeUnverifiedStart, applyLocalApprovalAck,
+  };
 }

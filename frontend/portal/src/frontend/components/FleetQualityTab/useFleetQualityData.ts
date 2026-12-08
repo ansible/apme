@@ -14,7 +14,7 @@ import {
   normalizeSeverity,
   type SeverityLevel,
 } from "../../../common/severity";
-import { projectLookupKey } from "@ansible/backstage-rhaap-common/catalogEntity";
+import { projectLookupKey } from "../../../common/repositoryIdentity";
 import { apmeApiRef } from "../../api";
 import { isApmeConnectionError } from "../../utils/apmeConnectionError";
 import { fetchAllProjectViolations } from "../../utils/fetchAllProjectViolations";

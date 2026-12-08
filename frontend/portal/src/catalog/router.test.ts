@@ -135,6 +135,33 @@ describe("catalog-backend-module-apme router", () => {
     );
   });
 
+  it("preserves pagination and totals for authorized shared activity", async () => {
+    const page = {
+      items: [{ scan_id: "scan-3", project_id: "proj-1" }],
+      total: 12,
+      limit: 1,
+      offset: 2,
+    };
+    const gatewayFetch = global.fetch as jest.Mock;
+    gatewayFetch.mockReset().mockResolvedValue(Response.json(page));
+
+    const response = await request(app).get(
+      "/apme/shared/projects/proj-1/activity?limit=1&offset=2",
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual(page);
+    expect(authorizeProjectOperation).toHaveBeenCalledWith(
+      "proj-1",
+      userCredentials,
+      false,
+    );
+    expect(gatewayFetch).toHaveBeenCalledWith(
+      "http://localhost:8080/api/v1/projects/proj-1/activity?limit=1&offset=2",
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+  });
+
   beforeEach(async () => {
     jest.resetAllMocks();
     mockHttpAuthCredentials.mockResolvedValue(userCredentials);
@@ -145,7 +172,9 @@ describe("catalog-backend-module-apme router", () => {
       { result: AuthorizeResult.ALLOW },
     ]);
     mockPermissions.authorizeConditional.mockResolvedValue([]);
-    authorizeProjectOperation.mockReset().mockResolvedValue(undefined);
+    authorizeProjectOperation
+      .mockReset()
+      .mockImplementation((projectId) => mockApmeService.getProject(projectId));
     authorizeRepositoryOperation.mockReset().mockResolvedValue(undefined);
     mockApmeService.getProject.mockResolvedValue({
       id: "proj-1",
@@ -175,6 +204,13 @@ describe("catalog-backend-module-apme router", () => {
         ansible: { apme: { enabled: true, baseUrl: "http://localhost:8080" } },
         integrations: {
           github: [{ host: "github.com", token: "test-token" }],
+          gitlab: [
+            {
+              host: "gitlab.example.com",
+              apiBaseUrl: "https://gitlab.example.com/api/v4",
+              token: "gitlab-test-token",
+            },
+          ],
         },
       }),
       portalSettingsStore,
@@ -508,7 +544,72 @@ describe("catalog-backend-module-apme router", () => {
         .send(body)
         .expect(201);
       expect(response.body.id).toBe("registered");
-      expect(mockApmeService.createProject).toHaveBeenCalledWith(body);
+      expect(mockApmeService.createProject).toHaveBeenCalledWith({
+        ...body,
+        scm_provider: "github",
+      });
+    });
+
+    it("rejects disagreements between header and stored credentials", async () => {
+      await request(app)
+        .post("/apme/projects")
+        .set("X-SCM-Token", "header-token")
+        .send({
+          name: "repo",
+          repo_url: "https://github.com/acme/repo",
+          branch: "main",
+          scm_token: "body-token",
+        })
+        .expect(400);
+      expect(mockApmeService.createProject).not.toHaveBeenCalled();
+    });
+
+    it("uses the Portal GitLab integration for validation and scan without storing its token", async () => {
+      const body = {
+        name: "repo",
+        repo_url: "https://gitlab.example.com/acme/team/repo",
+        branch: "main",
+      };
+      const project = { id: "registered", ...body };
+      mockApmeService.createProject.mockResolvedValue(project);
+      await request(app).post("/apme/projects").send(body).expect(201);
+      expect(global.fetch).toHaveBeenCalledWith(
+        "https://gitlab.example.com/api/v4/projects/acme%2Fteam%2Frepo",
+        expect.objectContaining({
+          headers: expect.objectContaining({
+            Authorization: "Bearer gitlab-test-token",
+          }),
+        }),
+      );
+      expect(mockApmeService.createProject).toHaveBeenCalledWith({
+        ...body,
+        scm_provider: "gitlab",
+      });
+      mockApmeService.getProject.mockResolvedValue(project);
+      jest
+        .mocked(global.fetch)
+        .mockReset()
+        .mockResolvedValueOnce(
+          new Response(JSON.stringify({ operation_id: "operation" }), {
+            status: 201,
+          }),
+        );
+      await request(app)
+        .post("/apme/projects/registered/operation")
+        .send({ action: "check" })
+        .expect(201);
+      expect(global.fetch).toHaveBeenCalledWith(
+        "http://localhost:8080/api/v1/projects/registered/operation",
+        expect.objectContaining({
+          redirect: "error",
+          body: JSON.stringify({
+            action: "check",
+            scm_token: "gitlab-test-token",
+            scm_token_repo_url: body.repo_url,
+            scm_token_fallback: true,
+          }),
+        }),
+      );
     });
   });
 
@@ -771,6 +872,7 @@ describe("catalog-backend-module-apme router", () => {
         // ConfigReader in beforeEach has integrations.github token: test-token
         scm_token: "test-token",
       }),
+      { scmTokenFallback: true },
     );
     expect(response.body).toEqual(submitResult);
   });
@@ -808,7 +910,36 @@ describe("catalog-backend-module-apme router", () => {
 
     expect(response.status).toBe(200);
     expect(mockApmeService.getActivityDetail).toHaveBeenCalledWith("scan-1");
+    expect(authorizeProjectOperation).toHaveBeenCalledWith(
+      "proj-1",
+      userCredentials,
+      false,
+    );
     expect(response.body).toEqual(detail);
+  });
+
+  it("checks activity detail access with credentials from the original request", async () => {
+    mockHttpAuthCredentials.mockImplementation(async (req) => {
+      if (req.headers.authorization !== "Bearer test-user") {
+        throw new NotAllowedError("Missing user credentials");
+      }
+      return userCredentials;
+    });
+    mockApmeService.getActivityDetail.mockResolvedValue({
+      project_id: "other-project",
+      scan_id: "scan-1",
+      proposals: [],
+      violations: [],
+    });
+    authorizeProjectOperation.mockRejectedValue(
+      new NotAllowedError("Repository access denied"),
+    );
+    const response = await request(app)
+      .get("/apme/activity/scan-1")
+      .set("Authorization", "Bearer test-user");
+    expect(response.status).toBe(403);
+    expect(response.body).toEqual({ error: "Repository access denied" });
+    expect(mockHttpAuthCredentials).toHaveBeenCalledTimes(1);
   });
 
   it("merges persisted activity outcomes into GET activity detail", async () => {
@@ -1109,6 +1240,87 @@ describe("catalog-backend-module-apme router", () => {
     expect(body.file_overrides).toBeUndefined();
   });
 
+  it("scopes an explicit scan token to the authorized project as an override", async () => {
+    const fetchMock = jest.mocked(global.fetch);
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ operation_id: "scan-1" }), { status: 201 }),
+    );
+    await request(app)
+      .post("/apme/projects/proj-1/operation")
+      .set("X-SCM-Token", "explicit-token")
+      .send({
+        action: "check",
+        scm_token_repo_url: "https://github.com/acme/other",
+        scm_token_fallback: true,
+      })
+      .expect(201);
+    const body = fetchMock.mock.calls[0][1]?.body;
+    expect(JSON.parse(String(body))).toEqual({
+      action: "check",
+      scm_token: "explicit-token",
+      scm_token_repo_url: "https://github.com/acme/terrible-playbook",
+    });
+  });
+
+  it("binds the scan credential to the original URL of the authorized snapshot", async () => {
+    const authorizedRepo = "https://github.com/acme/./repo.git";
+    mockApmeService.getProject
+      .mockResolvedValueOnce({ repo_url: authorizedRepo, has_scm_token: false })
+      .mockResolvedValueOnce({
+        repo_url: "https://gitlab.example.com/another/repo",
+      });
+    const fetchMock = jest.mocked(global.fetch);
+    fetchMock
+      .mockReset()
+      .mockResolvedValueOnce(new Response(null, { status: 201 }));
+
+    await request(app)
+      .post("/apme/projects/proj-1/operation")
+      .send({ action: "check" })
+      .expect(201);
+
+    expect(mockApmeService.getProject).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toMatchObject({
+      scm_token: "test-token",
+      scm_token_repo_url: authorizedRepo,
+      scm_token_fallback: true,
+    });
+  });
+
+  it("leaves the stored project credential in charge of publishing through both routes", async () => {
+    mockApmeService.getProject.mockResolvedValue({
+      repo_url: "https://github.com/acme/terrible-playbook",
+      has_scm_token: true,
+    });
+    const fetchMock = jest.mocked(global.fetch);
+    fetchMock
+      .mockReset()
+      .mockResolvedValueOnce(new Response(null, { status: 200 }));
+    mockApmeService.submitRemediation.mockResolvedValueOnce({
+      branch_name: "remediation",
+    });
+    const body = { activity_id: "scan-1", create_pr: true };
+
+    await request(app)
+      .post("/apme/projects/proj-1/operation/submit")
+      .send(body)
+      .expect(200);
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual(body);
+    expect(fetchMock.mock.calls[0][1]?.headers).not.toHaveProperty(
+      "X-SCM-Token",
+    );
+
+    await request(app)
+      .post("/apme/projects/proj-1/submit")
+      .send(body)
+      .expect(200);
+    expect(mockApmeService.submitRemediation).toHaveBeenCalledWith(
+      "proj-1",
+      expect.objectContaining({ ...body, scm_token: undefined }),
+    );
+  });
+
   it("proxies operation subpaths to the Gateway", async () => {
     (global.fetch as jest.Mock).mockReset().mockResolvedValueOnce({
       ok: true,
@@ -1129,7 +1341,11 @@ describe("catalog-backend-module-apme router", () => {
     );
   });
 
-  it("proxies operations to a stored Gateway URL override", async () => {
+  it("proxies operations without SCM credentials to a stored Gateway URL override", async () => {
+    mockApmeService.getProject.mockResolvedValueOnce({
+      id: "proj-1",
+      repo_url: "https://no-integration.example.test/acme/repo.git",
+    });
     await portalSettingsStore.updateGlobalSettings({
       gatewayBaseUrl: "http://host.containers.internal:8080",
     });
@@ -1152,6 +1368,122 @@ describe("catalog-backend-module-apme router", () => {
     );
   });
 
+  it("omits the automatic clone token when starting a scan at an alternate Gateway", async () => {
+    await portalSettingsStore.updateGlobalSettings({
+      gatewayBaseUrl: "https://other-gateway.example.test",
+    });
+    const fetchMock = jest.mocked(global.fetch);
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ operation_id: "scan-1" }), { status: 201 }),
+    );
+    await request(app)
+      .post("/apme/projects/proj-1/operation")
+      .send({ action: "check" })
+      .expect(201);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://other-gateway.example.test/api/v1/projects/proj-1/operation",
+      expect.objectContaining({ body: JSON.stringify({ action: "check" }) }),
+    );
+    expect(fetchMock.mock.calls[0][1]?.headers).not.toHaveProperty(
+      "X-SCM-Token",
+    );
+  });
+
+  it.each(["", "/submit"])(
+    "rejects explicit clone and publishing credentials for an alternate Gateway (%s)",
+    async (suffix) => {
+      await portalSettingsStore.updateGlobalSettings({
+        gatewayBaseUrl: "https://other-gateway.example.test",
+      });
+      (global.fetch as jest.Mock).mockReset();
+
+      const response = await request(app)
+        .post(`/apme/projects/proj-1/operation${suffix}`)
+        .set("X-SCM-Token", "explicit-token")
+        .send(suffix ? { activity_id: "scan-1" } : { action: "check" });
+
+      expect(response.status).toBe(403);
+      expect(response.body.error).toMatch(/Gateway URL configured/);
+      expect(global.fetch).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    [undefined, "http://localhost:8080"],
+    [
+      "https://other-gateway.example.test",
+      "https://other-gateway.example.test",
+    ],
+  ])(
+    "makes the integration publish token optional at %s",
+    async (override, gateway) => {
+      if (override) {
+        await portalSettingsStore.updateGlobalSettings({
+          gatewayBaseUrl: override,
+        });
+      }
+      const fetchMock = jest.mocked(global.fetch);
+      fetchMock.mockReset();
+      fetchMock.mockResolvedValueOnce(
+        new Response(JSON.stringify({ branch_name: "apme/test" })),
+      );
+      await request(app)
+        .post("/apme/projects/proj-1/operation/submit")
+        .send({ activity_id: "scan-1" })
+        .expect(200);
+      const [url, init] = fetchMock.mock.calls[0];
+      expect(url).toBe(`${gateway}/api/v1/projects/proj-1/operation/submit`);
+      expect(JSON.parse(String(init?.body))).toEqual({
+        activity_id: "scan-1",
+        ...(override ? {} : { scm_token: "test-token" }),
+      });
+      if (override) {
+        expect(init?.headers).not.toHaveProperty("X-SCM-Token");
+      } else {
+        expect(init?.headers).toHaveProperty("X-SCM-Token", "test-token");
+        expect(init?.redirect).toBe("error");
+      }
+    },
+  );
+
+  it("skips Gateway dispatch if the client disconnects during project authorization", async () => {
+    let enteredLookup!: () => void;
+    let finishLookup!: (value: unknown) => void;
+    let disconnected!: () => void;
+    const lookingUp = new Promise<void>((resolve) => {
+      enteredLookup = resolve;
+    });
+    const closed = new Promise<void>((resolve) => {
+      disconnected = resolve;
+    });
+    mockApmeService.getProject.mockImplementationOnce(() => {
+      enteredLookup();
+      return new Promise((resolve) => {
+        finishLookup = resolve;
+      });
+    });
+    jest.mocked(global.fetch).mockReset();
+    const wrapped = express()
+      .use((_req, res, next) => {
+        res.once("close", disconnected);
+        next();
+      })
+      .use(app);
+    const pending = request(wrapped)
+      .post("/apme/projects/proj-1/operation")
+      .send({ action: "check" });
+    pending.end(() => {});
+    await lookingUp;
+    pending.abort();
+    await closed;
+    finishLookup({ repo_url: "https://github.com/acme/repo" });
+    // Let the handler resume after authorization. The response is already closed.
+    await new Promise((resolve) => setImmediate(resolve));
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
   it("rejects file_overrides on legacy submit (ADR-056)", async () => {
     const response = await request(app)
       .post("/apme/projects/proj-1/submit")
@@ -1165,6 +1497,10 @@ describe("catalog-backend-module-apme router", () => {
   });
 
   it("enriches project list rows with severity_breakdown from detail", async () => {
+    authorizeProjectOperation.mockResolvedValueOnce({
+      repo_url: "https://github.com/acme/demo",
+      has_scm_token: false,
+    });
     mockApmeService.getProjects.mockResolvedValueOnce([
       {
         id: "proj-1",

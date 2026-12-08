@@ -105,13 +105,10 @@ describe("DependenciesTab", () => {
     render(
       <MemoryRouter>
         <DependenciesTab
-          context={{
-            entity: {
-              apiVersion: "backstage.io/v1alpha1",
-              kind: "Component",
-              metadata: { name: "repo" },
-            },
-            repoUrl: null,
+          entity={{
+            apiVersion: "backstage.io/v1alpha1",
+            kind: "Component",
+            metadata: { name: "repo" },
           }}
         />
         <Location />

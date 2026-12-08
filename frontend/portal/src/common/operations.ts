@@ -2,7 +2,7 @@ import { createPermission } from "@backstage/plugin-permission-common";
 import {
   ansibleSettingsViewPermission,
   ansibleSettingsEditPermission,
-} from "@ansible/backstage-rhaap-common/permissions";
+} from "./permissions";
 
 /** Shared entitlement declaration; frontend and backend use the same contract. */
 export const apmeScanningPermission = createPermission({

@@ -19,6 +19,10 @@ import type { LoggerService } from "@backstage/backend-plugin-api";
 import { getApmeConfig } from "../common/index";
 import type { Config } from "@backstage/config";
 import { InputError } from "@backstage/errors";
+import {
+  requireScmCredentialGateway,
+  scmCredentialGateway,
+} from "../common/resolveGatewayBaseUrl";
 
 /**
  * Minimal request/response shapes so we do not depend on a single
@@ -30,6 +34,7 @@ export type OperationProxyRequest = {
   url: string;
   headers: IncomingHttpHeaders;
   body?: unknown;
+  aborted?: boolean;
   on?: (event: "aborted", listener: () => void) => unknown;
   off?: (event: "aborted", listener: () => void) => unknown;
 };
@@ -44,6 +49,7 @@ export type OperationProxyResponse = {
   off?: (event: "close" | "drain", listener: () => void) => unknown;
   writableEnded?: boolean;
   destroyed?: boolean;
+  closed?: boolean;
   /** Present when compression middleware is installed. */
   flushHeaders?: () => void;
   flush?: () => void;
@@ -92,6 +98,8 @@ export async function proxyProjectOperation(options: {
   /** Path after `/operation` (e.g. ``, `/approve`, `/events`). */
   operationSuffix: string;
   scmToken?: string;
+  scmTokenRepoUrl?: string;
+  scmTokenFallback?: boolean;
   /** User identity derived from Portal-authenticated credentials. */
   userEntityRef?: string;
   /** Effective Gateway URL (portal-settings override, else app-config). */
@@ -104,20 +112,28 @@ export async function proxyProjectOperation(options: {
     logger,
     projectId,
     operationSuffix,
-    scmToken,
+    scmToken: resolvedScmToken,
+    scmTokenRepoUrl,
+    scmTokenFallback,
     userEntityRef,
     gatewayBaseUrl,
   } = options;
-  const baseUrl = (gatewayBaseUrl ?? getApmeConfig(rootConfig).baseUrl).replace(
-    /\/$/,
-    "",
-  );
+  if (req.aborted || res.closed || res.destroyed) return;
+  const configBaseUrl = getApmeConfig(rootConfig).baseUrl;
+  const effectiveBaseUrl = gatewayBaseUrl ?? configBaseUrl;
+  const scmToken =
+    scmTokenFallback && !scmCredentialGateway(effectiveBaseUrl, configBaseUrl)
+      ? undefined
+      : resolvedScmToken;
+  const baseUrl = scmToken
+    ? requireScmCredentialGateway(effectiveBaseUrl, configBaseUrl)
+    : effectiveBaseUrl.replace(/\/$/, "");
   assertSafeOperationSuffix(operationSuffix);
   const targetPath = `/api/v1/projects/${encodeURIComponent(
     projectId,
   )}/operation${operationSuffix}`;
   const qs = req.url.includes("?") ? req.url.slice(req.url.indexOf("?")) : "";
-  const targetUrl = `${baseUrl.replace(/\/$/, "")}${targetPath}${qs}`;
+  const targetUrl = `${baseUrl}${targetPath}${qs}`;
 
   const headers: Record<string, string> = {
     Accept: req.headers.accept?.toString() || "application/json",
@@ -138,8 +154,16 @@ export async function proxyProjectOperation(options: {
       req.body && typeof req.body === "object" ? { ...req.body } : req.body;
     if (incoming && typeof incoming === "object") {
       delete (incoming as { file_overrides?: unknown }).file_overrides;
-      if (scmToken && !(incoming as { scm_token?: string }).scm_token) {
-        (incoming as { scm_token?: string }).scm_token = scmToken;
+      const payload = incoming as Record<string, unknown>;
+      delete payload.scm_token;
+      delete payload.scm_token_repo_url;
+      delete payload.scm_token_fallback;
+      if (scmToken) {
+        payload.scm_token = scmToken;
+        if (!operationSuffix) {
+          if (scmTokenRepoUrl) payload.scm_token_repo_url = scmTokenRepoUrl;
+          if (scmTokenFallback) payload.scm_token_fallback = true;
+        }
       }
       body = JSON.stringify(incoming);
       headers["Content-Type"] = "application/json";
@@ -165,10 +189,12 @@ export async function proxyProjectOperation(options: {
       headers,
       body,
       signal: controller.signal,
+      ...(scmToken ? { redirect: "error" as const } : {}),
     });
   } catch (error) {
     req.off?.("aborted", onRequestAborted);
     res.off?.("close", onResponseClosed);
+    if (controller.signal.aborted) return;
     throw error;
   }
 

@@ -24,7 +24,7 @@ export interface EntityQualityTabProps {
   initialCategoryFilter?: string;
 }
 
-/** Git-repository Quality tab with catalog entity context (ADR-010 composition). */
+/** Git-repository Quality tab with catalog entity context. */
 export const EntityQualityTab = ({
   entity,
   initialRuleFilter,

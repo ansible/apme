@@ -74,6 +74,7 @@ function WorkflowBody({ projectId }: Readonly<{ projectId: string }>) {
   const [collections, setCollections] = useState("");
   const [enableAi, setEnableAi] = useState(portalAiEnabled);
   const [autoApplyTier1, setAutoApplyTier1] = useState(false);
+  const [starting, setStarting] = useState(false);
   /** Remediation branch captured from the last successful createPR/push. */
   const [pushedBranchName, setPushedBranchName] = useState<string | null>(null);
 
@@ -132,7 +133,12 @@ function WorkflowBody({ projectId }: Readonly<{ projectId: string }>) {
 
   const handleStartScan = useCallback(async () => {
     setPushedBranchName(null);
-    await startScan();
+    setStarting(true);
+    try {
+      await startScan();
+    } finally {
+      setStarting(false);
+    }
   }, [startScan]);
 
   const workflowForPanel = useMemo(
@@ -255,7 +261,7 @@ function WorkflowBody({ projectId }: Readonly<{ projectId: string }>) {
           <Flex gap={{ default: "gapSm" }}>
             <Button
               variant="primary"
-              isDisabled={isRunning}
+              isDisabled={starting || isRunning}
               onClick={() => {
                 void handleStartScan();
               }}

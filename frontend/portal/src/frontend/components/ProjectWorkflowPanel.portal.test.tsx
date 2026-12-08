@@ -58,6 +58,7 @@ function workflowStub(
     setAttachOp: jest.fn(),
     opState: null,
     isRunning: false,
+    isStarting: false,
     isCancelling: false,
     operationActive: false,
     sessionTabVisible: false,

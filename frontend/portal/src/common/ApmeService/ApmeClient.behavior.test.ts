@@ -364,6 +364,8 @@ describe("ApmeClient request and response behavior", () => {
         ansibleVersion: " 2.18 ",
         enableAi: true,
         scmToken: "test-token",
+        scmTokenRepoUrl: "https://git.example.test/team/project",
+        scmTokenFallback: true,
         userIdentity: {
           userEntityRef: "user:default/alice",
           orgEntityRef: "group:default/team",
@@ -383,9 +385,81 @@ describe("ApmeClient request and response behavior", () => {
           action: "check",
           options: { enable_ai: true, ansible_version: "2.18" },
           scm_token: "test-token",
+          scm_token_repo_url: "https://git.example.test/team/project",
+          scm_token_fallback: true,
         }),
       }),
     );
+  });
+
+  it.each([
+    "https://untrusted-gateway.test",
+    "https://gateway.test/other-gateway",
+  ])(
+    "rejects SCM credentials for a Gateway override at %s",
+    async (baseUrl) => {
+      client.setResolveBaseUrl(async () => baseUrl);
+
+      await expect(
+        client.triggerScan("p", {
+          scmToken: "test-token",
+          scmTokenRepoUrl: "https://git.example.test/team/project",
+        }),
+      ).rejects.toThrow("SCM credentials require the Gateway URL configured");
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it("starts the scan at an alternate Gateway without the integration fallback", async () => {
+    client.setResolveBaseUrl(async () => "https://alternate-gateway.test");
+    respond({ operation_id: "op" });
+    await expect(
+      client.triggerScan("p", {
+        scmToken: "fixture-token",
+        scmTokenRepoUrl: "https://git.example.test/team/project",
+        scmTokenFallback: true,
+      }),
+    ).resolves.toMatchObject({ scanId: "op" });
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://alternate-gateway.test/api/v1/projects/p/operation",
+      expect.objectContaining({
+        body: JSON.stringify({
+          action: "check",
+          options: { enable_ai: false },
+        }),
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+  });
+
+  it("uses the alternate Gateway's credentials for an automatic publish fallback", async () => {
+    const baseUrl = "https://alternate-gateway.test";
+    client.setResolveBaseUrl(async () => baseUrl);
+    respond({ branch_name: "apme/fix" });
+    const body = { activity_id: "scan", scm_token: "integration-token" };
+    await client.submitRemediation("p", body, { scmTokenFallback: true });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      `${baseUrl}/api/v1/projects/p/operation/submit`,
+      expect.objectContaining({
+        body: JSON.stringify({ activity_id: "scan" }),
+      }),
+    );
+    await expect(client.submitRemediation("p", body)).rejects.toThrow(
+      "SCM credentials require the Gateway URL configured",
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects a scan or remediation token without a repository URL before transport", async () => {
+    const options = { scmToken: "fixture-token", scmTokenRepoUrl: " " };
+    await expect(client.triggerScan("p", options)).rejects.toThrow(
+      "A repository URL is required",
+    );
+    await expect(
+      client.triggerRemediate("p", undefined, options),
+    ).rejects.toThrow("A repository URL is required");
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("sends only the user header when no organization is supplied", async () => {
@@ -415,6 +489,7 @@ describe("ApmeClient request and response behavior", () => {
     await expect(
       client.triggerRemediate("p", [4, 8], {
         scmToken: " test-token ",
+        scmTokenRepoUrl: "https://git.example.test/team/project",
         ansibleVersion: " 2.18 ",
         enableAi: true,
       }),
@@ -431,6 +506,7 @@ describe("ApmeClient request and response behavior", () => {
             violation_ids: [4, 8],
           },
           scm_token: "test-token",
+          scm_token_repo_url: "https://git.example.test/team/project",
         }),
       }),
     );

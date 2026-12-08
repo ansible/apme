@@ -88,7 +88,7 @@ describe("interactive APME project authorization", () => {
   it("requires entitlement, mutation permission and catalog resource access", async () => {
     await expect(
       authorize()("project-1", credentials, true),
-    ).resolves.toBeUndefined();
+    ).resolves.toMatchObject({ repo_url: "https://github.com/acme/repo" });
     expect(entitlements.check).toHaveBeenCalledWith(
       "apme.scanning",
       credentials,
@@ -114,6 +114,36 @@ describe("interactive APME project authorization", () => {
       { credentials },
     );
   });
+  it("finds a legacy manual registration whose source URL ends in .git/", async () => {
+    const source = "url:https://github.com/acme/repo.git/";
+    getEntities.mockImplementation(async ({ filter }) => ({
+      items: filter[1][
+        "metadata.annotations.backstage.io/source-location"
+      ].includes(source)
+        ? [
+            {
+              ...entity,
+              metadata: {
+                ...entity.metadata,
+                annotations: {
+                  "backstage.io/source-location": source,
+                  "ansible.io/registration-method": "manual",
+                },
+              },
+            },
+          ]
+        : [],
+    }));
+    await expect(
+      authorizeRepository()(
+        "https://github.com/acme/repo",
+        "main",
+        credentials,
+        "register",
+      ),
+    ).resolves.toBeUndefined();
+  });
+
   it("does not require scan-create permission for reading operation state/events", async () => {
     await authorize()("project-1", credentials, false);
     expect(permissions.authorize).toHaveBeenCalledTimes(1);
@@ -130,7 +160,7 @@ describe("interactive APME project authorization", () => {
 
     await expect(
       authorize()("project-1", credentials, false),
-    ).resolves.toBeUndefined();
+    ).resolves.toMatchObject({ repo_url: "https://github.com/acme/repo" });
     expect(permissions.authorize).toHaveBeenCalledWith(
       [
         {
@@ -212,7 +242,7 @@ describe("interactive APME project authorization", () => {
     });
     await expect(
       authorize()("project-1", credentials, true),
-    ).resolves.toBeUndefined();
+    ).resolves.toMatchObject({ repo_url: "https://github.com/acme/repo" });
     expect(getEntities.mock.calls[0][0].filter[0]).not.toHaveProperty(
       "metadata.namespace",
     );
@@ -236,7 +266,7 @@ describe("interactive APME project authorization", () => {
     });
     await expect(
       authorizeMulti("project-1", credentials, true),
-    ).resolves.toBeUndefined();
+    ).resolves.toMatchObject({ repo_url: "https://github.com/acme/repo" });
     expect(permissions.authorize).toHaveBeenCalledTimes(2);
   });
   it("does not authorize a catalog subject after manual tracking was stopped", async () => {

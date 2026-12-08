@@ -73,15 +73,13 @@ def _snapshot_mock(
     "collection_uses_source", [False, True], ids=["url-in-name", "url-in-source"]
 )
 @pytest.mark.parametrize(  # type: ignore[untyped-decorator]
-    "override,project_token,expected,operation_token,source_origin",
+    "override,project_token,expected,source_origin",
     [
-        (None, "project", "project", None, "git.example"),
-        ("separate", "project", "separate", None, "git.example"),
-        ("", "project", "project", None, "git.example"),
-        (None, None, "deployment", None, "git.example"),
-        (None, "project", "operation", "operation", "git.example"),
-        ("separate", "project", "separate", "operation", "git.example"),
-        ("separate", "project", None, None, "other.example"),
+        (None, "project", "project", "git.example"),
+        ("separate", "project", "separate", "git.example"),
+        ("", "project", "project", "git.example"),
+        (None, None, "deployment", "git.example"),
+        ("separate", "project", None, "other.example"),
     ],
 )
 async def test_credentials_and_dependency_layout(
@@ -90,7 +88,6 @@ async def test_credentials_and_dependency_layout(
     override: str | None,
     project_token: str | None,
     expected: str | None,
-    operation_token: str | None,
     source_origin: str,
     collection_uses_source: bool,
 ) -> None:
@@ -102,7 +99,6 @@ async def test_credentials_and_dependency_layout(
         override: Requirement credential.
         project_token: Project clone credential.
         expected: Credential used to fetch dependencies.
-        operation_token: Effective project clone credential.
         source_origin: Git dependency hostname.
         collection_uses_source: Put the Git collection URL in its source field.
     """
@@ -165,9 +161,7 @@ roles:
             (root / "tasks/main.yml").write_text("- ansible.builtin.debug:\n    msg: hello\n")
 
     monkeypatch.setattr(git, "git_snapshot", _snapshot_mock(fetch))
-    result = await git.resolve_git_requirements(
-        "project", str(tmp_path), repo_url="https://git.example/project", scm_token=operation_token
-    )
+    result = await git.resolve_git_requirements("project", str(tmp_path), repo_url="https://git.example/project")
     assert calls == [(collection_url, "v1", expected), (role_url, "main", expected)]
     assert {f.path for f in result} == {
         "ansible_collections/demo/custom/galaxy.yml",
@@ -783,13 +777,18 @@ async def test_clone_origin_controls_credentials_after_project_url_change(
         tmp_path: Disposable project directory.
         monkeypatch: Isolated dependency overrides.
     """
-    (tmp_path / "requirements.yml").write_text("roles:\n- src: git+https://new.example/role.git\n")
+    (tmp_path / "requirements.yml").write_text(
+        "roles:\n- src: git+https://old.example/old-role.git\n- src: git+https://new.example/new-role.git\n"
+    )
     db = SimpleNamespace(
         get=AsyncMock(
             side_effect=[
                 SimpleNamespace(enabled=True),
                 SimpleNamespace(
-                    requirements_token=None, scm_token=None, repo_url="https://new.example/project", scm_provider=None
+                    requirements_token="new-requirements",
+                    scm_token="new-project",
+                    repo_url="https://new.example/project",
+                    scm_provider=None,
                 ),
             ]
         )
@@ -814,8 +813,9 @@ async def test_clone_origin_controls_credentials_after_project_url_change(
 
     monkeypatch.setattr(git, "get_session", session)
     monkeypatch.setattr(git, "git_snapshot", _snapshot_mock(fetch))
-    await git.resolve_git_requirements("p", str(tmp_path), repo_url="https://old.example/project", scm_token="secret")
-    assert seen == [(None, None)]
+    monkeypatch.setenv("APME_SCM_TOKEN", "deployment")
+    await git.resolve_git_requirements("p", str(tmp_path), repo_url="https://old.example/project")
+    assert seen == [(None, None), (None, None)]
 
 
 def test_collection_metadata_rejects_alias_graph(tmp_path: Path) -> None:
@@ -849,7 +849,9 @@ async def test_requirement_rejects_alias_graph_before_fetch(
         get=AsyncMock(
             side_effect=[
                 SimpleNamespace(enabled=True),
-                SimpleNamespace(requirements_token=None, scm_token=None, scm_provider=None),
+                SimpleNamespace(
+                    requirements_token=None, scm_token=None, scm_provider=None, repo_url="https://git.example/project"
+                ),
             ]
         )
     )

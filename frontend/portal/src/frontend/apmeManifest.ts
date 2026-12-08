@@ -8,8 +8,8 @@ import {
   apmeSettingsGetOperation,
   apmeSettingsSaveOperation,
 } from "../common/operations";
-import { EXPERIENCE_IDS, CONTENT_TYPES } from "@ansible/portal-extension-api";
-import { ansibleSettingsViewPermission } from "@ansible/backstage-rhaap-common/permissions";
+import { CONTENT_TYPES } from "@ansible/portal-extension-api";
+import { ansibleSettingsViewPermission } from "../common/permissions";
 
 /**
  * The host contract version APME was built against.
@@ -17,25 +17,7 @@ import { ansibleSettingsViewPermission } from "@ansible/backstage-rhaap-common/p
  */
 export const APME_API_VERSION = "0.1.0";
 
-/**
- * APME plugin manifest — declares every capability this plugin contributes
- * to the Automation Portal.
- *
- * APME (Ansible Policy and Modernization Engine) adds quality assessment,
- * lifecycle management, and dependency analysis to playbook repositories.
- *
- * ### Migration note (ANSTRAT-2497)
- * This manifest replaces the ADR-010 `gitRepositoriesExtensionsApiRef` contract.
- * Previously APME registered its tabs by implementing `GitRepositoriesExtensionsApi`
- * and registering via Backstage's DI factory system. The portal SDK replaces that
- * with a declarative manifest + `registerManifest()` call at plugin load time.
- *
- * ### Slot targets
- * `targetSlot` values mirror the named slots declared in `portal-extension-host`'s
- * `ExperienceSlot` for the playbook-repository entity page and list page.
- * Phase 6 (ANSTRAT-2497): slot-based activation replaces the current direct-render
- * wiring once NFS mount point design with Ganesh is complete.
- */
+/** Capability and operation metadata consumed by the Portal SDK blueprints in ./alpha. */
 export const apmeManifest: PluginManifest = {
   id: "apme",
   version: "1.0.0",
@@ -47,7 +29,6 @@ export const apmeManifest: PluginManifest = {
     {
       id: "apme.quality-assessment",
       ownerPlugin: "apme",
-      experienceId: EXPERIENCE_IDS.CONTENT_QUALITY,
       displayName: "Repository Quality Assessment",
       description:
         "Content quality scanning, violation review, and activity history for playbook repositories. " +
@@ -79,7 +60,7 @@ export const apmeManifest: PluginManifest = {
           order: 10,
           launches: {
             type: "slot",
-            targetSlot: "repository-list.fleet-quality-tab",
+            targetSlot: "catalog.tabs",
           },
         },
         // Entity detail: Quality tab (violations breakdown)
@@ -92,7 +73,7 @@ export const apmeManifest: PluginManifest = {
           order: 10,
           launches: {
             type: "slot",
-            targetSlot: "repository-detail.quality-tab",
+            targetSlot: "entity.detail.tabs",
           },
         },
         // Entity detail: Quality Activity tab (scan history)
@@ -105,7 +86,7 @@ export const apmeManifest: PluginManifest = {
           order: 15,
           launches: {
             type: "slot",
-            targetSlot: "repository-detail.quality-activity-tab",
+            targetSlot: "entity.detail.tabs",
           },
         },
         // Entity detail: Overview sidebar quality summary card
@@ -118,7 +99,7 @@ export const apmeManifest: PluginManifest = {
           order: 10,
           launches: {
             type: "slot",
-            targetSlot: "repository-detail.overview-quality-card",
+            targetSlot: "entity.overview.secondary",
           },
         },
         // Catalog list: Violations count column
@@ -131,20 +112,20 @@ export const apmeManifest: PluginManifest = {
           order: 10,
           launches: {
             type: "slot",
-            targetSlot: "repository-catalog.violations-column",
+            targetSlot: "catalog.table.columns",
           },
         },
-        // Catalog list: Run quality scan kebab item + deregister (row-level)
         {
-          id: "apme.quality-assessment.catalog-row-actions",
+          id: "apme.quality-assessment.catalog-scan-action",
           kind: "catalog-item-action",
           surface: "catalog-item",
           appliesToContentTypes: [CONTENT_TYPES.PLAYBOOK_REPOSITORY],
-          label: "Quality actions",
+          label: "Scan for quality issues",
           order: 10,
+          requiredPermission: apmeQualityScanOperation.permission,
           launches: {
-            type: "slot",
-            targetSlot: "repository-catalog.row-actions",
+            type: "operation",
+            operationId: apmeQualityScanOperation.id,
           },
         },
       ],
@@ -156,7 +137,6 @@ export const apmeManifest: PluginManifest = {
     {
       id: "apme.quality-settings",
       ownerPlugin: "apme",
-      experienceId: EXPERIENCE_IDS.CONTENT_QUALITY,
       displayName: "Repository Quality Settings",
       description:
         "Quality rule configuration and AI provider settings for APME scanning. " +
@@ -172,7 +152,7 @@ export const apmeManifest: PluginManifest = {
           order: 15,
           launches: {
             type: "slot",
-            targetSlot: "repository-list.quality-settings-tab",
+            targetSlot: "catalog.tabs",
           },
           requiredPermission: {
             permission: ansibleSettingsViewPermission,
@@ -188,7 +168,6 @@ export const apmeManifest: PluginManifest = {
     {
       id: "apme.repository-lifecycle",
       ownerPlugin: "apme",
-      experienceId: EXPERIENCE_IDS.CONTENT_AUTHORING,
       displayName: "Repository Lifecycle",
       description:
         "Register new repositories with the Portal for APME quality scanning, " +
@@ -213,37 +192,35 @@ export const apmeManifest: PluginManifest = {
           label: "Add repository",
           order: 10,
           launches: {
-            // Launches the add-repository scaffolder template.
-            // Phase 6: workflowId maps to a registered scaffolder workflow.
             type: "workflow",
             workflowId: "apme.add-repository",
           },
           requiredPermission: apmeRepositoryRegisterPermission,
         },
-        // Entity detail: Deregister dialog (survives menu close)
         {
-          id: "apme.repository-lifecycle.deregister-overlay",
-          kind: "overlay",
+          id: "apme.repository-lifecycle.deregister-action",
+          kind: "entity-action",
           surface: "entity-page",
-          appliesToContentTypes: [CONTENT_TYPES.PLAYBOOK_REPOSITORY],
           label: "Deregister repository",
-          order: 10,
+          order: 20,
+          appliesToContentTypes: [CONTENT_TYPES.PLAYBOOK_REPOSITORY],
+          requiredPermission: apmeRepositoryDeregisterOperation.permission,
           launches: {
             type: "operation",
-            operationId: "apme.repository.deregister",
+            operationId: apmeRepositoryDeregisterOperation.id,
           },
         },
-        // Catalog list: Deregister dialog overlay (outside kebab)
         {
-          id: "apme.repository-lifecycle.catalog-deregister-overlay",
-          kind: "overlay",
+          id: "apme.repository-lifecycle.catalog-deregister-action",
+          kind: "catalog-item-action",
           surface: "catalog-item",
-          appliesToContentTypes: [CONTENT_TYPES.PLAYBOOK_REPOSITORY],
           label: "Deregister repository",
-          order: 10,
+          order: 20,
+          appliesToContentTypes: [CONTENT_TYPES.PLAYBOOK_REPOSITORY],
+          requiredPermission: apmeRepositoryDeregisterOperation.permission,
           launches: {
             type: "operation",
-            operationId: "apme.repository.deregister",
+            operationId: apmeRepositoryDeregisterOperation.id,
           },
         },
       ],
@@ -255,7 +232,6 @@ export const apmeManifest: PluginManifest = {
     {
       id: "apme.dependencies",
       ownerPlugin: "apme",
-      experienceId: EXPERIENCE_IDS.CONTENT_AUTHORING,
       displayName: "Repository Dependencies",
       description:
         "Dependency analysis for playbook repositories — shows resolved " +
@@ -271,7 +247,7 @@ export const apmeManifest: PluginManifest = {
           order: 16,
           launches: {
             type: "slot",
-            targetSlot: "repository-detail.dependencies-tab",
+            targetSlot: "entity.detail.tabs",
           },
         },
       ],

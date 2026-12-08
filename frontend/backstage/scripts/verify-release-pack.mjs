@@ -3,10 +3,16 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { releaseArtifactFiles } from "./release-artifacts.mjs";
 
 const root = resolve(import.meta.dirname, "../../..");
 const artifactsDir = join(root, "dist/ui-packages");
-const { values } = parseArgs({ options: { version: { type: "string" } } });
+const { values } = parseArgs({
+    options: {
+        version: { type: "string" },
+        "with-portal": { type: "boolean", default: false },
+    },
+});
 if (!values.version || !/^\d+\.\d+\.\d+$/.test(values.version))
     throw new Error("Expected a stable release version in X.Y.Z format");
 
@@ -25,15 +31,10 @@ if (
     throw new Error(
         "Release manifest version, mode, or source commit is incorrect",
     );
-const expectedPackages = new Map([
-    ["@apme/client", `apme-client-${values.version}.tgz`],
-    ["@apme/ui-workflow", `apme-ui-workflow-${values.version}.tgz`],
-    ["@apme/backstage-plugin", `apme-backstage-plugin-${values.version}.tgz`],
-    [
-        "@apme/backstage-plugin-backend",
-        `apme-backstage-plugin-backend-${values.version}.tgz`,
-    ],
-]);
+const expectedPackages = releaseArtifactFiles(
+    values.version,
+    values["with-portal"],
+);
 if (
     !Array.isArray(manifest.artifacts) ||
     manifest.artifacts.length !== expectedPackages.size

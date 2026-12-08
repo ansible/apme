@@ -91,14 +91,13 @@ describe("host transports", () => {
     await act(() => result.current.start("check", { assess_pause: true }));
     expect(fetch).toHaveBeenCalledWith(
       "https://portal.test/api/catalog/apme/projects/team%2Frepo/operation",
-      expect.objectContaining({
-        method: "POST",
-        body: JSON.stringify({
-          action: "check",
-          options: { assess_pause: true },
-        }),
-      }),
+      expect.objectContaining({ method: "POST" }),
     );
+    expect(JSON.parse(String(fetch.mock.calls[0]?.[1]?.body))).toEqual({
+      action: "check",
+      start_request_id: expect.stringMatching(/^[0-9a-f]{32}$/),
+      options: { assess_pause: true },
+    });
   });
 
   it("does not fall back around a denied Portal request", async () => {

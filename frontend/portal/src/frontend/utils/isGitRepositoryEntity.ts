@@ -23,3 +23,11 @@ export function isGitRepositoryEntity(entity: Entity): boolean {
     entity.spec?.type === "git-repository"
   );
 }
+
+/** Only manually registered repositories are eligible for deregistration. */
+export function isManuallyRegisteredRepository(entity: Entity): boolean {
+  return (
+    isGitRepositoryEntity(entity) &&
+    entity.metadata.annotations?.["ansible.io/registration-method"] === "manual"
+  );
+}
