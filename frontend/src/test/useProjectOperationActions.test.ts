@@ -62,8 +62,8 @@ describe("useProjectOperationActions start payload", () => {
     const { result } = renderHook(() => useProjectOperationActions("proj-1"));
 
     const start = result.current.start("check");
-    const signal = vi.mocked(fetch).mock.calls[0][1]?.signal;
-    const body = JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body));
+    const signal = vi.mocked(fetch).mock.calls[0]?.[1]?.signal;
+    const body = JSON.parse(String(vi.mocked(fetch).mock.calls[0]?.[1]?.body));
     const outcome = expect(start).rejects.toMatchObject({
       message: "Timed out waiting for the Gateway to start the operation.",
       requestId: body.start_request_id,
