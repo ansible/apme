@@ -1968,7 +1968,7 @@
         "type": "object"
       },
       "PythonPackageRefSchema": {
-        "description": "A Python package discovered in a project's session venv.\n\nAttributes:\n    name: PyPI package name.\n    version: Installed version string.\n    license: SPDX license identifier or name from package metadata.\n    supplier: Author/maintainer from package metadata.\n    license_status: Open-source classification for legal-risk display.",
+        "description": "A Python package discovered in a project's session venv.\n\nAttributes:\n    name: Python distribution name. The package index it was resolved\n        from is not recorded; consumers that need index-private packages\n        must verify them against their own package configuration.\n    version: Installed version string.\n    license: SPDX license identifier or name from package metadata.\n    supplier: Author/maintainer from package metadata.\n    license_status: Open-source classification for legal-risk display.",
         "properties": {
           "license": {
             "default": "",
