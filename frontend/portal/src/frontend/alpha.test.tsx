@@ -27,6 +27,7 @@ import {
   contributionRegistry,
   portalOperationsApiRef,
   portalEntitlementsApiRef,
+  portalTemplatesRouteRef,
 } from "@ansible/portal-extension-api";
 import apmePlugin from "./alpha";
 import { apmeApiRef } from "./api/ApmeApi";
@@ -244,6 +245,11 @@ describe("APME NFS entry point", () => {
     const before = contributionRegistry.getManifests();
     await renderTestApp({
       features: [
+        createFrontendPlugin({
+          pluginId: "automation-content",
+          externalRoutes: { templates: portalTemplatesRouteRef },
+          extensions: [],
+        }),
         createFrontendPlugin({
           pluginId: "portal",
           extensions: [

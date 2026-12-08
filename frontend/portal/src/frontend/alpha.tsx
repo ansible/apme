@@ -24,6 +24,7 @@ import {
 } from "@ansible/portal-extension-api/alpha";
 import { apmeApiFactory } from "./api/apmeApiFactory";
 import { apmeManifest } from "./apmeManifest";
+import { apmeTemplatesRouteRef } from "./routes";
 import { normalizeRepoUrlFromEntity } from "../common/repositoryIdentity";
 import { apmeScanningEntitlement } from "../common/operations";
 import AssessmentIcon from "@material-ui/icons/Assessment";
@@ -130,6 +131,7 @@ export const apmeScanAction = EntityActionBlueprint.make({
 
 const apmePlugin: FrontendPlugin = createFrontendPlugin({
   pluginId: "apme",
+  externalRoutes: { templates: apmeTemplatesRouteRef },
   extensions: [
     PageBlueprint.make({
       name: "content-quality",

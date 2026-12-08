@@ -600,7 +600,9 @@ class PythonPackageRefSchema(BaseModel):  # type: ignore[misc]
     """A Python package discovered in a project's session venv.
 
     Attributes:
-        name: PyPI package name.
+        name: Python distribution name. The package index it was resolved
+            from is not recorded; consumers that need index-private packages
+            must verify them against their own package configuration.
         version: Installed version string.
         license: SPDX license identifier or name from package metadata.
         supplier: Author/maintainer from package metadata.

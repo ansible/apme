@@ -11,7 +11,7 @@ import {
   useState,
   type KeyboardEvent,
 } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   Box,
   Button,
@@ -24,7 +24,13 @@ import {
 import CheckCircleOutlineIcon from "@material-ui/icons/CheckCircleOutline";
 import HelpOutlineIcon from "@material-ui/icons/HelpOutline";
 import RefreshIcon from "@material-ui/icons/Refresh";
+import { useRouteRef } from "@backstage/frontend-plugin-api";
+import { useApi } from "@backstage/core-plugin-api";
+import { catalogApiRef } from "@backstage/plugin-catalog-react";
+import { useAsync } from "react-use";
 import type { EntityContributionContext } from "@ansible/portal-extension-api/alpha";
+import type { ProjectDependencies } from "../../../common/types";
+import { apmeTemplatesRouteRef } from "../../routes";
 import { useApmeProjectContext } from "../../hooks/useApmeProjectContext";
 import { ApmeUnavailable } from "../ApmeUnavailable";
 import {
@@ -89,6 +95,122 @@ type ModalTarget = {
   subtitle?: string;
   violations: ReturnType<typeof violationsForCollection>;
 } | null;
+
+const EE_BUILDER_TEMPLATE =
+  "ansible-execution-environment-builder-start-from-scratch";
+
+/** PEP 503 normalized distribution name (e.g. "Ansible_Core" -> "ansible-core"). */
+function normalizePythonDistName(name: string): string {
+  return name.toLowerCase().replace(/[-_.]+/g, "-");
+}
+
+/** Packages to pin in the wizard. ansible-core is excluded because the base
+ * image supplies the Ansible runtime; pinning the scanner's copy would
+ * override the runtime selected in the wizard's base-image step. */
+function pythonPackagesToPin(dependencies: ProjectDependencies) {
+  return dependencies.python_packages.filter(
+    ({ name }) => normalizePythonDistName(name) !== "ansible-core",
+  );
+}
+
+/** Wizard guidance for what the scan handoff cannot express on its own. */
+export function eeBuilderGuidance(dependencies: ProjectDependencies): string {
+  const pinned = pythonPackagesToPin(dependencies);
+  return [
+    dependencies.collections.length > 0
+      ? "Private or Git collections may need an install source in the wizard."
+      : undefined,
+    pinned.length > 0
+      ? "Python pins are name and version only; private packages may need the builder's package index."
+      : undefined,
+    pinned.length !== dependencies.python_packages.length
+      ? "ansible-core is not pinned; the base image selects the Ansible runtime."
+      : undefined,
+  ]
+    .filter((part) => part !== undefined)
+    .join(" ");
+}
+
+function BuildExecutionEnvironmentButton({
+  dependencies,
+}: {
+  dependencies: ProjectDependencies;
+}) {
+  const templatesPath = useRouteRef(apmeTemplatesRouteRef)?.();
+  const navigate = useNavigate();
+  const catalog = useApi(catalogApiRef);
+  // useAsync has no retry; bumping this counter re-runs the lookup effect.
+  const [lookupAttempt, setLookupAttempt] = useState(0);
+  const { value: template, error: templateError } = useAsync(
+    async () =>
+      templatesPath
+        ? catalog.getEntityByRef(`template:default/${EE_BUILDER_TEMPLATE}`)
+        : undefined,
+    [catalog, templatesPath, lookupAttempt],
+  );
+  if (!templatesPath) return null;
+  if (templateError) {
+    return (
+      <Tooltip title="The EE Builder template lookup failed. Select to retry.">
+        <Button
+          size="small"
+          variant="outlined"
+          color="primary"
+          startIcon={<RefreshIcon />}
+          onClick={() => setLookupAttempt((attempt) => attempt + 1)}
+        >
+          Retry template lookup
+        </Button>
+      </Tooltip>
+    );
+  }
+  if (!template) return null;
+
+  const openBuilder = () => {
+    // APME records discovery provenance. The user can select an install source in the wizard.
+    const collections = dependencies.collections.map(({ fqcn, version }) => ({
+      name: fqcn,
+      version: version || undefined,
+    }));
+    const pythonRequirements = pythonPackagesToPin(dependencies).map(
+      ({ name, version }) => (version ? `${name}==${version}` : name),
+    );
+
+    navigate(
+      `${templatesPath}/create/templates/default/${EE_BUILDER_TEMPLATE}`,
+      {
+        state: {
+          initialFormData: {
+            collections,
+            ...(pythonRequirements.length > 0 && {
+              advancedConfiguration: {
+                specifyRequirements: true,
+                pythonRequirements,
+              },
+            }),
+            publishAndBuild: {
+              publishToSCM: true,
+              buildExecutionEnvironment: true,
+            },
+          },
+        },
+      },
+    );
+  };
+
+  return (
+    <Tooltip title={eeBuilderGuidance(dependencies)}>
+      <Button
+        size="small"
+        variant="outlined"
+        color="primary"
+        onClick={openBuilder}
+      >
+        Build execution environment
+      </Button>
+    </Tooltip>
+  );
+}
 
 export type DependenciesTabProps = Pick<EntityContributionContext, "entity">;
 
@@ -212,6 +334,7 @@ export const DependenciesTab = ({ entity }: DependenciesTabProps) => {
       <Box
         display="flex"
         alignItems="center"
+        flexWrap="wrap"
         style={{ gap: 10, marginBottom: 6 }}
       >
         <Typography style={{ fontSize: 13 }}>
@@ -221,6 +344,9 @@ export const DependenciesTab = ({ entity }: DependenciesTabProps) => {
           <strong>{pythonPkgs.length}</strong> Python package
           {pythonPkgs.length !== 1 ? "s" : ""}
         </Typography>
+        {(collections.length > 0 || pythonPkgs.length > 0) && (
+          <BuildExecutionEnvironmentButton dependencies={ctx.dependencies} />
+        )}
       </Box>
 
       <Box

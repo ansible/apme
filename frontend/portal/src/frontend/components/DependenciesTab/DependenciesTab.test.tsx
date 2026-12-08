@@ -1,5 +1,14 @@
 import "@testing-library/jest-dom";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { catalogApiRef } from "@backstage/plugin-catalog-react";
+import { TestApiProvider } from "@backstage/test-utils";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import type { Violation } from "../../../common/types";
 import {
@@ -7,7 +16,14 @@ import {
   type ApmeProjectContext,
 } from "../../hooks/useApmeProjectContext";
 import { MOCK_PROJECTS } from "../../api/mock/fixtures";
-import { DependenciesTab } from "./DependenciesTab";
+import { DependenciesTab, eeBuilderGuidance } from "./DependenciesTab";
+
+const mockTemplatesRoute = jest.fn();
+const mockGetEntityByRef = jest.fn();
+jest.mock("@backstage/frontend-plugin-api", () => ({
+  ...jest.requireActual("@backstage/frontend-plugin-api"),
+  useRouteRef: () => mockTemplatesRoute(),
+}));
 
 jest.mock("../../hooks/useApmeProjectContext", () => ({
   useApmeProjectContext: jest.fn(),
@@ -55,7 +71,13 @@ jest.mock("../ViolationDetailModal", () => ({
 }));
 
 function Location() {
-  return <output data-testid="location">{useLocation().search}</output>;
+  const { pathname, search, state } = useLocation();
+  return (
+    <>
+      <output data-testid="location">{pathname + search}</output>
+      <output data-testid="navigation-state">{JSON.stringify(state)}</output>
+    </>
+  );
 }
 
 describe("DependenciesTab", () => {
@@ -81,6 +103,8 @@ describe("DependenciesTab", () => {
   };
   beforeEach(() => {
     jest.clearAllMocks();
+    mockTemplatesRoute.mockReturnValue(undefined);
+    mockGetEntityByRef.mockResolvedValue({ kind: "Template" });
     mockAcknowledged.mockReturnValue(false);
     state = {
       repoUrl: null,
@@ -103,16 +127,20 @@ describe("DependenciesTab", () => {
   });
   const mount = () =>
     render(
-      <MemoryRouter>
-        <DependenciesTab
-          entity={{
-            apiVersion: "backstage.io/v1alpha1",
-            kind: "Component",
-            metadata: { name: "repo" },
-          }}
-        />
-        <Location />
-      </MemoryRouter>,
+      <TestApiProvider
+        apis={[[catalogApiRef, { getEntityByRef: mockGetEntityByRef }]]}
+      >
+        <MemoryRouter>
+          <DependenciesTab
+            entity={{
+              apiVersion: "backstage.io/v1alpha1",
+              kind: "Component",
+              metadata: { name: "repo" },
+            }}
+          />
+          <Location />
+        </MemoryRouter>
+      </TestApiProvider>,
     );
   const dependencies = () => {
     state.dependencies = {
@@ -169,6 +197,196 @@ describe("DependenciesTab", () => {
     mount();
     expect(screen.getByText("No collections detected")).toBeInTheDocument();
     expect(screen.getByText("No Python packages detected")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Build execution environment" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("opens Portal EE Builder with every collection and Python package from the scan", async () => {
+    dependencies();
+    mockTemplatesRoute.mockReturnValue(() => "/self-service");
+    state.dependencies!.collections.push({
+      fqcn: "namespace.transitive",
+      version: "",
+      source: "dependency",
+    });
+    state.dependencies!.python_packages.push({ name: "unpinned", version: "" });
+    mount();
+
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Build execution environment",
+      }),
+    );
+
+    expect(screen.getByTestId("location")).toHaveTextContent(
+      "/self-service/create/templates/default/ansible-execution-environment-builder-start-from-scratch",
+    );
+    expect(
+      JSON.parse(screen.getByTestId("navigation-state").textContent!),
+    ).toEqual({
+      initialFormData: {
+        collections: [
+          { name: "community.general", version: "9.0" },
+          { name: "ansible.posix", version: "1.5" },
+          { name: "namespace.transitive" },
+        ],
+        advancedConfiguration: {
+          specifyRequirements: true,
+          pythonRequirements: [
+            "requests==1.0",
+            "safe-package==2.0",
+            "unpinned",
+          ],
+        },
+        publishAndBuild: {
+          publishToSCM: true,
+          buildExecutionEnvironment: true,
+        },
+      },
+    });
+  });
+
+  it("hides the build action when Portal Templates is unavailable", () => {
+    dependencies();
+    mount();
+    expect(
+      screen.queryByRole("button", { name: "Build execution environment" }),
+    ).not.toBeInTheDocument();
+    expect(mockGetEntityByRef).not.toHaveBeenCalled();
+  });
+
+  it("hides the build action when the EE template is unavailable", async () => {
+    dependencies();
+    mockTemplatesRoute.mockReturnValue(() => "/self-service");
+    mockGetEntityByRef.mockResolvedValue(undefined);
+    mount();
+    await waitFor(() =>
+      expect(mockGetEntityByRef).toHaveBeenCalledWith(
+        "template:default/ansible-execution-environment-builder-start-from-scratch",
+      ),
+    );
+    expect(
+      screen.queryByRole("button", { name: "Build execution environment" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("recovers from a rejected catalog lookup instead of hiding the action", async () => {
+    dependencies();
+    mockTemplatesRoute.mockReturnValue(() => "/self-service");
+    mockGetEntityByRef
+      .mockRejectedValueOnce(new Error("catalog unavailable"))
+      .mockResolvedValue({ kind: "Template" });
+    mount();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Retry template lookup" }),
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Build execution environment",
+      }),
+    );
+    expect(mockGetEntityByRef).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId("location")).toHaveTextContent(
+      "/self-service/create/templates/default/ansible-execution-environment-builder-start-from-scratch",
+    );
+  });
+
+  it("does not pin the scanner's ansible-core as a Python requirement", async () => {
+    dependencies();
+    mockTemplatesRoute.mockReturnValue(() => "/self-service");
+    state.dependencies!.python_packages.unshift(
+      { name: "ansible-core", version: "2.18.3" },
+      { name: "Ansible_Core", version: "2.17.0" },
+    );
+    mount();
+
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Build execution environment",
+      }),
+    );
+
+    expect(
+      JSON.parse(screen.getByTestId("navigation-state").textContent!)
+        .initialFormData.advancedConfiguration.pythonRequirements,
+    ).toEqual(["requests==1.0", "safe-package==2.0"]);
+  });
+
+  it("hands off a Python-only inventory to the wizard", async () => {
+    dependencies();
+    state.dependencies!.collections = [];
+    mockTemplatesRoute.mockReturnValue(() => "/self-service");
+    mount();
+
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Build execution environment",
+      }),
+    );
+
+    expect(
+      JSON.parse(screen.getByTestId("navigation-state").textContent!),
+    ).toEqual({
+      initialFormData: {
+        collections: [],
+        advancedConfiguration: {
+          specifyRequirements: true,
+          pythonRequirements: ["requests==1.0", "safe-package==2.0"],
+        },
+        publishAndBuild: {
+          publishToSCM: true,
+          buildExecutionEnvironment: true,
+        },
+      },
+    });
+  });
+
+  describe("eeBuilderGuidance", () => {
+    it("warns about collection sources and Python pins", () => {
+      dependencies();
+      expect(eeBuilderGuidance(state.dependencies!)).toBe(
+        "Private or Git collections may need an install source in the wizard. " +
+          "Python pins are name and version only; private packages may need the builder's package index.",
+      );
+    });
+
+    it("covers Python-only inventories", () => {
+      dependencies();
+      const pythonOnly = { ...state.dependencies!, collections: [] };
+      expect(eeBuilderGuidance(pythonOnly)).toBe(
+        "Python pins are name and version only; private packages may need the builder's package index.",
+      );
+    });
+
+    it("notes that the base image selects the ansible-core runtime", () => {
+      dependencies();
+      const withCore = {
+        ...state.dependencies!,
+        python_packages: [
+          { name: "ansible-core", version: "2.18.3" },
+          { name: "requests", version: "1.0" },
+        ],
+      };
+      expect(eeBuilderGuidance(withCore)).toBe(
+        "Private or Git collections may need an install source in the wizard. " +
+          "Python pins are name and version only; private packages may need the builder's package index. " +
+          "ansible-core is not pinned; the base image selects the Ansible runtime.",
+      );
+    });
+
+    it("returns no guidance for an empty inventory", () => {
+      dependencies();
+      expect(
+        eeBuilderGuidance({
+          ...state.dependencies!,
+          collections: [],
+          python_packages: [],
+        }),
+      ).toBe("");
+    });
   });
 
   it("renders both dependency tables, source labels, and violation summaries", () => {
