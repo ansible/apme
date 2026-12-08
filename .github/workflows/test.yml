@@ -247,7 +247,9 @@ jobs:
           fi
 
   # Keep the `ui` job ID/name for required branch protection.
-  # Shared BUI harness smoke only; real RHDH/Portal host acceptance stays #833.
+  # Shared BUI harness smoke plus the standalone SPA build (same `npm run
+  # build` as containers/ui/Dockerfile, which only runs post-merge);
+  # real RHDH/Portal host acceptance stays #833.
   ui:
     runs-on: ubuntu-24.04
     steps:
@@ -262,6 +264,8 @@ jobs:
         run: uvx --with-requirements ci/tox-requirements.txt tox -e frontend-ci,frontend-dev-build
       - name: Reproducibly install the native frontend workspace
         run: uvx --with-requirements ci/tox-requirements.txt tox -e frontend-native-ci
+      - name: Type-check and build the standalone UI
+        run: uvx --with-requirements ci/tox-requirements.txt tox -e frontend-native-build
       - name: Chromium shared workflow harness smoke (not host certification)
         run: uvx --with-requirements ci/tox-requirements.txt tox -e ui-workflow-browser
 
