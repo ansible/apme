@@ -227,20 +227,67 @@ def _include_apply_defaults(
     return (), False
 
 
-def _build_module_defaults_contexts(graph: ContentGraph) -> dict[str, _ModuleDefaultsContexts]:
-    """Compute bounded defaults contexts once in positional topological order.
-
-    Preserve alternatives rather than merging defaults from unrelated callers.
-    Layer identities preserve mapping order, which can affect group precedence.
-    Non-positional edges cannot contribute inheritance or introduce cycles.
+def _role_entries(
+    role_files: dict[str, dict[str, dict[str, str]]],
+    role_id: str,
+    options: dict[str, object],
+) -> tuple[tuple[str | None, str | None] | None, bool]:
+    """Select role entry files without treating the full inventory as execution.
 
     Args:
-        graph: Graph supplying authored defaults and positional parent edges.
+        role_files: Role file inventory keyed by role id.
+        role_id: Role whose file inventory is indexed.
+        options: One invocation's literal entry-file selectors.
 
     Returns:
-        Context cache for every node; cyclic ancestry is marked incomplete.
+        Task/handler entry IDs and whether a selector is unavailable.
     """
-    nodes = {node.node_id: node for node in graph.nodes()}
+    if role_id not in role_files:
+        return None, False
+    selected: list[str | None] = []
+    incomplete = False
+    for section in ("tasks", "handlers"):
+        key = "tasks_from" if section == "tasks" else "handlers_from"
+        entry = options.get(key, "main")
+        if not isinstance(entry, str) or any(marker in entry for marker in ("{{", "{%", "{#")):
+            selected.append(None)
+            incomplete = True
+            continue
+        files = role_files[role_id].get(section, {})
+        entry = posixpath.normpath(entry)
+        candidates = (entry, entry + ".yml", entry + ".yaml") if key in options else ("main.yml", "main.yaml", "main")
+        target = next((files[name] for name in candidates if name in files), "")
+        if not target and key in options:
+            selected.append(None)
+            incomplete = True
+        else:
+            selected.append(target)
+    return (selected[0], selected[1]), incomplete
+
+
+def _layer_signature(values: tuple[YAMLValue, ...], layers: dict[str, int]) -> tuple[int, ...]:
+    """Intern layers without discarding authored mapping order.
+
+    Args:
+        values: Local or applied raw defaults layers.
+        layers: Interned layer-key registry shared across the traversal.
+
+    Returns:
+        Hashable layer identities for context deduplication.
+    """
+    keys = [json.dumps(value, ensure_ascii=False, separators=(",", ":")) for value in values]
+    return tuple(layers.setdefault(key, len(layers)) for key in keys)
+
+
+def _role_name_index(nodes: dict[str, ContentNode]) -> tuple[dict[str, set[str]], set[str]]:
+    """Index role nodes by every name a role invocation may reference.
+
+    Args:
+        nodes: Node ID map to index.
+
+    Returns:
+        Role name -> node IDs index and the set of all role node IDs.
+    """
     role_names: dict[str, set[str]] = {}
     role_ids: set[str] = set()
     for nid, node in nodes.items():
@@ -249,6 +296,26 @@ def _build_module_defaults_contexts(graph: ContentGraph) -> dict[str, _ModuleDef
             for name in (node.name, node.role_fqcn, node.role_fqcn.rsplit(".", 1)[-1]):
                 if name:
                     role_names.setdefault(name, set()).add(nid)
+    return role_names, role_ids
+
+
+def _role_staleness(
+    nodes: dict[str, ContentNode],
+    graph: ContentGraph,
+    role_ids: set[str],
+    role_names: dict[str, set[str]],
+) -> tuple[dict[str, set[str]], set[str]]:
+    """Find role targets whose edges disagree with the invoking module name.
+
+    Args:
+        nodes: Node ID map to inspect.
+        graph: Graph carrying the invocation edges.
+        role_ids: Known role node IDs.
+        role_names: Role name index from ``_role_name_index``.
+
+    Returns:
+        Source -> stale role IDs map and dynamic (template) source IDs.
+    """
     stale_by_source: dict[str, set[str]] = {}
     dynamic_sources: set[str] = set()
     for source, node in nodes.items():
@@ -278,6 +345,26 @@ def _build_module_defaults_contexts(graph: ContentGraph) -> dict[str, _ModuleDef
                     stale_roles.add(target)
         expected_edge = EdgeType.IMPORT.value if node.module.endswith("import_role") else EdgeType.INCLUDE.value
         stale_roles.update(target for target, attrs in role_edges if attrs.get("edge_type") != expected_edge)
+    return stale_by_source, dynamic_sources
+
+
+def _positional_edge_maps(
+    nodes: dict[str, ContentNode],
+    graph: ContentGraph,
+) -> tuple[
+    dict[str, list[tuple[str, dict[str, object]]]],
+    dict[str, set[str]],
+    dict[str, dict[str, dict[str, str]]],
+]:
+    """Collect positional parent/child edges and the role section-file index.
+
+    Args:
+        nodes: Node ID map to collect edges for.
+        graph: Graph carrying the edges.
+
+    Returns:
+        Positional parent lists, child sets, and role section-file index.
+    """
     parents: dict[str, list[tuple[str, dict[str, object]]]] = {nid: [] for nid in nodes}
     children: dict[str, set[str]] = {nid: set() for nid in nodes}
     role_files: dict[str, dict[str, dict[str, str]]] = {}
@@ -289,6 +376,68 @@ def _build_module_defaults_contexts(graph: ContentGraph) -> dict[str, _ModuleDef
                 section, file = attrs.get("role_section"), attrs.get("role_file")
                 if section in {"tasks", "handlers"} and isinstance(file, str):
                     role_files.setdefault(source, {}).setdefault(str(section), {})[file] = target
+    return parents, children, role_files
+
+
+def _propagate_stale_roles(
+    cache: dict[str, _ModuleDefaultsContexts],
+    stale_by_source: dict[str, set[str]],
+    dynamic_sources: set[str],
+    role_ids: set[str],
+    children: dict[str, set[str]],
+) -> None:
+    """Mark roles reachable from stale or dynamic invocations as incomplete.
+
+    Args:
+        cache: Per-source module-defaults contexts to update.
+        stale_by_source: Source -> stale role IDs from ``_role_staleness``.
+        dynamic_sources: Sources with templated executables.
+        role_ids: Known role node IDs.
+        children: Positional child sets from ``_positional_edge_maps``.
+    """
+    # A stale edge matters only if its caller is reachable or its reachability
+    # could not be assessed. Propagate after path selection so inventory-only
+    # files cannot invalidate unrelated active role invocations.
+    stale = deque(
+        role
+        for source, roles in stale_by_source.items()
+        if cache[source].paths or cache[source].incomplete
+        for role in roles
+    )
+    all_roles_added = any(cache[source].paths or cache[source].incomplete for source in dynamic_sources)
+    if all_roles_added:
+        stale.extend(role_ids)
+    visited: set[str] = set()
+    while stale:
+        nid = stale.popleft()
+        if nid in visited:
+            continue
+        visited.add(nid)
+        cache[nid].incomplete = True
+        stale.extend(children[nid])
+        stale.extend(stale_by_source.get(nid, ()))
+        if nid in dynamic_sources and not all_roles_added:
+            stale.extend(role_ids)
+            all_roles_added = True
+
+
+def _build_module_defaults_contexts(graph: ContentGraph) -> dict[str, _ModuleDefaultsContexts]:
+    """Compute bounded defaults contexts once in positional topological order.
+
+    Preserve alternatives rather than merging defaults from unrelated callers.
+    Layer identities preserve mapping order, which can affect group precedence.
+    Non-positional edges cannot contribute inheritance or introduce cycles.
+
+    Args:
+        graph: Graph supplying authored defaults and positional parent edges.
+
+    Returns:
+        Context cache for every node; cyclic ancestry is marked incomplete.
+    """
+    nodes = {node.node_id: node for node in graph.nodes()}
+    role_names, role_ids = _role_name_index(nodes)
+    stale_by_source, dynamic_sources = _role_staleness(nodes, graph, role_ids, role_names)
+    parents, children, role_files = _positional_edge_maps(nodes, graph)
     remaining = {nid: len({parent for parent, _attrs in parent_ids}) for nid, parent_ids in parents.items()}
     ready = deque(sorted(nid for nid, count in remaining.items() if count == 0))
     cache: dict[str, _ModuleDefaultsContexts] = {}
@@ -296,52 +445,6 @@ def _build_module_defaults_contexts(graph: ContentGraph) -> dict[str, _ModuleDef
     applied_layers: dict[str, tuple[tuple[YAMLValue, ...], bool]] = {}
     defaults_budget = [_DEFAULTS_CACHE_NODE_LIMIT, _HIERARCHY_DEFAULTS_BYTE_LIMIT]
     context_references_left = _DEFAULTS_CONTEXT_REFERENCE_LIMIT
-
-    def role_entries(role_id: str, options: dict[str, object]) -> tuple[tuple[str | None, str | None] | None, bool]:
-        """Select role entry files without treating the full inventory as execution.
-
-        Args:
-            role_id: Role whose file inventory is indexed.
-            options: One invocation's literal entry-file selectors.
-
-        Returns:
-            Task/handler entry IDs and whether a selector is unavailable.
-        """
-        if role_id not in role_files:
-            return None, False
-        selected: list[str | None] = []
-        incomplete = False
-        for section in ("tasks", "handlers"):
-            key = "tasks_from" if section == "tasks" else "handlers_from"
-            entry = options.get(key, "main")
-            if not isinstance(entry, str) or any(marker in entry for marker in ("{{", "{%", "{#")):
-                selected.append(None)
-                incomplete = True
-                continue
-            files = role_files[role_id].get(section, {})
-            entry = posixpath.normpath(entry)
-            candidates = (
-                (entry, entry + ".yml", entry + ".yaml") if key in options else ("main.yml", "main.yaml", "main")
-            )
-            target = next((files[name] for name in candidates if name in files), "")
-            if not target and key in options:
-                selected.append(None)
-                incomplete = True
-            else:
-                selected.append(target)
-        return (selected[0], selected[1]), incomplete
-
-    def signature(values: tuple[YAMLValue, ...]) -> tuple[int, ...]:
-        """Intern layers without discarding authored mapping order.
-
-        Args:
-            values: Local or applied raw defaults layers.
-
-        Returns:
-            Hashable layer identities for context deduplication.
-        """
-        keys = [json.dumps(value, ensure_ascii=False, separators=(",", ":")) for value in values]
-        return tuple(layers.setdefault(key, len(layers)) for key in keys)
 
     while ready:
         nid = ready.popleft()
@@ -355,14 +458,16 @@ def _build_module_defaults_contexts(graph: ContentGraph) -> dict[str, _ModuleDef
                 and "module_defaults" in node.options
             ):
                 local = (json_safe(node.options["module_defaults"], _budget=defaults_budget),)
-            local_signature = signature(local)
+            local_signature = _layer_signature(local, layers)
         except RecursionError:
             local, local_signature, local_unknown = (), (), True
         state = _ModuleDefaultsContexts(
             incomplete=local_unknown or any(cache[parent].incomplete for parent, _attrs in parents[nid])
         )
         if not parents[nid]:
-            entries, incomplete = role_entries(nid, {}) if node.node_type == NodeType.ROLE else (None, False)
+            entries, incomplete = (
+                _role_entries(role_files, nid, {}) if node.node_type == NodeType.ROLE else (None, False)
+            )
             state.paths[_ModuleDefaultsPath(local_signature, entries)] = local
             state.incomplete |= incomplete
         for parent, attrs in sorted(parents[nid], key=lambda item: (item[0], int(str(item[1].get("position", 0))))):
@@ -399,12 +504,12 @@ def _build_module_defaults_contexts(graph: ContentGraph) -> dict[str, _ModuleDef
                     if "module_defaults" in invocation_options
                     else ()
                 )
-                edge_signature = signature(applied + edge_defaults)
+                edge_signature = _layer_signature(applied + edge_defaults, layers)
             except RecursionError:
                 applied, edge_defaults, edge_signature = (), (), ()
                 state.incomplete = True
             entries, incomplete = (
-                role_entries(nid, invocation_options) if node.node_type == NodeType.ROLE else (None, False)
+                _role_entries(role_files, nid, invocation_options) if node.node_type == NodeType.ROLE else (None, False)
             )
             state.incomplete |= incomplete
             suffix = edge_signature + local_signature
@@ -438,30 +543,7 @@ def _build_module_defaults_contexts(graph: ContentGraph) -> dict[str, _ModuleDef
                 ready.append(child)
     for nid in nodes.keys() - cache.keys():
         cache[nid] = _ModuleDefaultsContexts(incomplete=True)
-    # A stale edge matters only if its caller is reachable or its reachability
-    # could not be assessed. Propagate after path selection so inventory-only
-    # files cannot invalidate unrelated active role invocations.
-    stale = deque(
-        role
-        for source, roles in stale_by_source.items()
-        if cache[source].paths or cache[source].incomplete
-        for role in roles
-    )
-    all_roles_added = any(cache[source].paths or cache[source].incomplete for source in dynamic_sources)
-    if all_roles_added:
-        stale.extend(role_ids)
-    visited: set[str] = set()
-    while stale:
-        nid = stale.popleft()
-        if nid in visited:
-            continue
-        visited.add(nid)
-        cache[nid].incomplete = True
-        stale.extend(children[nid])
-        stale.extend(stale_by_source.get(nid, ()))
-        if nid in dynamic_sources and not all_roles_added:
-            stale.extend(role_ids)
-            all_roles_added = True
+    _propagate_stale_roles(cache, stale_by_source, dynamic_sources, role_ids, children)
     return cache
 
 

@@ -333,29 +333,18 @@ def _resolve(requests: list[dict[str, object]], venv_root: Path, env_extra: dict
         return None
 
 
-def resolve_module_defaults(
-    task_nodes: list[dict[str, object]],
-    venv_root: Path,
-    env_extra: dict[str, str] | None = None,
-) -> DefaultsResult:
-    """Prepare copied task arguments for each statically assessable context.
-
-    Defaults keys are normalized by Ansible, but values are never templated.
-    Later module/group entries replace earlier entries; matching groups precede
-    module defaults and explicit arguments. Unavailable contexts are excluded
-    from both argument checks and receive an explicit L058 coverage warning.
-    Inactive role inventory is skipped without a finding; incomplete ancestry
-    takes precedence over that marker and still receives a coverage warning.
+def _collect_module_default_requests(
+    task_nodes: list[dict[str, object]], result: DefaultsResult
+) -> tuple[list[dict[str, object]], list[tuple[dict[str, object], int]]]:
+    """Classify tasks and build the deduplicated defaults resolution requests.
 
     Args:
         task_nodes: Task payloads with ordered module_defaults_contexts.
-        venv_root: Session Ansible environment, accessed read-only.
-        env_extra: Optional administrator-provided runtime environment.
+        result: Accumulator for exclusions and unassessed task keys.
 
     Returns:
-        Prepared task copies and defaults-related findings.
+        The unique resolution requests and their pending task/index pairs.
     """
-    result = DefaultsResult()
     requests: list[dict[str, object]] = []
     request_indices: dict[str, int] = {}
     pending: list[tuple[dict[str, object], int]] = []
@@ -420,7 +409,21 @@ def resolve_module_defaults(
                 request_indices[signature] = len(requests)
                 requests.append(request)
             pending.append((task, request_indices[signature]))
-    resolved = _resolve(requests, venv_root, env_extra) if pending else None
+    return requests, pending
+
+
+def _apply_module_default_results(
+    pending: list[tuple[dict[str, object], int]],
+    resolved: object,
+    result: DefaultsResult,
+) -> None:
+    """Merge resolved defaults into each task copy or record coverage gaps.
+
+    Args:
+        pending: Tasks and their request index, in input order.
+        resolved: Resolver output, or None when no request was needed.
+        result: Accumulator for prepared tasks and exclusions.
+    """
     for task, index in pending:
         entry = resolved[index] if isinstance(resolved, list) and index < len(resolved) else None
         defaults = entry.get("defaults") if isinstance(entry, dict) else None
@@ -457,6 +460,34 @@ def resolve_module_defaults(
                 "module_defaults_used": inherited,
             }
         )
+
+
+def resolve_module_defaults(
+    task_nodes: list[dict[str, object]],
+    venv_root: Path,
+    env_extra: dict[str, str] | None = None,
+) -> DefaultsResult:
+    """Prepare copied task arguments for each statically assessable context.
+
+    Defaults keys are normalized by Ansible, but values are never templated.
+    Later module/group entries replace earlier entries; matching groups precede
+    module defaults and explicit arguments. Unavailable contexts are excluded
+    from both argument checks and receive an explicit L058 coverage warning.
+    Inactive role inventory is skipped without a finding; incomplete ancestry
+    takes precedence over that marker and still receives a coverage warning.
+
+    Args:
+        task_nodes: Task payloads with ordered module_defaults_contexts.
+        venv_root: Session Ansible environment, accessed read-only.
+        env_extra: Optional administrator-provided runtime environment.
+
+    Returns:
+        Prepared task copies and defaults-related findings.
+    """
+    result = DefaultsResult()
+    requests, pending = _collect_module_default_requests(task_nodes, result)
+    resolved = _resolve(requests, venv_root, env_extra) if pending else None
+    _apply_module_default_results(pending, resolved, result)
     # A shared task can occur repeatedly with identical unavailable contexts.
     result.violations = list({json.dumps(finding, sort_keys=True): finding for finding in result.violations}.values())
     return result

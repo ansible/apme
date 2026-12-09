@@ -40,7 +40,7 @@ import sys
 import tempfile
 import textwrap
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass, field
 from functools import partial
 from itertools import batched
@@ -1386,6 +1386,208 @@ class VenvSessionManager:
             logger.debug("Venv: peek_warm miss (session=%s core=%s)", session_id, pip_version)
             return None
 
+    def _reconcile_existing_venv(
+        self,
+        *,
+        existing: VenvSession | None,
+        venv_dir: Path,
+        meta_path: Path,
+        specs: list[str],
+        desired_hash: str,
+        pip_version: str,
+        install: Callable[[Path, list[str]], list[str]],
+        t0: float,
+    ) -> VenvSession | None:
+        """Reconcile an existing session venv; return None to cold-start.
+
+        Args:
+            existing: Previously persisted session metadata, if any.
+            venv_dir: Virtualenv directory to reconcile.
+            meta_path: Metadata file for the existing venv.
+            specs: Requested collection specifiers.
+            desired_hash: Requirements hash for the current request.
+            pip_version: Normalized ansible-core version.
+            install: Collection installer callback.
+            t0: Acquire start time for duration metrics.
+
+        Returns:
+            The reconciled VenvSession, or None when a cold start is needed.
+        """
+        if existing is None or not venv_dir.is_dir():
+            return None
+        installed = set(existing.installed_collections)
+        requested = set(specs)
+        missing = {s for s in requested if not _installed_satisfies_spec(installed, s)}
+        stale = installed - requested
+
+        if not missing:
+            return self._complete_warm_hit(
+                meta_path=meta_path,
+                existing=existing,
+                specs=specs,
+                desired_hash=desired_hash,
+                pip_version=pip_version,
+                t0=t0,
+            )
+
+        if stale:
+            logger.info(
+                "Venv: retaining %d collection(s) no longer requested "
+                "(append-only; uninstall deferred to avoid removing "
+                "code an in-flight validator may be executing): %s",
+                len(stale),
+                ", ".join(sorted(stale)),
+            )
+
+        failed: list[str] = []
+        if missing:
+            logger.debug("Venv: installing %d missing collections", len(missing))
+            failed = install(venv_dir, sorted(missing))
+            # Every still-requested past failure was retried
+            # above, so this round's failures are the full set.
+            existing.failed_collections = sorted(failed)
+        else:
+            # No install ran; just prune failures that are no
+            # longer requested.
+            failed = [f for f in existing.failed_collections if f in requested]
+            existing.failed_collections = sorted(failed)
+        succeeded = requested - set(failed)
+        existing.installed_collections = sorted(_merge_installed_collections(installed, succeeded))
+        # Only persist the desired hash on full converge: failed
+        # installs must retain the old hash so the next acquire
+        # retries instead of warm-hitting. Retained stale specs
+        # are intentional (append-only) and do not block the
+        # hash update.
+        if not failed:
+            existing.requirements_hash = desired_hash
+        else:
+            logger.warning(
+                "Venv: reconcile partial (%d failed); keeping requirements_hash for retry next acquire",
+                len(failed),
+            )
+        existing.last_used_at = time.time()
+        self._write_version_meta(meta_path, existing)
+        dur = (time.monotonic() - t0) * 1000
+        if failed:
+            logger.warning(
+                "Venv: ready with warnings (%.0fms, %d collections installed, %d failed: %s)",
+                dur,
+                len(existing.installed_collections),
+                len(failed),
+                ", ".join(failed),
+            )
+        else:
+            logger.info(
+                "Venv: ready (%.0fms, incremental, %d collections)",
+                dur,
+                len(existing.installed_collections),
+            )
+        outcome = "incremental"
+        self._record_acquire_metrics(
+            t0,
+            outcome=outcome,
+            ansible_version=pip_version,
+            collections_requested=len(specs),
+        )
+        return existing
+
+    def _create_session_venv(
+        self,
+        *,
+        session_id: str,
+        session_dir: Path,
+        version_dir: Path,
+        venv_dir: Path,
+        meta_path: Path,
+        specs: list[str],
+        desired_hash: str,
+        pip_version: str,
+        install: Callable[[Path, list[str]], list[str]],
+        t0: float,
+    ) -> VenvSession:
+        """Create a fresh session venv and install the requested collections.
+
+        Args:
+            session_id: Sanitized session identifier.
+            session_dir: Per-session root directory.
+            version_dir: Version-scoped directory for this venv.
+            venv_dir: Virtualenv directory to create.
+            meta_path: Metadata file for the new venv.
+            specs: Collection specifiers to install.
+            desired_hash: Requirements hash to persist on success.
+            pip_version: Normalized ansible-core version.
+            install: Collection installer callback.
+            t0: Acquire start time for duration metrics.
+
+        Returns:
+            The created VenvSession.
+
+        Raises:
+            Exception: Re-raised after removing a partially created venv so a
+                failed cold build cannot leave a cap-counted orphan.
+        """
+        enforce_sibling_cap(
+            session_dir,
+            pip_version,
+            session_id,
+            max_venvs=_MAX_VENVS_PER_SESSION,
+        )
+        version_dir.mkdir(parents=True, exist_ok=True)
+        if venv_dir.is_dir():
+            shutil.rmtree(venv_dir)
+
+        logger.info("Venv: cold start — creating venv core=%s", pip_version)
+        try:
+            create_base_venv(venv_dir, pip_version)
+            failed = []
+            if specs:
+                logger.debug("Venv: installing %d collections", len(specs))
+                failed = install(venv_dir, specs)
+        except Exception:
+            # Never leave a cap-counted orphan: a failed cold
+            # build removes its version dir before re-raising so
+            # repeated index outages cannot brick the session
+            # once the index recovers (PE-36).
+            shutil.rmtree(version_dir, ignore_errors=True)
+            raise
+
+        succeeded_specs = sorted(set(specs) - set(failed))
+        now = time.time()
+        session = VenvSession(
+            session_id=session_id,
+            venv_root=venv_dir,
+            ansible_version=pip_version,
+            installed_collections=succeeded_specs,
+            failed_collections=sorted(failed),
+            requirements_hash=desired_hash if not failed else "",
+            created_at=now,
+            last_used_at=now,
+        )
+        self._write_version_meta(meta_path, session)
+        dur = (time.monotonic() - t0) * 1000
+        if failed:
+            logger.warning(
+                "Venv: ready with warnings (%.0fms, cold start, %d collections installed, %d failed: %s)",
+                dur,
+                len(succeeded_specs),
+                len(failed),
+                ", ".join(failed),
+            )
+        else:
+            logger.info(
+                "Venv: ready (%.0fms, cold start, %d collections)",
+                dur,
+                len(succeeded_specs),
+            )
+        outcome = "create"
+        self._record_acquire_metrics(
+            t0,
+            outcome=outcome,
+            ansible_version=pip_version,
+            collections_requested=len(specs),
+        )
+        return session
+
     def acquire(
         self,
         session_id: str,
@@ -1464,144 +1666,30 @@ class VenvSessionManager:
                     self._touch_session(session_dir)
 
                     existing = self._read_version_meta(meta_path)
-                    if existing is not None and venv_dir.is_dir():
-                        installed = set(existing.installed_collections)
-                        requested = set(specs)
-                        missing = {s for s in requested if not _installed_satisfies_spec(installed, s)}
-                        stale = installed - requested
-
-                        if not missing:
-                            return self._complete_warm_hit(
-                                meta_path=meta_path,
-                                existing=existing,
-                                specs=specs,
-                                desired_hash=desired_hash,
-                                pip_version=pip_version,
-                                t0=t0,
-                            )
-
-                        if stale:
-                            logger.info(
-                                "Venv: retaining %d collection(s) no longer requested "
-                                "(append-only; uninstall deferred to avoid removing "
-                                "code an in-flight validator may be executing): %s",
-                                len(stale),
-                                ", ".join(sorted(stale)),
-                            )
-
-                        failed: list[str] = []
-                        if missing:
-                            logger.debug("Venv: installing %d missing collections", len(missing))
-                            failed = install(venv_dir, sorted(missing))
-                            # Every still-requested past failure was retried
-                            # above, so this round's failures are the full set.
-                            existing.failed_collections = sorted(failed)
-                        else:
-                            # No install ran; just prune failures that are no
-                            # longer requested.
-                            failed = [f for f in existing.failed_collections if f in requested]
-                            existing.failed_collections = sorted(failed)
-                        succeeded = requested - set(failed)
-                        existing.installed_collections = sorted(_merge_installed_collections(installed, succeeded))
-                        # Only persist the desired hash on full converge: failed
-                        # installs must retain the old hash so the next acquire
-                        # retries instead of warm-hitting. Retained stale specs
-                        # are intentional (append-only) and do not block the
-                        # hash update.
-                        if not failed:
-                            existing.requirements_hash = desired_hash
-                        else:
-                            logger.warning(
-                                "Venv: reconcile partial (%d failed); keeping requirements_hash for retry next acquire",
-                                len(failed),
-                            )
-                        existing.last_used_at = time.time()
-                        self._write_version_meta(meta_path, existing)
-                        dur = (time.monotonic() - t0) * 1000
-                        if failed:
-                            logger.warning(
-                                "Venv: ready with warnings (%.0fms, %d collections installed, %d failed: %s)",
-                                dur,
-                                len(existing.installed_collections),
-                                len(failed),
-                                ", ".join(failed),
-                            )
-                        else:
-                            logger.info(
-                                "Venv: ready (%.0fms, incremental, %d collections)",
-                                dur,
-                                len(existing.installed_collections),
-                            )
-                        outcome = "incremental"
-                        self._record_acquire_metrics(
-                            t0,
-                            outcome=outcome,
-                            ansible_version=pip_version,
-                            collections_requested=len(specs),
-                        )
-                        return existing
-
-                    enforce_sibling_cap(
-                        session_dir,
-                        pip_version,
-                        session_id,
-                        max_venvs=_MAX_VENVS_PER_SESSION,
+                    reconciled = self._reconcile_existing_venv(
+                        existing=existing,
+                        venv_dir=venv_dir,
+                        meta_path=meta_path,
+                        specs=specs,
+                        desired_hash=desired_hash,
+                        pip_version=pip_version,
+                        install=install,
+                        t0=t0,
                     )
-                    version_dir.mkdir(parents=True, exist_ok=True)
-                    if venv_dir.is_dir():
-                        shutil.rmtree(venv_dir)
-
-                    logger.info("Venv: cold start — creating venv core=%s", pip_version)
-                    try:
-                        create_base_venv(venv_dir, pip_version)
-                        failed = []
-                        if specs:
-                            logger.debug("Venv: installing %d collections", len(specs))
-                            failed = install(venv_dir, specs)
-                    except Exception:
-                        # Never leave a cap-counted orphan: a failed cold
-                        # build removes its version dir before re-raising so
-                        # repeated index outages cannot brick the session
-                        # once the index recovers (PE-36).
-                        shutil.rmtree(version_dir, ignore_errors=True)
-                        raise
-
-                    succeeded_specs = sorted(set(specs) - set(failed))
-                    now = time.time()
-                    session = VenvSession(
+                    if reconciled is not None:
+                        return reconciled
+                    return self._create_session_venv(
                         session_id=session_id,
-                        venv_root=venv_dir,
-                        ansible_version=pip_version,
-                        installed_collections=succeeded_specs,
-                        failed_collections=sorted(failed),
-                        requirements_hash=desired_hash if not failed else "",
-                        created_at=now,
-                        last_used_at=now,
+                        session_dir=session_dir,
+                        version_dir=version_dir,
+                        venv_dir=venv_dir,
+                        meta_path=meta_path,
+                        specs=specs,
+                        desired_hash=desired_hash,
+                        pip_version=pip_version,
+                        install=install,
+                        t0=t0,
                     )
-                    self._write_version_meta(meta_path, session)
-                    dur = (time.monotonic() - t0) * 1000
-                    if failed:
-                        logger.warning(
-                            "Venv: ready with warnings (%.0fms, cold start, %d collections installed, %d failed: %s)",
-                            dur,
-                            len(succeeded_specs),
-                            len(failed),
-                            ", ".join(failed),
-                        )
-                    else:
-                        logger.info(
-                            "Venv: ready (%.0fms, cold start, %d collections)",
-                            dur,
-                            len(succeeded_specs),
-                        )
-                    outcome = "create"
-                    self._record_acquire_metrics(
-                        t0,
-                        outcome=outcome,
-                        ansible_version=pip_version,
-                        collections_requested=len(specs),
-                    )
-                    return session
                 finally:
                     fcntl.flock(lock_fd, fcntl.LOCK_UN)
         except PipInstallTimeout:

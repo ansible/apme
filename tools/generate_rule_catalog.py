@@ -713,6 +713,117 @@ def _remediation_section(meta: list[RuleMetadata]) -> list[str]:
     ]
 
 
+def _coverage_gaps_section(all_rules: list[Rule], meta: list[RuleMetadata]) -> list[str]:
+    """Build the coverage-gaps section of the rule catalog.
+
+    Args:
+        all_rules: All collected rules.
+        meta: Enriched metadata for every rule.
+
+    Returns:
+        Markdown lines for the coverage gaps section.
+    """
+    lines: list[str] = []
+    lines.append("## Coverage Gaps")
+    lines.append("")
+
+    no_impl = [r for r in all_rules if not r.has_impl]
+    no_test = [r for r in all_rules if not r.has_test and r.has_impl]
+    no_doc = [r for r in all_rules if not r.has_doc and r.has_impl]
+    no_severity = [m for m in meta if m.severity_source == "fallback"]
+    adr_mismatch = [m for m in meta if m.adr043_mismatch]
+
+    resolved_statuses = {"stub", "delegated"}
+    no_impl_resolved = [r for r in no_impl if r.status in resolved_statuses]
+    no_impl_planned = [r for r in no_impl if r.status == "planned"]
+    no_impl_unknown = [r for r in no_impl if r.status not in resolved_statuses and r.status != "planned"]
+
+    if no_impl_unknown:
+        lines.append(f"### Doc-only rules (no implementation) — {len(no_impl_unknown)}")
+        lines.append("")
+        for r in no_impl_unknown:
+            lines.append(f"- **{r.rule_id}** ({r.validator}): {r.description}")
+        lines.append("")
+
+    if no_impl_planned:
+        lines.append(f"### Planned rules (implementation pending) — {len(no_impl_planned)}")
+        lines.append("")
+        for r in no_impl_planned:
+            reason = f" — {r.status_reason}" if r.status_reason else ""
+            lines.append(f"- **{r.rule_id}** ({r.validator}): {r.description}{reason}")
+        lines.append("")
+
+    if no_impl_resolved:
+        lines.append(f"### Resolved without implementation — {len(no_impl_resolved)}")
+        lines.append("")
+        for r in no_impl_resolved:
+            label = "Delegated" if r.status == "delegated" else "Stub"
+            reason = f" — {r.status_reason}" if r.status_reason else ""
+            lines.append(f"- **{r.rule_id}** ({r.validator}): [{label}] {r.description}{reason}")
+        lines.append("")
+
+    if no_test:
+        lines.append(f"### Implemented but untested — {len(no_test)}")
+        lines.append("")
+        for r in no_test:
+            lines.append(f"- **{r.rule_id}** ({r.validator}): {r.description}")
+        lines.append("")
+
+    if no_doc:
+        lines.append(f"### Implemented but undocumented — {len(no_doc)}")
+        lines.append("")
+        for r in no_doc:
+            lines.append(f"- **{r.rule_id}** ({r.validator}): {r.description}")
+        lines.append("")
+
+    if no_severity:
+        lines.append(f"### Missing from graph/severity.py (fallback to medium) — {len(no_severity)}")
+        lines.append("")
+        for m in no_severity:
+            lines.append(f"- **{m.rule_id}** ({m.validator}): add to `SEVERITY_DEFAULTS` per ADR-043")
+        lines.append("")
+
+    if adr_mismatch:
+        lines.append(f"### ADR-043 representative examples differ from assignment — {len(adr_mismatch)}")
+        lines.append("")
+        for m in adr_mismatch:
+            lines.append(f"- **{m.rule_id}**: {m.adr043_mismatch}")
+        lines.append("")
+
+    if not no_impl and not no_test and not no_doc and not no_severity and not adr_mismatch:
+        lines.append("All rules are implemented, tested, documented, and severity-assigned.")
+        lines.append("")
+
+    return lines
+
+
+def _fixer_summary_section(all_rules: list[Rule], meta_by_id: dict[str, RuleMetadata]) -> list[str]:
+    """Build the Tier 1 fixer summary section.
+
+    Args:
+        all_rules: All collected rules.
+        meta_by_id: Enriched metadata keyed by rule id.
+
+    Returns:
+        Markdown lines for the fixer summary section.
+    """
+    lines: list[str] = []
+    lines.append("## Fixer Summary (Tier 1)")
+    lines.append("")
+    lines.append("Deterministic fixers are auto-applied by `apme remediate`.")
+    lines.append("")
+    lines.append("| Rule ID | Severity | Scope | Description |")
+    lines.append("|---------|----------|-------|-------------|")
+
+    for r in all_rules:
+        if r.has_fixer:
+            m = meta_by_id[r.rule_id]
+            lines.append(f"| {r.rule_id} | {r.severity} | {m.scope} | {_escape_md_cell(r.description)} |")
+
+    lines.append("")
+    return lines
+
+
 def generate() -> str:
     """Collect all rules and return RULE_CATALOG.md content.
 
@@ -800,89 +911,8 @@ def generate() -> str:
             )
         lines.append("")
 
-    lines.append("## Coverage Gaps")
-    lines.append("")
-
-    no_impl = [r for r in all_rules if not r.has_impl]
-    no_test = [r for r in all_rules if not r.has_test and r.has_impl]
-    no_doc = [r for r in all_rules if not r.has_doc and r.has_impl]
-    no_severity = [m for m in meta if m.severity_source == "fallback"]
-    adr_mismatch = [m for m in meta if m.adr043_mismatch]
-
-    resolved_statuses = {"stub", "delegated"}
-    no_impl_resolved = [r for r in no_impl if r.status in resolved_statuses]
-    no_impl_planned = [r for r in no_impl if r.status == "planned"]
-    no_impl_unknown = [r for r in no_impl if r.status not in resolved_statuses and r.status != "planned"]
-
-    if no_impl_unknown:
-        lines.append(f"### Doc-only rules (no implementation) — {len(no_impl_unknown)}")
-        lines.append("")
-        for r in no_impl_unknown:
-            lines.append(f"- **{r.rule_id}** ({r.validator}): {r.description}")
-        lines.append("")
-
-    if no_impl_planned:
-        lines.append(f"### Planned rules (implementation pending) — {len(no_impl_planned)}")
-        lines.append("")
-        for r in no_impl_planned:
-            reason = f" — {r.status_reason}" if r.status_reason else ""
-            lines.append(f"- **{r.rule_id}** ({r.validator}): {r.description}{reason}")
-        lines.append("")
-
-    if no_impl_resolved:
-        lines.append(f"### Resolved without implementation — {len(no_impl_resolved)}")
-        lines.append("")
-        for r in no_impl_resolved:
-            label = "Delegated" if r.status == "delegated" else "Stub"
-            reason = f" — {r.status_reason}" if r.status_reason else ""
-            lines.append(f"- **{r.rule_id}** ({r.validator}): [{label}] {r.description}{reason}")
-        lines.append("")
-
-    if no_test:
-        lines.append(f"### Implemented but untested — {len(no_test)}")
-        lines.append("")
-        for r in no_test:
-            lines.append(f"- **{r.rule_id}** ({r.validator}): {r.description}")
-        lines.append("")
-
-    if no_doc:
-        lines.append(f"### Implemented but undocumented — {len(no_doc)}")
-        lines.append("")
-        for r in no_doc:
-            lines.append(f"- **{r.rule_id}** ({r.validator}): {r.description}")
-        lines.append("")
-
-    if no_severity:
-        lines.append(f"### Missing from graph/severity.py (fallback to medium) — {len(no_severity)}")
-        lines.append("")
-        for m in no_severity:
-            lines.append(f"- **{m.rule_id}** ({m.validator}): add to `SEVERITY_DEFAULTS` per ADR-043")
-        lines.append("")
-
-    if adr_mismatch:
-        lines.append(f"### ADR-043 representative examples differ from assignment — {len(adr_mismatch)}")
-        lines.append("")
-        for m in adr_mismatch:
-            lines.append(f"- **{m.rule_id}**: {m.adr043_mismatch}")
-        lines.append("")
-
-    if not no_impl and not no_test and not no_doc and not no_severity and not adr_mismatch:
-        lines.append("All rules are implemented, tested, documented, and severity-assigned.")
-        lines.append("")
-
-    lines.append("## Fixer Summary (Tier 1)")
-    lines.append("")
-    lines.append("Deterministic fixers are auto-applied by `apme remediate`.")
-    lines.append("")
-    lines.append("| Rule ID | Severity | Scope | Description |")
-    lines.append("|---------|----------|-------|-------------|")
-
-    for r in all_rules:
-        if r.has_fixer:
-            m = meta_by_id[r.rule_id]
-            lines.append(f"| {r.rule_id} | {r.severity} | {m.scope} | {_escape_md_cell(r.description)} |")
-
-    lines.append("")
+    lines.extend(_coverage_gaps_section(all_rules, meta))
+    lines.extend(_fixer_summary_section(all_rules, meta_by_id))
     return "\n".join(lines)
 
 

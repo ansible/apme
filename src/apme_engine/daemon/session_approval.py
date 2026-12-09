@@ -56,6 +56,23 @@ class _ApprovalEngine(Protocol):
     async def _session_report_result(self, session: SessionState, result: SessionResult) -> None: ...
 
 
+@dataclass
+class _ApprovalEvaluation:
+    """Result of validating an approval request against the active gate.
+
+    Attributes:
+        offered: Whether the gate has anything to offer right now.
+        current_token: Token the client must echo back, if any.
+        replay: Whether the request replays an already-decided set.
+        error_code: Stable error code (empty when accepted).
+    """
+
+    offered: bool
+    current_token: str
+    replay: bool
+    error_code: str
+
+
 class SessionApproval:
     """Coordinate approval, mutation, and recovery for a FixSession."""
 
@@ -72,6 +89,55 @@ class SessionApproval:
         """
         self._engine = engine
         self._finish_reassessment = finish_reassessment
+
+    def _evaluate_approval(
+        self,
+        session: SessionState,
+        approved_ids: set[str],
+        approval_token: str | None,
+    ) -> _ApprovalEvaluation:
+        """Validate an approval request against the active proposal gate.
+
+        Args:
+            session: Active session state.
+            approved_ids: Proposal IDs the client approved.
+            approval_token: Token from the previous gate offer, if any.
+
+        Returns:
+            The evaluated gate state (offer, token, replay, error).
+        """
+        offered = bool(session.proposals or session.review_declined_proposals)
+        current_token = _current_approval_token(session) if offered else ""
+        decided_ids = session.approved_ids | set(session.rejected_proposals)
+        offered_ids = set(session.proposals) | set(session.review_declined_proposals)
+        replay = bool(approved_ids and approved_ids <= decided_ids)
+        error_code = ""
+        if approval_token:
+            if approval_token in session.approval_decisions:
+                replay = session.approval_decisions[approval_token] == frozenset(approved_ids)
+                if not replay:
+                    error_code = "approval_already_decided"
+            elif approval_token != current_token:
+                error_code = "stale_approval_gate"
+            else:
+                # Proposal IDs can be reused by a later gate; its token owns
+                # the decision even if those IDs occur in earlier telemetry.
+                replay = False
+        elif approval_token == "" and offered:
+            if not approved_ids and session.approval_decisions:
+                # An unscoped decline-all cannot distinguish a delayed retry
+                # from a fresh decision after the first completed gate.
+                error_code = "approval_token_required"
+            elif approved_ids and not replay and not approved_ids <= offered_ids:
+                error_code = "stale_approval_gate"
+        if not error_code and not replay and offered and not approved_ids <= offered_ids:
+            error_code = "invalid_approval_ids"
+        return _ApprovalEvaluation(
+            offered=offered,
+            current_token=current_token,
+            replay=replay,
+            error_code=error_code,
+        )
 
     async def handle(
         self,
@@ -101,32 +167,11 @@ class SessionApproval:
                 )
             )
             return
-        offered = bool(session.proposals or session.review_declined_proposals)
-        current_token = _current_approval_token(session) if offered else ""
-        decided_ids = session.approved_ids | set(session.rejected_proposals)
-        offered_ids = set(session.proposals) | set(session.review_declined_proposals)
-        replay = bool(approved_ids and approved_ids <= decided_ids)
-        error_code = ""
-        if approval_token:
-            if approval_token in session.approval_decisions:
-                replay = session.approval_decisions[approval_token] == frozenset(approved_ids)
-                if not replay:
-                    error_code = "approval_already_decided"
-            elif approval_token != current_token:
-                error_code = "stale_approval_gate"
-            else:
-                # Proposal IDs can be reused by a later gate; its token owns
-                # the decision even if those IDs occur in earlier telemetry.
-                replay = False
-        elif approval_token == "" and offered:
-            if not approved_ids and session.approval_decisions:
-                # An unscoped decline-all cannot distinguish a delayed retry
-                # from a fresh decision after the first completed gate.
-                error_code = "approval_token_required"
-            elif approved_ids and not replay and not approved_ids <= offered_ids:
-                error_code = "stale_approval_gate"
-        if not error_code and not replay and offered and not approved_ids <= offered_ids:
-            error_code = "invalid_approval_ids"
+        evaluation = self._evaluate_approval(session, approved_ids, approval_token)
+        offered = evaluation.offered
+        replay = evaluation.replay
+        current_token = evaluation.current_token
+        error_code = evaluation.error_code
         if error_code:
             yield SessionEvent(
                 error=SessionError(

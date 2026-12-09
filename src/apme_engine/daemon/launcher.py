@@ -12,6 +12,7 @@ import contextlib
 import ctypes
 import errno
 import fcntl
+import importlib
 import ipaddress
 import json
 import logging
@@ -744,6 +745,33 @@ def _daemon_child_exit_code(services: dict[str, str]) -> int:
         return 1
 
 
+_VALIDATOR_SERVICES: dict[str, tuple[str, str]] = {
+    "native": ("apme_engine.daemon.native_validator_server", "Native validator"),
+    "opa": ("apme_engine.daemon.opa_validator_server", "OPA validator"),
+    "ansible": ("apme_engine.daemon.ansible_validator_server", "Ansible validator"),
+    "gitleaks": ("apme_engine.daemon.gitleaks_validator_server", "Gitleaks validator"),
+    "collection_health": ("apme_engine.daemon.collection_health_server", "Collection Health validator"),
+    "dep_audit": ("apme_engine.daemon.dep_audit_server", "Dep Audit validator"),
+}
+
+
+async def _start_validator_service(name: str, address: str) -> object:
+    """Start a gRPC validator service by name and report its listen address.
+
+    Args:
+        name: Service key from ``_VALIDATOR_SERVICES``.
+        address: Listen address for the gRPC server.
+
+    Returns:
+        The running server object (module-specific type).
+    """
+    module_path, label = _VALIDATOR_SERVICES[name]
+    module = importlib.import_module(module_path)
+    server = await module.serve(address)
+    sys.stderr.write(f"  {label} on {address}\n")
+    return server
+
+
 async def _run_daemon(services: dict[str, str]) -> None:
     """Run all daemon services in a single event loop (blocks forever).
 
@@ -783,41 +811,9 @@ async def _run_daemon(services: dict[str, str]) -> None:
             os.environ[env_var] = services[name]
 
     # Start async validators
-    if "native" in services:
-        from apme_engine.daemon.native_validator_server import serve as native_serve
-
-        servers.append(await native_serve(services["native"]))
-        sys.stderr.write(f"  Native validator on {services['native']}\n")
-
-    if "opa" in services:
-        from apme_engine.daemon.opa_validator_server import serve as opa_serve
-
-        servers.append(await opa_serve(services["opa"]))
-        sys.stderr.write(f"  OPA validator on {services['opa']}\n")
-
-    if "ansible" in services:
-        from apme_engine.daemon.ansible_validator_server import serve as ansible_serve
-
-        servers.append(await ansible_serve(services["ansible"]))
-        sys.stderr.write(f"  Ansible validator on {services['ansible']}\n")
-
-    if "gitleaks" in services:
-        from apme_engine.daemon.gitleaks_validator_server import serve as gitleaks_serve
-
-        servers.append(await gitleaks_serve(services["gitleaks"]))
-        sys.stderr.write(f"  Gitleaks validator on {services['gitleaks']}\n")
-
-    if "collection_health" in services:
-        from apme_engine.daemon.collection_health_server import serve as collection_health_serve
-
-        servers.append(await collection_health_serve(services["collection_health"]))
-        sys.stderr.write(f"  Collection Health validator on {services['collection_health']}\n")
-
-    if "dep_audit" in services:
-        from apme_engine.daemon.dep_audit_server import serve as dep_audit_serve
-
-        servers.append(await dep_audit_serve(services["dep_audit"]))
-        sys.stderr.write(f"  Dep Audit validator on {services['dep_audit']}\n")
+    for name in _VALIDATOR_SERVICES:
+        if name in services:
+            servers.append(await _start_validator_service(name, services[name]))
 
     # Galaxy Proxy (uvicorn, not gRPC) — must start before Engine so
     # APME_GALAXY_PROXY_URL is set when the engine creates session venvs.

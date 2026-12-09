@@ -232,108 +232,12 @@ class AnsibleProjectLoader:
         self.record_end(time_records, "metadata_load")
 
         if not skip_dependency:
-            ext_list: list[tuple[str, str, str, str, str, bool]] = []
-            for d in scandata.loaded_dependency_dirs:
-                if not isinstance(d, dict):
-                    continue
-                meta = d.get("metadata")
-                meta_dict = meta if isinstance(meta, dict) else {}
-                ext_type = str(meta_dict.get("type", "")) if meta_dict else ""
-                ext_name = str(meta_dict.get("name", "")) if meta_dict else ""
-                ext_ver = str(meta_dict.get("version", "")) if meta_dict else ""
-                ext_hash = str(meta_dict.get("hash", "")) if meta_dict else ""
-                dir_val = d.get("dir")
-                ext_path = str(dir_val) if isinstance(dir_val, str) else ""
-                is_local_val = d.get("is_local_dir")
-                is_local_dir = bool(is_local_val) if isinstance(is_local_val, bool) else False
-                ext_list.append((ext_type, ext_name, ext_ver, ext_hash, ext_path, is_local_dir))
-            ext_count = len(ext_list)
-
-            self.record_begin(time_records, "dependency_load")
-            for i, (ext_type, ext_name, ext_ver, ext_hash, ext_path, is_local_dir) in enumerate(ext_list):
-                if not self.silent:
-                    if i == 0:
-                        logger.info(f"start loading {ext_count} {ext_type}(s)")
-                    logger.info(f"[{i + 1}/{ext_count}] {ext_type} {ext_name}")
-
-                is_root = False
-                if scandata.type == ext_type and scandata.name == ext_name:
-                    is_root = True
-
-                ext_target_path = os.path.join(self.root_dir, ext_path)
-                role_name_for_local_dep = ""
-                if (
-                    scandata.type == LoadType.ROLE
-                    and ext_type == LoadType.ROLE
-                    and is_local_dir
-                    and is_local_path(scandata.name)
-                    and scandata.name != ext_name
-                ):
-                    root_role_path = scandata.name[:-1] if scandata.name[-1] == "/" else scandata.name
-                    role_base_dir = os.path.dirname(root_role_path)
-                    dep_role_path = os.path.join(role_base_dir, ext_name)
-                    role_name_for_local_dep = ext_name
-                    ext_name = dep_role_path
-                    ext_target_path = dep_role_path
-
-                if not is_root:
-                    key = f"{ext_type}-{ext_name}"
-                    if role_name_for_local_dep:
-                        key = f"{ext_type}-{role_name_for_local_dep}"
-                    read_ram_for_dependency = self.read_ram or self.read_ram_for_dependency
-
-                    dep_loaded = False
-                    if read_ram_for_dependency:
-                        dep_loaded, ext_defs = self.load_definitions_from_ram(ext_type, ext_name, ext_ver, ext_hash)
-                        if dep_loaded:
-                            scandata.ext_definitions[key] = cast(YAMLValue, ext_defs)
-                            if not self.silent:
-                                logger.debug(f'Use spec data for "{ext_name}" in RAM DB')
-
-                    if not dep_loaded:
-                        if not os.path.exists(ext_target_path):
-                            continue
-
-                        try:
-                            dep_scanner = AnsibleProjectLoader(
-                                root_dir=self.root_dir,
-                                ram_client=self.ram_client,
-                                read_ram=read_ram_for_dependency,
-                                read_ram_for_dependency=self.read_ram_for_dependency,
-                                write_ram=self.write_ram,
-                                use_ansible_doc=self.use_ansible_doc,
-                                do_save=self.do_save,
-                                silent=True,
-                            )
-                            dep_scanner.load(
-                                type=ext_type,
-                                name=ext_name,
-                                version=ext_ver,
-                                hash=ext_hash,
-                                target_path=ext_target_path,
-                                dependency_dir=scandata.dependency_dir,
-                                use_ansible_path=False,
-                                skip_dependency=True,
-                                source_repository=scandata.source_repository,
-                                include_test_contents=include_test_contents,
-                                load_all_taskfiles=load_all_taskfiles,
-                                load_only=True,
-                            )
-                            dep_scandata = dep_scanner.get_last_scandata()
-                            if dep_scandata is not None:
-                                scandata.ext_definitions[key] = dep_scandata.root_definitions
-                            dep_loaded = True
-                        finally:
-                            # The dependency scanner silenced the shared engine
-                            # handler in __post_init__; restore the parent
-                            # scan's setting so its diagnostics resume afterward.
-                            logger.set_silent(self.silent)
-
-            self.record_end(time_records, "dependency_load")
-
-            if not self.silent:
-                logger.debug("load_definition_ext() done")
-
+            self._load_dependencies(
+                scandata,
+                time_records,
+                include_test_contents=include_test_contents,
+                load_all_taskfiles=load_all_taskfiles,
+            )
         loaded = False
         self.record_begin(time_records, "target_load")
         if read_root_from_ram:
@@ -434,6 +338,124 @@ class AnsibleProjectLoader:
             print(data_str)
 
         return self._current
+
+    def _load_dependencies(
+        self,
+        scandata: SingleScan,
+        time_records: dict[str, object],
+        *,
+        include_test_contents: bool,
+        load_all_taskfiles: bool,
+    ) -> None:
+        """Load and cache dependency definitions before the target itself.
+
+        Args:
+            scandata: Scan state whose dependency list is populated.
+            time_records: Timing accumulator for dependency load phases.
+            include_test_contents: Whether to include test/molecule content.
+            load_all_taskfiles: Whether to load every taskfile in a role.
+        """
+        ext_list: list[tuple[str, str, str, str, str, bool]] = []
+        for d in scandata.loaded_dependency_dirs:
+            if not isinstance(d, dict):
+                continue
+            meta = d.get("metadata")
+            meta_dict = meta if isinstance(meta, dict) else {}
+            ext_type = str(meta_dict.get("type", "")) if meta_dict else ""
+            ext_name = str(meta_dict.get("name", "")) if meta_dict else ""
+            ext_ver = str(meta_dict.get("version", "")) if meta_dict else ""
+            ext_hash = str(meta_dict.get("hash", "")) if meta_dict else ""
+            dir_val = d.get("dir")
+            ext_path = str(dir_val) if isinstance(dir_val, str) else ""
+            is_local_val = d.get("is_local_dir")
+            is_local_dir = bool(is_local_val) if isinstance(is_local_val, bool) else False
+            ext_list.append((ext_type, ext_name, ext_ver, ext_hash, ext_path, is_local_dir))
+        ext_count = len(ext_list)
+
+        self.record_begin(time_records, "dependency_load")
+        for i, (ext_type, ext_name, ext_ver, ext_hash, ext_path, is_local_dir) in enumerate(ext_list):
+            if not self.silent:
+                if i == 0:
+                    logger.info(f"start loading {ext_count} {ext_type}(s)")
+                logger.info(f"[{i + 1}/{ext_count}] {ext_type} {ext_name}")
+
+            is_root = False
+            if scandata.type == ext_type and scandata.name == ext_name:
+                is_root = True
+
+            ext_target_path = os.path.join(self.root_dir, ext_path)
+            role_name_for_local_dep = ""
+            if (
+                scandata.type == LoadType.ROLE
+                and ext_type == LoadType.ROLE
+                and is_local_dir
+                and is_local_path(scandata.name)
+                and scandata.name != ext_name
+            ):
+                root_role_path = scandata.name[:-1] if scandata.name[-1] == "/" else scandata.name
+                role_base_dir = os.path.dirname(root_role_path)
+                dep_role_path = os.path.join(role_base_dir, ext_name)
+                role_name_for_local_dep = ext_name
+                ext_name = dep_role_path
+                ext_target_path = dep_role_path
+
+            if not is_root:
+                key = f"{ext_type}-{ext_name}"
+                if role_name_for_local_dep:
+                    key = f"{ext_type}-{role_name_for_local_dep}"
+                read_ram_for_dependency = self.read_ram or self.read_ram_for_dependency
+
+                dep_loaded = False
+                if read_ram_for_dependency:
+                    dep_loaded, ext_defs = self.load_definitions_from_ram(ext_type, ext_name, ext_ver, ext_hash)
+                    if dep_loaded:
+                        scandata.ext_definitions[key] = cast(YAMLValue, ext_defs)
+                        if not self.silent:
+                            logger.debug(f'Use spec data for "{ext_name}" in RAM DB')
+
+                if not dep_loaded:
+                    if not os.path.exists(ext_target_path):
+                        continue
+
+                    try:
+                        dep_scanner = AnsibleProjectLoader(
+                            root_dir=self.root_dir,
+                            ram_client=self.ram_client,
+                            read_ram=read_ram_for_dependency,
+                            read_ram_for_dependency=self.read_ram_for_dependency,
+                            write_ram=self.write_ram,
+                            use_ansible_doc=self.use_ansible_doc,
+                            do_save=self.do_save,
+                            silent=True,
+                        )
+                        dep_scanner.load(
+                            type=ext_type,
+                            name=ext_name,
+                            version=ext_ver,
+                            hash=ext_hash,
+                            target_path=ext_target_path,
+                            dependency_dir=scandata.dependency_dir,
+                            use_ansible_path=False,
+                            skip_dependency=True,
+                            source_repository=scandata.source_repository,
+                            include_test_contents=include_test_contents,
+                            load_all_taskfiles=load_all_taskfiles,
+                            load_only=True,
+                        )
+                        dep_scandata = dep_scanner.get_last_scandata()
+                        if dep_scandata is not None:
+                            scandata.ext_definitions[key] = dep_scandata.root_definitions
+                        dep_loaded = True
+                    finally:
+                        # The dependency scanner silenced the shared engine
+                        # handler in __post_init__; restore the parent
+                        # scan's setting so its diagnostics resume afterward.
+                        logger.set_silent(self.silent)
+
+        self.record_end(time_records, "dependency_load")
+
+        if not self.silent:
+            logger.debug("load_definition_ext() done")
 
     def load_metadata_from_ram(
         self, type: str, name: str, version: str

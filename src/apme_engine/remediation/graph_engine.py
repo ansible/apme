@@ -481,26 +481,13 @@ class GraphRemediationEngine:
                     violations = graph.collect_violations()
 
                     # Phase C: Post-AI Tier 1 cleanup
-                    new_tier1, new_tier2, _ = partition_violations(violations, registry)
-                    if new_tier1:
-                        self._progress(
-                            "graph-tier1",
-                            f"Post-AI cleanup: {len(new_tier1)} Tier 1 violations",
-                        )
-                        await self._apply_tier1(
-                            graph,
-                            registry,
-                            new_tier1,
-                            pass_num,
-                        )
-                        await self._rescan_and_record(
-                            graph,
-                            pass_num,
-                            resolve_fixed_by="deterministic",
-                            resolve_status="pending_review" if interactive else "fixed",
-                        )
-                        violations = graph.collect_violations()
-                        _, new_tier2, _ = partition_violations(violations, registry)
+                    violations, new_tier2 = await self._post_ai_tier1_cleanup(
+                        graph,
+                        registry,
+                        violations,
+                        pass_num,
+                        interactive,
+                    )
 
                     if new_tier2:
                         ai_feedback_by_node = _build_ai_feedback(new_tier2)
@@ -528,6 +515,77 @@ class GraphRemediationEngine:
         if not interactive:
             graph.approve_pending(source_filter="deterministic")
 
+        return self._build_fix_report(
+            graph,
+            passes=passes,
+            interactive=interactive,
+            oscillation=oscillation,
+            ai_proposals=ai_proposals,
+        )
+
+    async def _post_ai_tier1_cleanup(
+        self,
+        graph: ContentGraph,
+        registry: TransformRegistry,
+        violations: list[ViolationDict],
+        pass_num: int,
+        interactive: bool,
+    ) -> tuple[list[ViolationDict], list[ViolationDict]]:
+        """Run Tier 1 cleanup on violations introduced by AI edits (Phase C).
+
+        Args:
+            graph: ContentGraph mutated by the AI phase.
+            registry: Transform registry for Tier 1 fixes.
+            violations: Violations present after the AI phase.
+            pass_num: Current remediation pass number.
+            interactive: Whether the run is gated on approvals.
+
+        Returns:
+            Remaining violations and residual Tier 2 candidates.
+        """
+        new_tier1, new_tier2, _ = partition_violations(violations, registry)
+        if new_tier1:
+            self._progress(
+                "graph-tier1",
+                f"Post-AI cleanup: {len(new_tier1)} Tier 1 violations",
+            )
+            await self._apply_tier1(
+                graph,
+                registry,
+                new_tier1,
+                pass_num,
+            )
+            await self._rescan_and_record(
+                graph,
+                pass_num,
+                resolve_fixed_by="deterministic",
+                resolve_status="pending_review" if interactive else "fixed",
+            )
+            violations = graph.collect_violations()
+            _, new_tier2, _ = partition_violations(violations, registry)
+        return violations, new_tier2
+
+    def _build_fix_report(
+        self,
+        graph: ContentGraph,
+        *,
+        passes: int,
+        interactive: bool,
+        oscillation: bool,
+        ai_proposals: list[AINodeProposal],
+    ) -> GraphFixReport:
+        """Assemble the final GraphFixReport from the converged graph.
+
+        Args:
+            graph: Converged content graph.
+            passes: Remediation passes consumed.
+            interactive: Whether the run was gated on approvals.
+            oscillation: Whether oscillation was detected.
+            ai_proposals: AI proposals pending interactive approval.
+
+        Returns:
+            The assembled fix report.
+        """
         remaining = graph.query_violations(status="open")
         # Interactive Gate 1: count includes pending_review (awaiting ApprovalRequest;
         # not yet spliced/applied). Non-interactive path uses status "fixed" only.

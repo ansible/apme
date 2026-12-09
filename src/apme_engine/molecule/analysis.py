@@ -1485,9 +1485,6 @@ def _molecule_assessment(
         Deterministically ordered file findings, resolved static playbook paths,
         whether discovery is incomplete, and whether it stopped before the
         reachable playbook set was known.
-
-    Raises:
-        MoleculeAssessmentLimitError: If complete diagnostics exceed safe serialization limits.
     """
     files = _normalised_files(files)
     scenarios = sorted(file for file in files if _is_scenario_config(file))
@@ -1618,68 +1615,33 @@ def _molecule_assessment(
                     "Value needs environment or template context; dependent checks are incomplete",
                 )
             )
-        validators = [validator]
-        driver = effective.data.get("driver")
-        if isinstance(driver, dict) and driver.get("name") in ("default", "delegated"):
-            validators.append(_driver_profile(version))
-        invalid_driver = False
-        for schema_error in (error for profile in validators for error in profile.iter_errors(effective.data)):
-            collections.budget.charge(steps=1)
-            path = tuple(schema_error.absolute_path)
-            if path == ("driver", "name"):
-                invalid_driver = True
-            if any(path[: len(item)] == item for item in unknown):
-                continue
-            if (
-                path[:1] == ("dependency",)
-                and ("dependency", "name") in unknown
-                and {"then", "else"}.intersection(schema_error.absolute_schema_path)
-            ):
-                continue
-            if (
-                schema_error.validator == "additionalProperties"
-                and isinstance(schema_error.instance, dict)
-                and isinstance(schema_error.schema, dict)
-            ):
-                allowed = schema_error.schema.get("properties", {})
-                for key in schema_error.instance:
-                    if key not in allowed:
-                        key_path = (*path, key)
-                        # Only an unresolved key *name* hides the key itself;
-                        # an unresolved value is reported separately by L118.
-                        if _unknowns(str(key)):
-                            continue
-                        findings.append(
-                            _finding(
-                                "L115",
-                                _origin(effective, key_path, scenario),
-                                f"Configuration key is not supported by the Molecule {version} profile",
-                            )
-                        )
-            else:
-                findings.append(
-                    _finding(
-                        "L115",
-                        _origin(effective, path, scenario),
-                        _schema_message(version, schema_error),
-                    )
-                )
-        if (
-            isinstance(driver, dict)
-            and driver.get("name") not in ("default", "delegated")
-            and not _unknowns(driver.get("name"))
-            and not invalid_driver
-        ):
-            findings.append(
-                _finding(
-                    "L118",
-                    _origin(effective, ("driver", "name"), scenario),
-                    "Core schema checked; external driver installation and driver-specific schema were not assessed",
-                    severity="info",
-                )
-            )
+        _validate_scenario_schema(effective, version, scenario, unknown, collections, findings, validator)
         findings.extend(_references(effective, scenario, files, playbook_cache, collections))
         findings.extend(_sequences(effective, scenario, files, playbook_cache, collections))
+    return _finalize_assessment(findings, files, playbook_cache, collections)
+
+
+def _finalize_assessment(
+    findings: list[ViolationDict],
+    files: Mapping[str, bytes],
+    playbook_cache: PlaybookCache,
+    collections: _CollectionLookup,
+) -> tuple[list[ViolationDict], frozenset[str], bool, bool]:
+    """Deduplicate findings, enforce size limits, and attach source excerpts.
+
+    Args:
+        findings: Violations collected during scenario assessment.
+        files: Uploaded paths mapped to bytes.
+        playbook_cache: Findings cached per resolved playbook.
+        collections: Collection dependency lookup helper.
+
+    Returns:
+        Deduplicated findings, resolved playbook paths, and incompleteness flags.
+
+    Raises:
+        MoleculeAssessmentLimitError: If complete diagnostics exceed safe
+            serialization limits.
+    """
     findings.extend(finding for cached in playbook_cache.values() for finding in cached)
     unique = {
         (str(item["rule_id"]), str(item["file"]), str(item["line"]), str(item["path"]), str(item["message"])): item
@@ -1715,6 +1677,88 @@ def _molecule_assessment(
         collections.closure_incomplete,
         collections.closure_truncated,
     )
+
+
+def _validate_scenario_schema(
+    effective: _Document,
+    version: str,
+    scenario: str,
+    unknown: list[YamlPath],
+    collections: _CollectionLookup,
+    findings: list[ViolationDict],
+    validator: Draft7Validator,
+) -> None:
+    """Validate the effective scenario config, appending schema findings.
+
+    Args:
+        effective: Merged scenario document.
+        version: Schema version in use.
+        scenario: Scenario name for finding paths.
+        unknown: Unrecognized top-level keys encountered during merge.
+        collections: Collection dependency lookup helper.
+        findings: Violation list to append to.
+        validator: Draft 7 validator for the scenario schema.
+    """
+    validators = [validator]
+    driver = effective.data.get("driver")
+    if isinstance(driver, dict) and driver.get("name") in ("default", "delegated"):
+        validators.append(_driver_profile(version))
+    invalid_driver = False
+    for schema_error in (error for profile in validators for error in profile.iter_errors(effective.data)):
+        collections.budget.charge(steps=1)
+        path = tuple(schema_error.absolute_path)
+        if path == ("driver", "name"):
+            invalid_driver = True
+        if any(path[: len(item)] == item for item in unknown):
+            continue
+        if (
+            path[:1] == ("dependency",)
+            and ("dependency", "name") in unknown
+            and {"then", "else"}.intersection(schema_error.absolute_schema_path)
+        ):
+            continue
+        if (
+            schema_error.validator == "additionalProperties"
+            and isinstance(schema_error.instance, dict)
+            and isinstance(schema_error.schema, dict)
+        ):
+            allowed = schema_error.schema.get("properties", {})
+            for key in schema_error.instance:
+                if key not in allowed:
+                    key_path = (*path, key)
+                    # Only an unresolved key *name* hides the key itself;
+                    # an unresolved value is reported separately by L118.
+                    if _unknowns(str(key)):
+                        continue
+                    findings.append(
+                        _finding(
+                            "L115",
+                            _origin(effective, key_path, scenario),
+                            f"Configuration key is not supported by the Molecule {version} profile",
+                        )
+                    )
+        else:
+            findings.append(
+                _finding(
+                    "L115",
+                    _origin(effective, path, scenario),
+                    _schema_message(version, schema_error),
+                )
+            )
+    if (
+        isinstance(driver, dict)
+        and driver.get("name") not in ("default", "delegated")
+        and not _unknowns(driver.get("name"))
+        and not invalid_driver
+    ):
+        findings.append(
+            _finding(
+                "L118",
+                _origin(effective, ("driver", "name"), scenario),
+                "Core schema checked; external driver installation and driver-specific schema were not assessed",
+                severity="info",
+            )
+        )
 
 
 def validate_molecule(files: Mapping[str, bytes]) -> list[ViolationDict]:

@@ -713,6 +713,170 @@ async def clone_repo(
 ProgressCallback = Callable[[engine_pb2.SessionEvent], Coroutine[Any, Any, None]]
 
 
+async def _drive_session_events(
+    response_stream: AsyncIterator[engine_pb2.SessionEvent],
+    command_queue: asyncio.Queue[engine_pb2.SessionCommand | None],
+    *,
+    scan_id: str,
+    progress_callback: ProgressCallback | None,
+    approval_queue: OperatorAnswerQueue[list[str]] | None,
+    begin_remediate_queue: OperatorAnswerQueue[None] | None,
+    escalate_ai_queue: OperatorAnswerQueue[list[dict[str, object]]] | None,
+    on_begin_timeout: Callable[[], None] | None,
+    on_escalate_timeout: Callable[[], None] | None,
+    on_approve_timeout: Callable[[], Any] | None,
+) -> engine_pb2.SessionResult | None:
+    """Drive the FixSession event stream, answering operator gates.
+
+    Args:
+        response_stream: Engine event stream to consume.
+        command_queue: Queue used to submit operator commands.
+        scan_id: Request ID for correlation.
+        progress_callback: Optional per-event progress sink.
+        approval_queue: Gate for approval decisions.
+        begin_remediate_queue: Gate for begin-remediate confirmation.
+        escalate_ai_queue: Gate for AI escalation decisions.
+        on_begin_timeout: Fallback when begin confirmation times out.
+        on_escalate_timeout: Fallback when escalation times out.
+        on_approve_timeout: Fallback when approval times out.
+
+    Returns:
+        The final ``SessionResult`` emitted by the engine, or ``None``.
+    """
+    result: engine_pb2.SessionResult | None = None
+    # Operator-timeout fallbacks change spend/authorization semantics;
+    # when *both* fire, the run paid full AI cost for zero applied
+    # fixes — pair them into one degraded signal at result time so
+    # the pairing is visible instead of two isolated timeouts.
+    escalate_timed_out = False
+    approve_timed_out = False
+    async for event in response_stream:
+        kind = event.WhichOneof("event")
+        begin_generation: int | None = None
+        escalate_generation: int | None = None
+        approval_generation: int | None = None
+        if kind == "findings" and begin_remediate_queue is not None:
+            begin_generation = begin_remediate_queue.begin_prompt()
+        elif kind == "ai_triage" and escalate_ai_queue is not None:
+            escalate_generation = escalate_ai_queue.begin_prompt()
+        elif kind == "proposals" and approval_queue is not None:
+            approval_generation = approval_queue.begin_prompt()
+
+        if progress_callback:
+            await progress_callback(event)
+
+        if kind == "findings":
+            if begin_remediate_queue is not None:
+                begin_timeout = get_env_float(
+                    "APME_OP_BEGIN_TIMEOUT_S", _OP_BEGIN_TIMEOUT_DEFAULT_S, positive_only=True
+                )
+                # Timeout (None) mirrors the no-queue default: auto-begin.
+                # The signal carries no payload — a bridge-forwarded
+                # begin is None too — so invoke the timeout callback
+                # unconditionally. It is idempotent: a no-op when
+                # POST /begin-remediate already applied the registry
+                # transition.
+                await begin_remediate_queue.next_answer(
+                    begin_timeout,
+                    "BeginRemediate operator wait",
+                    "auto-beginning",
+                    expected_generation=begin_generation,
+                )
+                if on_begin_timeout is not None:
+                    try:
+                        on_begin_timeout()
+                    except Exception:
+                        logger.exception("on_begin_timeout callback failed")
+            await command_queue.put(engine_pb2.SessionCommand(begin_remediate=engine_pb2.BeginRemediateRequest()))
+        elif kind == "ai_triage":
+            target_dicts: list[dict[str, object]] | None = None
+            if escalate_ai_queue is not None:
+                escalate_timeout = get_env_float(
+                    "APME_OP_ESCALATE_TIMEOUT_S", _OP_ESCALATE_TIMEOUT_DEFAULT_S, positive_only=True
+                )
+                # Timeout (None) mirrors the no-queue default: allow-all.
+                target_dicts = await escalate_ai_queue.next_answer(
+                    escalate_timeout,
+                    "AI-escalate operator wait",
+                    "escalating all candidates",
+                    expected_generation=escalate_generation,
+                )
+                if target_dicts is None:
+                    escalate_timed_out = True
+                    if on_escalate_timeout is not None:
+                        try:
+                            on_escalate_timeout()
+                        except Exception:
+                            logger.exception("on_escalate_timeout callback failed")
+            if target_dicts is None:
+                # No queue (or timed out) — escalate every candidate path (allow-all).
+                paths = sorted({c.path for c in event.ai_triage.candidates if c.path})
+                target_dicts = [{"path": p, "rule_ids": []} for p in paths]
+            targets: list[engine_pb2.AiEscalateTarget] = []
+            for t in target_dicts:
+                path = str(t.get("path") or "")
+                if not path:
+                    continue
+                raw_rules = t.get("rule_ids") or []
+                rule_ids = [str(r) for r in raw_rules] if isinstance(raw_rules, list) else []
+                targets.append(engine_pb2.AiEscalateTarget(path=path, rule_ids=rule_ids))
+            await command_queue.put(
+                engine_pb2.SessionCommand(ai_escalate=engine_pb2.AiEscalateRequest(targets=targets))
+            )
+        elif kind == "proposals" and approval_queue is not None:
+            approve_timeout = get_env_float(
+                "APME_OP_APPROVE_TIMEOUT_S", _OP_APPROVE_TIMEOUT_DEFAULT_S, positive_only=True
+            )
+            # Timeout (None) mirrors the no-queue default: decline-all.
+            approved_ids = await approval_queue.next_answer(
+                approve_timeout,
+                "Approval operator wait",
+                "declining all proposals",
+                expected_generation=approval_generation,
+            )
+            if approved_ids is None:
+                approve_timed_out = True
+                approved_ids = []
+                if on_approve_timeout is not None:
+                    try:
+                        maybe_awaitable = on_approve_timeout()
+                        if inspect.isawaitable(maybe_awaitable):
+                            await maybe_awaitable
+                    except Exception:
+                        logger.exception("on_approve_timeout callback failed")
+            await command_queue.put(
+                engine_pb2.SessionCommand(
+                    approve=engine_pb2.ApprovalRequest(
+                        approved_ids=approved_ids, approval_token=event.proposals.approval_token
+                    )
+                )
+            )
+        elif kind == "proposals":
+            # No approval_queue — decline all proposals to avoid hanging.
+            await command_queue.put(
+                engine_pb2.SessionCommand(
+                    approve=engine_pb2.ApprovalRequest(approved_ids=[], approval_token=event.proposals.approval_token)
+                )
+            )
+        elif kind == "result":
+            result = event.result
+            if escalate_timed_out and approve_timed_out:
+                logger.warning(
+                    "Operator timeouts paired (scan_id=%s): escalate allowed-all "
+                    "then approve declined-all — full AI spend with zero applied "
+                    "fixes (degraded)",
+                    scan_id,
+                )
+            await command_queue.put(engine_pb2.SessionCommand(close=engine_pb2.CloseRequest()))
+            await command_queue.put(None)
+        elif kind == "error":
+            await command_queue.put(engine_pb2.SessionCommand(close=engine_pb2.CloseRequest()))
+            await command_queue.put(None)
+            break
+
+    return result
+
+
 async def run_project_operation(
     *,
     project_id: str,
@@ -884,141 +1048,18 @@ async def run_project_operation(
 
             response_stream = stub.FixSession(_command_stream())
 
-            result: engine_pb2.SessionResult | None = None
-            # Operator-timeout fallbacks change spend/authorization semantics;
-            # when *both* fire, the run paid full AI cost for zero applied
-            # fixes — pair them into one degraded signal at result time so
-            # the pairing is visible instead of two isolated timeouts.
-            escalate_timed_out = False
-            approve_timed_out = False
-            async for event in response_stream:
-                kind = event.WhichOneof("event")
-                begin_generation: int | None = None
-                escalate_generation: int | None = None
-                approval_generation: int | None = None
-                if kind == "findings" and begin_remediate_queue is not None:
-                    begin_generation = begin_remediate_queue.begin_prompt()
-                elif kind == "ai_triage" and escalate_ai_queue is not None:
-                    escalate_generation = escalate_ai_queue.begin_prompt()
-                elif kind == "proposals" and approval_queue is not None:
-                    approval_generation = approval_queue.begin_prompt()
-
-                if progress_callback:
-                    await progress_callback(event)
-
-                if kind == "findings":
-                    if begin_remediate_queue is not None:
-                        begin_timeout = get_env_float(
-                            "APME_OP_BEGIN_TIMEOUT_S", _OP_BEGIN_TIMEOUT_DEFAULT_S, positive_only=True
-                        )
-                        # Timeout (None) mirrors the no-queue default: auto-begin.
-                        # The signal carries no payload — a bridge-forwarded
-                        # begin is None too — so invoke the timeout callback
-                        # unconditionally. It is idempotent: a no-op when
-                        # POST /begin-remediate already applied the registry
-                        # transition.
-                        await begin_remediate_queue.next_answer(
-                            begin_timeout,
-                            "BeginRemediate operator wait",
-                            "auto-beginning",
-                            expected_generation=begin_generation,
-                        )
-                        if on_begin_timeout is not None:
-                            try:
-                                on_begin_timeout()
-                            except Exception:
-                                logger.exception("on_begin_timeout callback failed")
-                    await command_queue.put(
-                        engine_pb2.SessionCommand(begin_remediate=engine_pb2.BeginRemediateRequest())
-                    )
-                elif kind == "ai_triage":
-                    target_dicts: list[dict[str, object]] | None = None
-                    if escalate_ai_queue is not None:
-                        escalate_timeout = get_env_float(
-                            "APME_OP_ESCALATE_TIMEOUT_S", _OP_ESCALATE_TIMEOUT_DEFAULT_S, positive_only=True
-                        )
-                        # Timeout (None) mirrors the no-queue default: allow-all.
-                        target_dicts = await escalate_ai_queue.next_answer(
-                            escalate_timeout,
-                            "AI-escalate operator wait",
-                            "escalating all candidates",
-                            expected_generation=escalate_generation,
-                        )
-                        if target_dicts is None:
-                            escalate_timed_out = True
-                            if on_escalate_timeout is not None:
-                                try:
-                                    on_escalate_timeout()
-                                except Exception:
-                                    logger.exception("on_escalate_timeout callback failed")
-                    if target_dicts is None:
-                        # No queue (or timed out) — escalate every candidate path (allow-all).
-                        paths = sorted({c.path for c in event.ai_triage.candidates if c.path})
-                        target_dicts = [{"path": p, "rule_ids": []} for p in paths]
-                    targets: list[engine_pb2.AiEscalateTarget] = []
-                    for t in target_dicts:
-                        path = str(t.get("path") or "")
-                        if not path:
-                            continue
-                        raw_rules = t.get("rule_ids") or []
-                        rule_ids = [str(r) for r in raw_rules] if isinstance(raw_rules, list) else []
-                        targets.append(engine_pb2.AiEscalateTarget(path=path, rule_ids=rule_ids))
-                    await command_queue.put(
-                        engine_pb2.SessionCommand(ai_escalate=engine_pb2.AiEscalateRequest(targets=targets))
-                    )
-                elif kind == "proposals" and approval_queue is not None:
-                    approve_timeout = get_env_float(
-                        "APME_OP_APPROVE_TIMEOUT_S", _OP_APPROVE_TIMEOUT_DEFAULT_S, positive_only=True
-                    )
-                    # Timeout (None) mirrors the no-queue default: decline-all.
-                    approved_ids = await approval_queue.next_answer(
-                        approve_timeout,
-                        "Approval operator wait",
-                        "declining all proposals",
-                        expected_generation=approval_generation,
-                    )
-                    if approved_ids is None:
-                        approve_timed_out = True
-                        approved_ids = []
-                        if on_approve_timeout is not None:
-                            try:
-                                maybe_awaitable = on_approve_timeout()
-                                if inspect.isawaitable(maybe_awaitable):
-                                    await maybe_awaitable
-                            except Exception:
-                                logger.exception("on_approve_timeout callback failed")
-                    await command_queue.put(
-                        engine_pb2.SessionCommand(
-                            approve=engine_pb2.ApprovalRequest(
-                                approved_ids=approved_ids, approval_token=event.proposals.approval_token
-                            )
-                        )
-                    )
-                elif kind == "proposals":
-                    # No approval_queue — decline all proposals to avoid hanging.
-                    await command_queue.put(
-                        engine_pb2.SessionCommand(
-                            approve=engine_pb2.ApprovalRequest(
-                                approved_ids=[], approval_token=event.proposals.approval_token
-                            )
-                        )
-                    )
-                elif kind == "result":
-                    result = event.result
-                    if escalate_timed_out and approve_timed_out:
-                        logger.warning(
-                            "Operator timeouts paired (scan_id=%s): escalate allowed-all "
-                            "then approve declined-all — full AI spend with zero applied "
-                            "fixes (degraded)",
-                            scan_id,
-                        )
-                    await command_queue.put(engine_pb2.SessionCommand(close=engine_pb2.CloseRequest()))
-                    await command_queue.put(None)
-                elif kind == "error":
-                    await command_queue.put(engine_pb2.SessionCommand(close=engine_pb2.CloseRequest()))
-                    await command_queue.put(None)
-                    break
-
+            result = await _drive_session_events(
+                response_stream,
+                command_queue,
+                scan_id=scan_id,
+                progress_callback=progress_callback,
+                approval_queue=approval_queue,
+                begin_remediate_queue=begin_remediate_queue,
+                escalate_ai_queue=escalate_ai_queue,
+                on_begin_timeout=on_begin_timeout,
+                on_escalate_timeout=on_escalate_timeout,
+                on_approve_timeout=on_approve_timeout,
+            )
             return scan_id, result, clone_sha
         except asyncio.CancelledError:
             with contextlib.suppress(Exception):
