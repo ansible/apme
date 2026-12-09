@@ -547,7 +547,8 @@ def load_play(
         parent_local_key: Parent local key for hierarchy.
         yaml_lines: Raw YAML content for line number lookup.
         basedir: Base directory for path resolution.
-        skip_task_format_error: Whether to skip malformed tasks.
+        skip_task_format_error: Whether to skip malformed tasks; when False,
+            TaskFormatError is raised for malformed task blocks.
 
     Returns:
         Play object with tasks, roles, handlers, and variables.
@@ -555,7 +556,6 @@ def load_play(
     Raises:
         ValueError: If play_block_dict is None.
         PlaybookFormatError: If play block is not a valid dict.
-        TaskFormatError: If a task block is malformed and skip_task_format_error is False.
     """
     pbObj = Play()
     if play_block_dict is None:
@@ -589,10 +589,10 @@ def load_play(
     collections_in_play: list[str] = (
         [str(x) for x in collections_in_play_raw] if isinstance(collections_in_play_raw, list) else []
     )
-    pre_tasks = []
-    post_tasks = []
-    tasks = []
-    handlers = []
+    pre_tasks: list[Task] = []
+    post_tasks: list[Task] = []
+    tasks: list[Task] = []
+    handlers: list[Task] = []
     roles = []
     variables = {}
     vars_files = []
@@ -612,225 +612,86 @@ def load_play(
         "failure": 0,
         "errors": task_errors,
     }
-    err: BaseException | None = None
+    section_sinks: dict[str, list[Task]] = {
+        "pre_tasks": pre_tasks,
+        "tasks": tasks,
+        "post_tasks": post_tasks,
+        "handlers": handlers,
+    }
+
+    def _load_task_section(section: str, sink: list[Task]) -> None:
+        """Load one play task section, sharing the loop across all four kinds.
+
+        Args:
+            section: Play dict key of the task section to load
+                (pre_tasks, tasks, post_tasks, or handlers).
+            sink: List that collects the loaded tasks.
+
+        Raises:
+            TaskFormatError: If a task block is malformed and
+                skip_task_format_error is False.
+        """
+        nonlocal task_count
+        value = data_block[section]
+        if not isinstance(value, list):
+            return
+        jsonpath_prefix = f".plays.{index}.{section}"
+        task_dict_list = [x for x in value if isinstance(x, dict)]
+        task_blocks, _ = get_task_blocks(
+            task_dict_list=task_dict_list if task_dict_list else None,
+            jsonpath_prefix=jsonpath_prefix,
+        )
+        if task_blocks is None:
+            return
+        last_task_line_num = -1
+        for task_dict, task_jsonpath in task_blocks:
+            i = task_count
+            task_loading["total"] = _safe_int(task_loading.get("total", 0)) + 1
+            err: BaseException | None = None
+            try:
+                t = load_task(
+                    path=path,
+                    index=i,
+                    task_block_dict=cast(dict[str, object], task_dict),
+                    task_jsonpath=task_jsonpath,
+                    role_name=role_name,
+                    collection_name=collection_name,
+                    collections_in_play=collections_in_play,
+                    play_index=index,
+                    parent_key=pbObj.key,
+                    parent_local_key=pbObj.local_key,
+                    yaml_lines=yaml_lines,
+                    previous_task_line=last_task_line_num,
+                    basedir=basedir,
+                )
+                sink.append(t)
+                if t:
+                    task_loading["success"] = _safe_int(task_loading.get("success", 0)) + 1
+                    if t.line_num_in_file and len(t.line_num_in_file) == 2:
+                        last_task_line_num = t.line_num_in_file[1]
+            except TaskFormatError as exc:
+                err = exc
+                if skip_task_format_error:
+                    logger.debug(f"this task is wrong format; skip the task in {path}, index: {i}; skip this")
+                else:
+                    raise TaskFormatError(f"this task is wrong format; skip the task in {path}, index: {{i}}") from exc
+            except Exception as exc:
+                err = exc
+                logger.exception(f"error while loading the task at {path} (index={i})")
+            finally:
+                task_count += 1
+                if err is not None:
+                    task_loading["failure"] = _safe_int(task_loading.get("failure", 0)) + 1
+                    task_errors.append(err)
+
     for k in keys:
         if k not in data_block:
             continue
         v = data_block[k]
         if k == "name" or k == "collections":
             pass
-        elif k == "pre_tasks":
-            if not isinstance(v, list):
-                continue
-            jsonpath_prefix = f".plays.{index}.pre_tasks"
-            task_dict_list = [x for x in v if isinstance(x, dict)]
-            task_blocks, _ = get_task_blocks(
-                task_dict_list=task_dict_list if task_dict_list else None,
-                jsonpath_prefix=jsonpath_prefix,
-            )
-            if task_blocks is None:
-                continue
-            last_task_line_num = -1
-            for task_dict, task_jsonpath in task_blocks:
-                task_loading["total"] = _safe_int(task_loading.get("total", 0)) + 1
-                i = task_count
-                err = None
-                try:
-                    t = load_task(
-                        path=path,
-                        index=i,
-                        task_block_dict=cast(dict[str, object], task_dict),
-                        task_jsonpath=task_jsonpath,
-                        role_name=role_name,
-                        collection_name=collection_name,
-                        collections_in_play=collections_in_play,
-                        play_index=index,
-                        parent_key=pbObj.key,
-                        parent_local_key=pbObj.local_key,
-                        yaml_lines=yaml_lines,
-                        previous_task_line=last_task_line_num,
-                        basedir=basedir,
-                    )
-                    pre_tasks.append(t)
-                    if t:
-                        task_loading["success"] = _safe_int(task_loading.get("success", 0)) + 1
-                        if t.line_num_in_file and len(t.line_num_in_file) == 2:
-                            last_task_line_num = t.line_num_in_file[1]
-                except TaskFormatError as exc:
-                    err = exc
-                    if skip_task_format_error:
-                        logger.debug(f"this task is wrong format; skip the task in {path}, index: {i}; skip this")
-                    else:
-                        raise TaskFormatError(
-                            f"this task is wrong format; skip the task in {path}, index: {{i}}"
-                        ) from exc
-                except Exception as exc:
-                    err = exc
-                    logger.exception(f"error while loading the task at {path} (index={i})")
-                finally:
-                    task_count += 1
-                    if err is not None:
-                        task_loading["failure"] = _safe_int(task_loading.get("failure", 0)) + 1
-                        task_errors.append(err)
-        elif k == "tasks":
-            if not isinstance(v, list):
-                continue
-            jsonpath_prefix = f".plays.{index}.tasks"
-            task_dict_list = [x for x in v if isinstance(x, dict)]
-            task_blocks, _ = get_task_blocks(
-                task_dict_list=task_dict_list if task_dict_list else None,
-                jsonpath_prefix=jsonpath_prefix,
-            )
-            if task_blocks is None:
-                continue
-            last_task_line_num = -1
-            for task_dict, task_jsonpath in task_blocks:
-                i = task_count
-                task_loading["total"] = _safe_int(task_loading.get("total", 0)) + 1
-                err = None
-                try:
-                    t = load_task(
-                        path=path,
-                        index=i,
-                        task_block_dict=cast(dict[str, object], task_dict),
-                        task_jsonpath=task_jsonpath,
-                        role_name=role_name,
-                        collection_name=collection_name,
-                        collections_in_play=collections_in_play,
-                        play_index=index,
-                        parent_key=pbObj.key,
-                        parent_local_key=pbObj.local_key,
-                        yaml_lines=yaml_lines,
-                        previous_task_line=last_task_line_num,
-                        basedir=basedir,
-                    )
-                    tasks.append(t)
-                    if t:
-                        task_loading["success"] = _safe_int(task_loading.get("success", 0)) + 1
-                        if t.line_num_in_file and len(t.line_num_in_file) == 2:
-                            last_task_line_num = t.line_num_in_file[1]
-                except TaskFormatError as exc:
-                    err = exc
-                    if skip_task_format_error:
-                        logger.debug(f"this task is wrong format; skip the task in {path}, index: {i}; skip this")
-                    else:
-                        raise TaskFormatError(
-                            f"this task is wrong format; skip the task in {path}, index: {{i}}"
-                        ) from exc
-                except Exception as exc:
-                    err = exc
-                    logger.exception(f"error while loading the task at {path} (index={i})")
-                finally:
-                    task_count += 1
-                    if err is not None:
-                        task_loading["failure"] = _safe_int(task_loading.get("failure", 0)) + 1
-                        task_errors.append(err)
-        elif k == "post_tasks":
-            if not isinstance(v, list):
-                continue
-            jsonpath_prefix = f".plays.{index}.post_tasks"
-            task_dict_list = [x for x in v if isinstance(x, dict)]
-            task_blocks, _ = get_task_blocks(
-                task_dict_list=task_dict_list if task_dict_list else None,
-                jsonpath_prefix=jsonpath_prefix,
-            )
-            if task_blocks is None:
-                continue
-            last_task_line_num = -1
-            for task_dict, task_jsonpath in task_blocks:
-                i = task_count
-                task_loading["total"] = _safe_int(task_loading.get("total", 0)) + 1
-                err = None
-                try:
-                    t = load_task(
-                        path=path,
-                        index=i,
-                        task_block_dict=cast(dict[str, object], task_dict),
-                        task_jsonpath=task_jsonpath,
-                        role_name=role_name,
-                        collection_name=collection_name,
-                        collections_in_play=collections_in_play,
-                        play_index=index,
-                        parent_key=pbObj.key,
-                        parent_local_key=pbObj.local_key,
-                        yaml_lines=yaml_lines,
-                        previous_task_line=last_task_line_num,
-                        basedir=basedir,
-                    )
-                    post_tasks.append(t)
-                    if t:
-                        task_loading["success"] = _safe_int(task_loading.get("success", 0)) + 1
-                        if t.line_num_in_file and len(t.line_num_in_file) == 2:
-                            last_task_line_num = t.line_num_in_file[1]
-                except TaskFormatError as exc:
-                    err = exc
-                    if skip_task_format_error:
-                        logger.debug(f"this task is wrong format; skip the task in {path}, index: {i}; skip this")
-                    else:
-                        raise TaskFormatError(
-                            f"this task is wrong format; skip the task in {path}, index: {{i}}"
-                        ) from exc
-                except Exception as exc:
-                    err = exc
-                    logger.exception(f"error while loading the task at {path} (index={i})")
-                finally:
-                    task_count += 1
-                    if err is not None:
-                        task_loading["failure"] = _safe_int(task_loading.get("failure", 0)) + 1
-                        task_errors.append(err)
-        elif k == "handlers":
-            if not isinstance(v, list):
-                continue
-            jsonpath_prefix = f".plays.{index}.handlers"
-            task_dict_list = [x for x in v if isinstance(x, dict)]
-            task_blocks, _ = get_task_blocks(
-                task_dict_list=task_dict_list if task_dict_list else None,
-                jsonpath_prefix=jsonpath_prefix,
-            )
-            if task_blocks is None:
-                continue
-            last_task_line_num = -1
-            for task_dict, task_jsonpath in task_blocks:
-                i = task_count
-                task_loading["total"] = _safe_int(task_loading.get("total", 0)) + 1
-                err = None
-                try:
-                    t = load_task(
-                        path=path,
-                        index=i,
-                        task_block_dict=cast(dict[str, object], task_dict),
-                        task_jsonpath=task_jsonpath,
-                        role_name=role_name,
-                        collection_name=collection_name,
-                        collections_in_play=collections_in_play,
-                        play_index=index,
-                        parent_key=pbObj.key,
-                        parent_local_key=pbObj.local_key,
-                        yaml_lines=yaml_lines,
-                        previous_task_line=last_task_line_num,
-                        basedir=basedir,
-                    )
-                    handlers.append(t)
-                    if t:
-                        task_loading["success"] = _safe_int(task_loading.get("success", 0)) + 1
-                        if t.line_num_in_file and len(t.line_num_in_file) == 2:
-                            last_task_line_num = t.line_num_in_file[1]
-                except TaskFormatError as exc:
-                    err = exc
-                    if skip_task_format_error:
-                        logger.debug(f"this task is wrong format; skip the task in {path}, index: {i}; skip this")
-                    else:
-                        raise TaskFormatError(
-                            f"this task is wrong format; skip the task in {path}, index: {{i}}"
-                        ) from exc
-                except Exception as exc:
-                    err = exc
-                    logger.exception(f"error while loading the task at {path} (index={i})")
-                finally:
-                    task_count += 1
-                    if err is not None:
-                        task_loading["failure"] = _safe_int(task_loading.get("failure", 0)) + 1
-                        task_errors.append(err)
+        elif k in section_sinks:
+            _load_task_section(k, section_sinks[k])
         elif k == "roles":
             if not isinstance(v, list):
                 continue
