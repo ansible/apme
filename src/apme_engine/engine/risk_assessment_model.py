@@ -669,6 +669,24 @@ class RAMClient:
         }
         return cast(YAMLDict, m_wrapper)
 
+    def _load_definitions(self, findings_json: str) -> YAMLDict | None:
+        """Load and cache the definitions payload for one findings file.
+
+        Args:
+            findings_json: Path to a ``findings.json`` file.
+
+        Returns:
+            The definitions mapping, or None when the findings file is unreadable.
+        """
+        if findings_json in self.findings_cache:
+            return _safe_dict(self.findings_cache[findings_json])
+        findings = cast(Findings | None, Findings.load(fpath=findings_json))
+        if not isinstance(findings, Findings):
+            return None
+        definitions = _safe_dict(findings.root_definitions.get("definitions", {}))
+        self.findings_cache[findings_json] = definitions
+        return definitions
+
     def search_module(
         self,
         name: str,
@@ -754,14 +772,9 @@ class RAMClient:
         matched_modules = []
         search_end = False
         for findings_json in modules_json_list:
-            if findings_json in self.findings_cache:
-                definitions = _safe_dict(self.findings_cache[findings_json])
-            else:
-                f = cast(Findings | None, Findings.load(fpath=findings_json))
-                if not isinstance(f, Findings):
-                    continue
-                definitions = _safe_dict(f.root_definitions.get("definitions", {}))
-                self.findings_cache[findings_json] = definitions
+            definitions = self._load_definitions(findings_json)
+            if definitions is None:
+                continue
             modules = _get_modules_list(definitions)
             for m in modules:
                 if not isinstance(m, Module):
@@ -849,14 +862,9 @@ class RAMClient:
         matched_roles = []
         search_end = False
         for findings_json in roles_json_list:
-            if findings_json in self.findings_cache:
-                definitions = _safe_dict(self.findings_cache[findings_json])
-            else:
-                f = cast(Findings | None, Findings.load(fpath=findings_json))
-                if not isinstance(f, Findings):
-                    continue
-                definitions = _safe_dict(f.root_definitions.get("definitions", {}))
-                self.findings_cache[findings_json] = definitions
+            definitions = self._load_definitions(findings_json)
+            if definitions is None:
+                continue
             roles = _get_roles_list(definitions)
             for r in roles:
                 if not isinstance(r, Role):
@@ -1001,14 +1009,9 @@ class RAMClient:
         matched_taskfiles = []
         search_end = False
         for findings_json in taskfiles_json_list:
-            if findings_json in self.findings_cache:
-                definitions = _safe_dict(self.findings_cache[findings_json])
-            else:
-                f = cast(Findings | None, Findings.load(fpath=findings_json))
-                if not isinstance(f, Findings):
-                    continue
-                definitions = _safe_dict(f.root_definitions.get("definitions", {}))
-                self.findings_cache[findings_json] = definitions
+            definitions = self._load_definitions(findings_json)
+            if definitions is None:
+                continue
             taskfiles = _get_taskfiles_list(definitions)
             for tf in taskfiles:
                 if not isinstance(tf, TaskFile):
@@ -1104,14 +1107,9 @@ class RAMClient:
         matched_tasks = []
         search_end = False
         for findings_json in tasks_json_list:
-            if findings_json in self.findings_cache:
-                definitions = _safe_dict(self.findings_cache[findings_json])
-            else:
-                f = cast(Findings | None, Findings.load(fpath=findings_json))
-                if not isinstance(f, Findings):
-                    continue
-                definitions = _safe_dict(f.root_definitions.get("definitions", {}))
-                self.findings_cache[findings_json] = definitions
+            definitions = self._load_definitions(findings_json)
+            if definitions is None:
+                continue
             tasks = _get_tasks_list(definitions)
             for t in tasks:
                 if not isinstance(t, Task):
