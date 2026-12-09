@@ -1,12 +1,11 @@
 """GraphRule L100: variable names must not be Python or Ansible keywords."""
 
 from dataclasses import dataclass
-from typing import cast
 
 from apme_engine.graph.content_graph import ContentGraph, NodeType
 from apme_engine.graph.rule_base import GraphRule, GraphRuleResult
 from apme_engine.graph.types import RuleTag as Tag
-from apme_engine.graph.types import Severity, YAMLDict
+from apme_engine.graph.types import Severity, YAMLList
 
 _TASK_TYPES = frozenset({NodeType.TASK, NodeType.HANDLER})
 
@@ -172,7 +171,7 @@ class VarNamingKeywordGraphRule(GraphRule):
         if node is None:
             return None
 
-        keyword_vars: list[str] = []
+        keyword_vars: YAMLList = []
         resolved = node.module
         mo = node.module_options
         if not isinstance(mo, dict):
@@ -180,9 +179,7 @@ class VarNamingKeywordGraphRule(GraphRule):
 
         if resolved in SET_FACT_MODULES:
             for key in mo:
-                if key in ("cacheable",):
-                    continue
-                if key in BLOCKED_NAMES:
+                if key != "cacheable" and key in BLOCKED_NAMES:
                     keyword_vars.append(key)
 
         if resolved in INCLUDE_VARS_MODULES:
@@ -201,10 +198,9 @@ class VarNamingKeywordGraphRule(GraphRule):
                 file=(node.file_path, node.line_start),
             )
 
-        detail: YAMLDict = cast(YAMLDict, {"keyword_vars": keyword_vars})
         return GraphRuleResult(
             verdict=True,
-            detail=detail,
+            detail={"keyword_vars": keyword_vars},
             node_id=node_id,
             file=(node.file_path, node.line_start),
         )

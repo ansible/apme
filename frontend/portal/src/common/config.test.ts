@@ -14,36 +14,29 @@
  * limitations under the License.
  */
 
+import { ConfigReader } from "@backstage/config";
 import {
   getApmeConfig,
   isApmeEnabled,
   isApmePublishViaGateway,
 } from "./config";
 
-function mockApmeSection(
+function apmeConfig(
   overrides: {
-    getOptionalBoolean?: jest.Mock;
-    getString?: jest.Mock;
-    getOptionalString?: jest.Mock;
-    getOptionalNumber?: jest.Mock;
+    enabled?: boolean;
+    baseUrl?: string;
+    publishViaGateway?: boolean;
+    submitTimeoutMs?: number;
   } = {},
 ) {
-  return {
-    getOptionalBoolean: jest.fn().mockReturnValue(undefined),
-    getString: jest.fn().mockReturnValue("http://localhost:8080"),
-    getOptionalString: jest.fn().mockReturnValue(undefined),
-    getOptionalNumber: jest.fn().mockReturnValue(undefined),
-    ...overrides,
-  };
+  return new ConfigReader({
+    ansible: { apme: { baseUrl: "http://localhost:8080", ...overrides } },
+  });
 }
 
 describe("getApmeConfig", () => {
   it("returns disabled defaults when no apme config exists", () => {
-    const mockConfig = {
-      getOptionalConfig: jest.fn().mockReturnValue(undefined),
-    };
-
-    expect(getApmeConfig(mockConfig as any)).toEqual({
+    expect(getApmeConfig(new ConfigReader({}))).toEqual({
       enabled: false,
       baseUrl: "http://localhost:8080",
       checkSSL: false,
@@ -55,24 +48,11 @@ describe("getApmeConfig", () => {
   });
 
   it("returns config from ansible.apme section with trailing slash trimmed", () => {
-    const mockApmeConfig = mockApmeSection({
-      getOptionalBoolean: jest
-        .fn()
-        .mockImplementation((key: string) =>
-          key === "enabled" ? true : undefined,
-        ),
-      getString: jest.fn().mockReturnValue("https://apme.example.com/"),
+    const config = apmeConfig({
+      enabled: true,
+      baseUrl: "https://apme.example.com/",
     });
-
-    const mockConfig = {
-      getOptionalConfig: jest
-        .fn()
-        .mockImplementation((key: string) =>
-          key === "ansible.apme" ? mockApmeConfig : undefined,
-        ),
-    };
-
-    expect(getApmeConfig(mockConfig as any)).toEqual({
+    expect(getApmeConfig(config)).toEqual({
       enabled: true,
       baseUrl: "https://apme.example.com",
       checkSSL: true,
@@ -84,120 +64,40 @@ describe("getApmeConfig", () => {
   });
 
   it("defaults checkSSL to true when not specified", () => {
-    const mockApmeConfig = mockApmeSection({
-      getString: jest.fn().mockReturnValue("https://apme.example.com"),
-    });
-
-    const mockConfig = {
-      getOptionalConfig: jest
-        .fn()
-        .mockImplementation((key: string) =>
-          key === "ansible.apme" ? mockApmeConfig : undefined,
-        ),
-    };
-
-    expect(getApmeConfig(mockConfig as any).checkSSL).toBe(true);
+    expect(getApmeConfig(apmeConfig()).checkSSL).toBe(true);
   });
 
   it("defaults publishViaGateway to true when omitted", () => {
-    const mockApmeConfig = mockApmeSection({
-      getOptionalBoolean: jest
-        .fn()
-        .mockImplementation((key: string) =>
-          key === "enabled" ? true : undefined,
-        ),
-    });
-
-    const mockConfig = {
-      getOptionalConfig: jest
-        .fn()
-        .mockImplementation((key: string) =>
-          key === "ansible.apme" ? mockApmeConfig : undefined,
-        ),
-    };
-
-    expect(getApmeConfig(mockConfig as any).publishViaGateway).toBe(true);
-    expect(isApmePublishViaGateway(mockConfig as any)).toBe(true);
+    const config = apmeConfig({ enabled: true });
+    expect(getApmeConfig(config).publishViaGateway).toBe(true);
+    expect(isApmePublishViaGateway(config)).toBe(true);
   });
 
   it("honors explicit publishViaGateway false", () => {
-    const mockApmeConfig = mockApmeSection({
-      getOptionalBoolean: jest
-        .fn()
-        .mockImplementation((key: string) =>
-          key === "publishViaGateway" ? false : undefined,
-        ),
-    });
-
-    const mockConfig = {
-      getOptionalConfig: jest
-        .fn()
-        .mockImplementation((key: string) =>
-          key === "ansible.apme" ? mockApmeConfig : undefined,
-        ),
-    };
-
-    expect(getApmeConfig(mockConfig as any).publishViaGateway).toBe(false);
+    expect(
+      getApmeConfig(apmeConfig({ publishViaGateway: false })).publishViaGateway,
+    ).toBe(false);
   });
 
   it("defaults submitTimeoutMs to 5 minutes when omitted", () => {
-    const mockApmeConfig = mockApmeSection();
-    const mockConfig = {
-      getOptionalConfig: jest
-        .fn()
-        .mockImplementation((key: string) =>
-          key === "ansible.apme" ? mockApmeConfig : undefined,
-        ),
-    };
-
-    expect(getApmeConfig(mockConfig as any).submitTimeoutMs).toBe(300_000);
+    expect(getApmeConfig(apmeConfig()).submitTimeoutMs).toBe(300_000);
   });
 
   it("honors explicit submitTimeoutMs", () => {
-    const mockApmeConfig = mockApmeSection({
-      getOptionalNumber: jest
-        .fn()
-        .mockImplementation((key: string) =>
-          key === "submitTimeoutMs" ? 120_000 : undefined,
-        ),
-    });
-    const mockConfig = {
-      getOptionalConfig: jest
-        .fn()
-        .mockImplementation((key: string) =>
-          key === "ansible.apme" ? mockApmeConfig : undefined,
-        ),
-    };
-
-    expect(getApmeConfig(mockConfig as any).submitTimeoutMs).toBe(120_000);
+    expect(
+      getApmeConfig(apmeConfig({ submitTimeoutMs: 120_000 })).submitTimeoutMs,
+    ).toBe(120_000);
   });
 
   it("rejects non-positive submitTimeoutMs and falls back to default", () => {
-    const mockApmeConfig = mockApmeSection({
-      getOptionalNumber: jest.fn().mockReturnValue(0),
-    });
-    const mockConfig = {
-      getOptionalConfig: jest
-        .fn()
-        .mockImplementation((key: string) =>
-          key === "ansible.apme" ? mockApmeConfig : undefined,
-        ),
-    };
-
-    expect(getApmeConfig(mockConfig as any).submitTimeoutMs).toBe(300_000);
+    expect(
+      getApmeConfig(apmeConfig({ submitTimeoutMs: 0 })).submitTimeoutMs,
+    ).toBe(300_000);
   });
 });
 
 describe("isApmeEnabled", () => {
   it("returns true only when enabled flag is set", () => {
-    const mockConfig = {
-      getOptionalBoolean: jest
-        .fn()
-        .mockImplementation((key: string) =>
-          key === "ansible.apme.enabled" ? true : undefined,
-        ),
-    };
-
-    expect(isApmeEnabled(mockConfig as any)).toBe(true);
+    expect(isApmeEnabled(apmeConfig({ enabled: true }))).toBe(true);
   });
 });

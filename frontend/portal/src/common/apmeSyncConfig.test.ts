@@ -14,210 +14,84 @@
  * limitations under the License.
  */
 
+import { ConfigReader } from "@backstage/config";
 import { readApmeGitContentsSyncConfigs } from "./apmeSyncConfig";
 
-function mockApmeEnabledConfig(enabled: boolean) {
-  return {
-    getOptionalConfig: jest.fn().mockImplementation((key: string) => {
-      if (key === "ansible.apme") {
-        return {
-          getOptionalBoolean: jest
-            .fn()
-            .mockImplementation((k: string) =>
-              k === "enabled" ? enabled : undefined,
-            ),
-          getString: jest.fn().mockReturnValue("http://localhost:8080"),
-          getOptionalString: jest.fn().mockReturnValue(undefined),
-        };
-      }
-      if (key === "catalog.providers.rhaap") {
-        return undefined;
-      }
-      return undefined;
-    }),
-    getOptionalBoolean: jest
-      .fn()
-      .mockImplementation((key: string) =>
-        key === "ansible.apme.enabled" ? enabled : undefined,
-      ),
-  };
-}
-
-function mockOrgConfig(
+function orgConfig(
   name: string,
   apme?: { enabled?: boolean; scanOnRegister?: boolean },
 ) {
-  return {
-    getString: jest.fn().mockReturnValue(name),
-    getOptionalConfig: jest.fn().mockImplementation((key: string) => {
-      if (key !== "apme" || !apme) {
-        return undefined;
-      }
-      return {
-        getOptionalBoolean: jest.fn().mockImplementation((k: string) => {
-          if (k === "enabled") {
-            return apme.enabled;
-          }
-          if (k === "scanOnRegister") {
-            return apme.scanOnRegister;
-          }
-          return undefined;
-        }),
-      };
-    }),
-  };
+  return { name, apme };
 }
 
-function mockGitContentsBlock(options: {
+function gitContentsBlock({
+  apmeEnabled = true,
+  gitContentsEnabled,
+  blockScanOnRegister,
+  labels,
+  orgs = [orgConfig("my-org", { enabled: true })],
+}: {
   apmeEnabled?: boolean;
   gitContentsEnabled?: boolean;
   blockScanOnRegister?: boolean;
   labels?: string[];
-  orgs?: ReturnType<typeof mockOrgConfig>[];
-  hasSchedule?: boolean;
+  orgs?: ReturnType<typeof orgConfig>[];
 }) {
-  const {
-    apmeEnabled = true,
-    gitContentsEnabled,
-    blockScanOnRegister,
-    labels,
-    orgs = [mockOrgConfig("my-org", { enabled: true })],
-    hasSchedule = false,
-  } = options;
-
-  const apmeBlock = {
-    getOptionalBoolean: jest.fn().mockImplementation((key: string) => {
-      if (key === "enabled") {
-        return apmeEnabled;
-      }
-      if (key === "scanOnRegister") {
-        return blockScanOnRegister;
-      }
-      return undefined;
-    }),
-    getOptionalNumber: jest.fn().mockReturnValue(undefined),
-    getOptionalStringArray: jest.fn().mockReturnValue(labels),
-    has: jest
-      .fn()
-      .mockImplementation((key: string) => key === "schedule" && hasSchedule),
-    getConfig: jest.fn(),
-  };
-
-  const hostConfig = {
-    getString: jest.fn().mockReturnValue("github.com"),
-    has: jest.fn().mockImplementation((key: string) => key === "orgs"),
-    getConfigArray: jest.fn().mockReturnValue(orgs),
-  };
-
-  const providers = {
-    has: jest.fn().mockImplementation((key: string) => key === "github"),
-    getConfigArray: jest.fn().mockReturnValue([hostConfig]),
-  };
-
   return {
-    getOptionalBoolean: jest.fn().mockImplementation((key: string) => {
-      if (key === "enabled") {
-        return gitContentsEnabled;
-      }
-      return undefined;
-    }),
-    getOptionalConfig: jest.fn().mockImplementation((key: string) => {
-      if (key === "apme") {
-        return apmeBlock;
-      }
-      return undefined;
-    }),
-    has: jest.fn().mockImplementation((key: string) => key === "providers"),
-    getConfig: jest.fn().mockImplementation((key: string) => {
-      if (key === "providers") {
-        return providers;
-      }
-      throw new Error(`unexpected getConfig key: ${key}`);
-    }),
+    enabled: gitContentsEnabled,
+    apme: { enabled: apmeEnabled, scanOnRegister: blockScanOnRegister, labels },
+    providers: { github: [{ host: "github.com", orgs }] },
   };
 }
 
-function mockRhaapConfig(
-  envBlocks: Record<string, ReturnType<typeof mockGitContentsBlock>>,
+function syncConfig(
+  env: string,
+  ansibleGitContents: ReturnType<typeof gitContentsBlock>,
+  enabled = true,
 ) {
-  return {
-    keys: jest.fn().mockReturnValue(Object.keys(envBlocks)),
-    getConfig: jest.fn().mockImplementation((env: string) => ({
-      getOptionalConfig: jest.fn().mockImplementation((key: string) => {
-        if (key === "sync.ansibleGitContents") {
-          return envBlocks[env];
-        }
-        return undefined;
-      }),
-    })),
-  };
-}
-
-function mockConfigWithRhaap(
-  rhaap: ReturnType<typeof mockRhaapConfig>,
-  apmeEnabled = true,
-) {
-  return {
-    getOptionalConfig: jest.fn().mockImplementation((key: string) => {
-      if (key === "ansible.apme") {
-        return {
-          getOptionalBoolean: jest
-            .fn()
-            .mockImplementation((k: string) =>
-              k === "enabled" ? apmeEnabled : undefined,
-            ),
-          getString: jest.fn().mockReturnValue("http://localhost:8080"),
-          getOptionalString: jest.fn().mockReturnValue(undefined),
-        };
-      }
-      if (key === "catalog.providers.rhaap") {
-        return rhaap;
-      }
-      return undefined;
-    }),
-    getOptionalBoolean: jest
-      .fn()
-      .mockImplementation((key: string) =>
-        key === "ansible.apme.enabled" ? apmeEnabled : undefined,
-      ),
-  };
+  return new ConfigReader({
+    ansible: { apme: { enabled } },
+    catalog: {
+      providers: { rhaap: { [env]: { sync: { ansibleGitContents } } } },
+    },
+  });
 }
 
 describe("readApmeGitContentsSyncConfigs", () => {
   it("returns empty when ansible.apme.enabled is false", () => {
     expect(
-      readApmeGitContentsSyncConfigs(mockApmeEnabledConfig(false) as any),
+      readApmeGitContentsSyncConfigs(
+        syncConfig("prod", gitContentsBlock({}), false),
+      ),
     ).toEqual([]);
   });
 
   it("returns empty when no rhaap providers exist", () => {
-    const mockConfig = mockApmeEnabledConfig(true);
-    expect(readApmeGitContentsSyncConfigs(mockConfig as any)).toEqual([]);
+    const config = new ConfigReader({ ansible: { apme: { enabled: true } } });
+    expect(readApmeGitContentsSyncConfigs(config)).toEqual([]);
   });
 
   it("skips envs without enabled apme block", () => {
-    const gitContents = mockGitContentsBlock({ apmeEnabled: false });
-    const rhaap = mockRhaapConfig({ prod: gitContents });
+    const gitContents = gitContentsBlock({ apmeEnabled: false });
     expect(
-      readApmeGitContentsSyncConfigs(mockConfigWithRhaap(rhaap) as any),
+      readApmeGitContentsSyncConfigs(syncConfig("prod", gitContents)),
     ).toEqual([]);
   });
 
   it("reads org scopes only when org.apme.enabled is explicitly true", () => {
-    const gitContents = mockGitContentsBlock({
+    const gitContents = gitContentsBlock({
       blockScanOnRegister: false,
       labels: ["ansible"],
       orgs: [
-        mockOrgConfig("org-a", { enabled: true }),
-        mockOrgConfig("org-b", { enabled: true, scanOnRegister: true }),
-        mockOrgConfig("org-c"),
-        mockOrgConfig("org-d", { enabled: false }),
+        orgConfig("org-a", { enabled: true }),
+        orgConfig("org-b", { enabled: true, scanOnRegister: true }),
+        orgConfig("org-c"),
+        orgConfig("org-d", { enabled: false }),
       ],
     });
-    const rhaap = mockRhaapConfig({ stage: gitContents });
 
     expect(
-      readApmeGitContentsSyncConfigs(mockConfigWithRhaap(rhaap) as any),
+      readApmeGitContentsSyncConfigs(syncConfig("stage", gitContents)),
     ).toEqual([
       {
         env: "stage",
@@ -249,24 +123,20 @@ describe("readApmeGitContentsSyncConfigs", () => {
   });
 
   it("defaults scanOnRegister to false and maxPerRun to 10", () => {
-    const gitContents = mockGitContentsBlock({
-      orgs: [mockOrgConfig("pilot-org", { enabled: true })],
+    const gitContents = gitContentsBlock({
+      orgs: [orgConfig("pilot-org", { enabled: true })],
     });
-    const rhaap = mockRhaapConfig({ prod: gitContents });
 
-    const [block] = readApmeGitContentsSyncConfigs(
-      mockConfigWithRhaap(rhaap) as any,
-    );
-    expect(block.scanOnRegister).toBe(false);
-    expect(block.maxPerRun).toBe(10);
+    expect(
+      readApmeGitContentsSyncConfigs(syncConfig("prod", gitContents)),
+    ).toMatchObject([{ scanOnRegister: false, maxPerRun: 10 }]);
   });
 
   it("skips gitContents blocks with enabled false", () => {
-    const gitContents = mockGitContentsBlock({ gitContentsEnabled: false });
-    const rhaap = mockRhaapConfig({ prod: gitContents });
+    const gitContents = gitContentsBlock({ gitContentsEnabled: false });
 
     expect(
-      readApmeGitContentsSyncConfigs(mockConfigWithRhaap(rhaap) as any),
+      readApmeGitContentsSyncConfigs(syncConfig("prod", gitContents)),
     ).toEqual([]);
   });
 });

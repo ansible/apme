@@ -67,8 +67,7 @@ describe("ApmeQualitySettingsTab", () => {
 
   function renderTab() {
     const configApi = {
-      getOptionalString: (key: string) =>
-        key === "ansible.apme.enabled" ? undefined : undefined,
+      getOptionalString: () => undefined,
       getOptionalBoolean: (key: string) =>
         key === "ansible.apme.enabled" ? true : undefined,
     };

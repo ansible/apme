@@ -276,6 +276,23 @@ def extract_bare_refs(texts: list[str]) -> set[str]:
     return refs
 
 
+def when_strings(when_expr: str | list[str] | None) -> list[str]:
+    """Normalize ``when_expr`` to non-empty string conditions.
+
+    Args:
+        when_expr: Raw when value from a content node.
+
+    Returns:
+        Stripped string conditions, skipping blanks and non-strings.
+    """
+    if when_expr is None:
+        return []
+    if isinstance(when_expr, str):
+        s = when_expr.strip()
+        return [s] if s else []
+    return [x.strip() for x in when_expr if isinstance(x, str) and x.strip()]
+
+
 def collect_timed_strings(
     node: object,
     *,

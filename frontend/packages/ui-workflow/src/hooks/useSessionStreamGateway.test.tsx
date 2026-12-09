@@ -9,38 +9,8 @@ import {
   type ApmeApiAdapter,
 } from '../api/apmeApiAdapter';
 import type { ApmeSessionSocket } from '@apme/client';
+import { lastSocket, MockWebSocket } from '../../test/mockWebSocket';
 import { useSessionStream, getPersistedSession } from './useSessionStream';
-
-/** Minimal WebSocket stand-in capturing instances and close calls. */
-class MockWebSocket {
-  static readonly CONNECTING = 0;
-  static readonly OPEN = 1;
-  static readonly CLOSING = 2;
-  static readonly CLOSED = 3;
-  static instances: MockWebSocket[] = [];
-
-  readonly url: string;
-  readyState = MockWebSocket.OPEN;
-  onopen: ((ev: Event) => void) | null = null;
-  onmessage: ((ev: { data: string }) => void) | null = null;
-  onerror: (() => void) | null = null;
-  onclose: ((ev: { code: number }) => void) | null = null;
-  send = vi.fn();
-  close = vi.fn((_code?: number) => {
-    this.readyState = MockWebSocket.CLOSED;
-  });
-
-  constructor(url: string) {
-    this.url = url;
-    MockWebSocket.instances.push(this);
-  }
-}
-
-function lastSocket(): MockWebSocket {
-  const ws = MockWebSocket.instances[MockWebSocket.instances.length - 1];
-  if (!ws) throw new Error('expected a WebSocket to have been created');
-  return ws;
-}
 
 /** Mutable provider props so rerender() can switch gateway identity. */
 let providerProps: Pick<ApmeApiAdapter, 'apiBase'> &
@@ -54,7 +24,7 @@ function wrapper({ children }: { children: ReactNode }) {
 
 function sendMsg(ws: MockWebSocket, msg: unknown): void {
   act(() => {
-    ws.onmessage?.({ data: JSON.stringify(msg) });
+    ws.onmessage?.(new MessageEvent('message', { data: JSON.stringify(msg) }));
   });
 }
 
@@ -62,7 +32,7 @@ describe('useSessionStream gateway invalidation (#447)', () => {
   beforeEach(() => {
     sessionStorage.clear();
     MockWebSocket.instances = [];
-    vi.stubGlobal('WebSocket', MockWebSocket as unknown as typeof WebSocket);
+    vi.stubGlobal('WebSocket', MockWebSocket);
   });
 
   afterEach(() => {
@@ -158,7 +128,7 @@ describe('useSessionStream gateway invalidation (#447)', () => {
 
       const staleSocket = new MockWebSocket('ws://gw-a.example/session');
       await act(async () => {
-        resolveSocket(staleSocket as unknown as ApmeSessionSocket);
+        resolveSocket(staleSocket);
         await starting;
       });
 

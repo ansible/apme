@@ -354,13 +354,12 @@ def build_scan_bundle(
             continue
         try:
             content = path.read_bytes()
-        except (OSError, UnicodeDecodeError):
+        except OSError:
             continue
-        # Skip if looks binary
         if b"\x00" in content[:8192]:
             continue
         seen.add(str(resolved_path))
-        files.append(File(path=str(rel), content=content))
+        files.append(File(path=rel_str, content=content))
 
     options = ScanOptions()
     if ansible_core_version:

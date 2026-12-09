@@ -6,8 +6,12 @@ import hashlib
 import json
 import re
 from collections.abc import Mapping
+from typing import TYPE_CHECKING
 
 from apme_engine.rule_ids import normalize_rule_id
+
+if TYPE_CHECKING:
+    from apme_engine.engine.models import ViolationDict
 
 _ARGSPEC_MODULE = re.compile(
     r"^(?P<prefix>Unsupported parameters for |"
@@ -48,3 +52,25 @@ def diagnostic_discriminator(violation: Mapping[str, object]) -> str:
     message = str(violation.get("message") or "")
     diagnostic = _ARGSPEC_MODULE.sub(r"\g<prefix><module>\g<suffix>", message)
     return hashlib.sha256(diagnostic.encode("utf-8")).hexdigest()
+
+
+def deduplicate_violations(violations: list[ViolationDict]) -> list[ViolationDict]:
+    """Remove source duplicates while preserving distinct argspec diagnostics.
+
+    Args:
+        violations: List of violation dicts (may contain duplicates).
+
+    Returns:
+        Deduplicated list preserving first occurrence order.
+    """
+    seen: set[tuple[str, str, str | int | tuple[int, ...] | bool | None, str]] = set()
+    out: list[ViolationDict] = []
+    for v in violations:
+        line: str | int | list[int] | tuple[int, ...] | bool | None = v.get("line")
+        if isinstance(line, list | tuple):
+            line = tuple(line)
+        dedup_key = (str(v.get("rule_id", "")), str(v.get("file", "")), line, diagnostic_discriminator(v))
+        if dedup_key not in seen:
+            seen.add(dedup_key)
+            out.append(v)
+    return out

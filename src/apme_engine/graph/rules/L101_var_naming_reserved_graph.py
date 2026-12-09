@@ -1,12 +1,11 @@
 """GraphRule L101: variable names must not collide with Ansible reserved names."""
 
 from dataclasses import dataclass
-from typing import cast
 
 from apme_engine.graph.content_graph import ContentGraph, NodeType
 from apme_engine.graph.rule_base import GraphRule, GraphRuleResult
 from apme_engine.graph.types import RuleTag as Tag
-from apme_engine.graph.types import Severity, YAMLDict
+from apme_engine.graph.types import Severity, YAMLList
 
 _TASK_TYPES = frozenset({NodeType.TASK, NodeType.HANDLER})
 
@@ -115,7 +114,7 @@ class VarNamingReservedGraphRule(GraphRule):
         if node is None:
             return None
 
-        reserved_vars: list[str] = []
+        reserved_vars: YAMLList = []
         resolved = node.module
         mo = node.module_options
         if not isinstance(mo, dict):
@@ -123,9 +122,7 @@ class VarNamingReservedGraphRule(GraphRule):
 
         if resolved in SET_FACT_MODULES:
             for key in mo:
-                if key in ("cacheable",):
-                    continue
-                if key in RESERVED_NAMES:
+                if key != "cacheable" and key in RESERVED_NAMES:
                     reserved_vars.append(key)
 
         reg = node.register
@@ -139,10 +136,9 @@ class VarNamingReservedGraphRule(GraphRule):
                 file=(node.file_path, node.line_start),
             )
 
-        detail: YAMLDict = cast(YAMLDict, {"reserved_vars": reserved_vars})
         return GraphRuleResult(
             verdict=True,
-            detail=detail,
+            detail={"reserved_vars": reserved_vars},
             node_id=node_id,
             file=(node.file_path, node.line_start),
         )

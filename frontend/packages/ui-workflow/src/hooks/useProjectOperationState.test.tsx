@@ -29,12 +29,7 @@ function opSnapshot(
 }
 
 function okResponse(body: unknown) {
-  return {
-    ok: true,
-    status: 200,
-    statusText: 'OK',
-    json: async () => body,
-  };
+  return Response.json(body, { statusText: 'OK' });
 }
 
 /** Mutable provider props so rerender() can switch gateway identity. */
@@ -170,7 +165,7 @@ describe('useProjectOperationState gateway lifecycle (#447)', () => {
           ...opSnapshot('cancelled', 'cancelled'),
           ...(legacyGateway ? {} : { start_request_id: 'previous-request' }),
         }))
-        .mockResolvedValue(okResponse({
+        .mockImplementation(async () => okResponse({
           ...opSnapshot('replacement'),
           operation_id: 'op-2',
           ...(legacyGateway ? {} : { start_request_id: 'start-request' }),
@@ -217,7 +212,7 @@ describe('useProjectOperationState gateway lifecycle (#447)', () => {
 
   it('does not confirm an old uncorrelated result when the pre-start lookup failed', async () => {
     vi.useFakeTimers();
-    const fetchOperation = vi.fn().mockResolvedValue(okResponse(opSnapshot('old-result')));
+    const fetchOperation = vi.fn().mockImplementation(async () => okResponse(opSnapshot('old-result')));
     providerProps = { apiBase: '/api/v1', fetch: fetchOperation };
     const { result } = renderHook(() => useProjectOperationState('p1'), { wrapper });
     await flush();
@@ -229,13 +224,9 @@ describe('useProjectOperationState gateway lifecycle (#447)', () => {
   });
 
   it('clears state and polls the new gateway when apiBase changes', async () => {
-    const fetchA = vi
-      .fn()
-      .mockResolvedValue(okResponse(opSnapshot('s-A'))) as unknown as typeof fetch;
+    const fetchA = vi.fn<typeof fetch>().mockImplementation(async () => okResponse(opSnapshot('s-A')));
     // Gateway B never answers: the cleared (null) state stays observable.
-    const fetchB = vi.fn().mockReturnValue(
-      new Promise(() => {}),
-    ) as unknown as typeof fetch;
+    const fetchB = vi.fn<typeof fetch>().mockReturnValue(new Promise(() => {}));
 
     providerProps = { apiBase: '/api/v1', fetch: fetchA };
     const { result, rerender, unmount } = renderHook(
@@ -260,12 +251,8 @@ describe('useProjectOperationState gateway lifecycle (#447)', () => {
   });
 
   it('does not clear or refetch when only the fetch closure changes', async () => {
-    const fetchA1 = vi
-      .fn()
-      .mockResolvedValue(okResponse(opSnapshot('s-A'))) as unknown as typeof fetch;
-    const fetchA2 = vi
-      .fn()
-      .mockResolvedValue(okResponse(opSnapshot('s-A'))) as unknown as typeof fetch;
+    const fetchA1 = vi.fn<typeof fetch>().mockImplementation(async () => okResponse(opSnapshot('s-A')));
+    const fetchA2 = vi.fn<typeof fetch>().mockImplementation(async () => okResponse(opSnapshot('s-A')));
 
     providerProps = { apiBase: '/api/v1', fetch: fetchA1 };
     const { result, rerender, unmount } = renderHook(
@@ -291,13 +278,11 @@ describe('useProjectOperationState gateway lifecycle (#447)', () => {
 
   it('retries once on the new gateway after a failed gateway-change poll', async () => {
     vi.useFakeTimers();
-    const fetchA = vi
-      .fn()
-      .mockResolvedValue(okResponse(opSnapshot('s-A'))) as unknown as typeof fetch;
+    const fetchA = vi.fn<typeof fetch>().mockImplementation(async () => okResponse(opSnapshot('s-A')));
     const fetchB = vi
-      .fn()
+      .fn<typeof fetch>()
       .mockRejectedValueOnce(new Error('gateway B down'))
-      .mockResolvedValue(okResponse(opSnapshot('s-B'))) as unknown as typeof fetch;
+      .mockImplementation(async () => okResponse(opSnapshot('s-B')));
 
     providerProps = { apiBase: '/api/v1', fetch: fetchA };
     const { result, rerender, unmount } = renderHook(
@@ -328,10 +313,7 @@ describe('useProjectOperationState gateway lifecycle (#447)', () => {
   });
 
   it('keeps prior state when a same-gateway poll fails', async () => {
-    const fetchAMock = vi
-      .fn()
-      .mockResolvedValue(okResponse(opSnapshot('s-A')));
-    const fetchA = fetchAMock as unknown as typeof fetch;
+    const fetchA = vi.fn<typeof fetch>().mockImplementation(async () => okResponse(opSnapshot('s-A')));
 
     providerProps = { apiBase: '/api/v1', fetch: fetchA };
     const { result, unmount } = renderHook(
@@ -343,7 +325,7 @@ describe('useProjectOperationState gateway lifecycle (#447)', () => {
       expect(result.current.state?.scan_id).toBe('s-A');
 
       // Transient failure against the same gateway: no wipe, no null.
-      fetchAMock.mockRejectedValueOnce(new Error('blip'));
+      fetchA.mockRejectedValueOnce(new Error('blip'));
       await act(async () => {
         await result.current.refresh();
       });

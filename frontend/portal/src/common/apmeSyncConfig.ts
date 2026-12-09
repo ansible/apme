@@ -86,8 +86,7 @@ function collectOrgScopes(
           host: hostConfig.getString("host").toLowerCase(),
           organization: orgConfig.getString("name"),
           scanOnRegister:
-            orgApme?.getOptionalBoolean("scanOnRegister") ??
-            blockScanOnRegister,
+            orgApme.getOptionalBoolean("scanOnRegister") ?? blockScanOnRegister,
           labels,
         });
       }

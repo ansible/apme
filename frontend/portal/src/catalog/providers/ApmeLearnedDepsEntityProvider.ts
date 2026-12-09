@@ -32,11 +32,14 @@ import {
   isApmeMockMode,
   normalizeRepoUrlFromEntity,
 } from "../../common/index";
+import { mapPool } from "../../common/mapPool";
 import {
   buildLearnedCollectionEntity,
   findCanonicalCollectionEntity,
   indexCatalogCollectionsByFqcn,
 } from "./learnedCollectionEntity";
+
+export { mapPool } from "../../common/mapPool";
 
 const PROVIDER_NAME = "ApmeLearnedDepsEntityProvider";
 const SYNC_TASK_ID = "apme-learned-deps-sync";
@@ -45,36 +48,6 @@ const LEARNED_DEPS_FETCH_CONCURRENCY = 8;
 
 type RepoSyncOutcome =
   { kind: "entities"; entities: Entity[] } | { kind: "abort"; message: string };
-
-/**
- * Run async work over items with a fixed worker pool.
- * Exported for unit tests.
- */
-export async function mapPool<T, R>(
-  items: readonly T[],
-  concurrency: number,
-  fn: (item: T, index: number) => Promise<R>,
-): Promise<R[]> {
-  if (items.length === 0) {
-    return [];
-  }
-  const results = new Array<R>(items.length);
-  let nextIndex = 0;
-  const workerCount = Math.min(Math.max(1, concurrency), items.length);
-
-  const workers = Array.from({ length: workerCount }, async () => {
-    let index = nextIndex;
-    nextIndex += 1;
-    while (index < items.length) {
-      results[index] = await fn(items[index], index); // NOSONAR - bounded worker pool concurrency
-      index = nextIndex;
-      nextIndex += 1;
-    }
-  });
-
-  await Promise.all(workers);
-  return results;
-}
 
 export interface ApmeLearnedDepsEntityProviderOptions {
   apmeService: IApmeService;

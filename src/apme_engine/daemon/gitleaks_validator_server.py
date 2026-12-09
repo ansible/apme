@@ -103,10 +103,7 @@ def _run_scan(
     for f in files:
         if f.path in covered_paths:
             continue
-        try:
-            content = f.content.decode("utf-8", errors="replace")
-        except Exception:  # noqa: BLE001
-            continue
+        content = f.content.decode("utf-8", errors="replace")
         if content:
             nodes.append((f.path, content))
 
