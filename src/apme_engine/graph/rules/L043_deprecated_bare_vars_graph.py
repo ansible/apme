@@ -15,12 +15,11 @@ that lack ``{{ }}`` wrapping.
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import cast
 
 from apme_engine.graph.content_graph import ContentGraph, NodeType
 from apme_engine.graph.rule_base import GraphRule, GraphRuleResult
 from apme_engine.graph.types import RuleTag as Tag
-from apme_engine.graph.types import Severity, YAMLDict
+from apme_engine.graph.types import Severity
 
 _TASK_TYPES = frozenset({NodeType.TASK, NodeType.HANDLER})
 
@@ -121,13 +120,9 @@ class DeprecatedBareVarsGraphRule(GraphRule):
                 node_id=node_id,
                 file=(node.file_path, node.line_start),
             )
-        detail: YAMLDict = cast(
-            YAMLDict,
-            {"bare_vars": [f"{key}: {val}" for key, val in bare]},
-        )
         return GraphRuleResult(
             verdict=True,
-            detail=detail,
+            detail={"bare_vars": [f"{key}: {val}" for key, val in bare]},
             node_id=node_id,
             file=(node.file_path, node.line_start),
         )

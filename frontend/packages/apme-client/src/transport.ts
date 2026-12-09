@@ -42,10 +42,7 @@ export function createDefaultApmeApiAdapter(
   return {
     ...overrides,
     // Always resolve globalThis.fetch at call time so test stubs work.
-    fetch:
-      overrides.fetch ??
-      (((input: RequestInfo | URL, init?: RequestInit) =>
-        globalThis.fetch(input, init)) as ApmeFetch),
+    fetch: overrides.fetch ?? ((input, init) => globalThis.fetch(input, init)),
     apiBase: overrides.apiBase ?? "/api/v1",
     origin: overrides.origin ?? defaultOrigin(),
   };
@@ -88,15 +85,6 @@ export function apmeApiUrl(
   return `${apiBase}${p}`;
 }
 
-function resolveFullPath(path: string, adapter: ApmeApiAdapter): string {
-  const apiBase = normalizeApiBase(adapter.apiBase);
-  const p = path.startsWith("/") ? path : `/${path}`;
-  if (p.startsWith("/api/")) {
-    return p;
-  }
-  return `${apiBase}${p}`;
-}
-
 function isSameOrigin(origin: string): boolean {
   if (!origin) return true;
   if (typeof window === "undefined" || !window.location?.origin) return false;
@@ -109,7 +97,7 @@ export function apmeWsUrl(
   adapter: ApmeApiAdapter = getApmeApiAdapter(),
 ): string {
   const { origin } = adapter;
-  const fullPath = resolveFullPath(path, adapter);
+  const fullPath = apmeApiUrl(path, adapter);
   // Absolute apiBase (e.g. https://gw.example/api/v1) already produced a full URL.
   if (/^https?:\/\//i.test(fullPath)) {
     const url = new URL(fullPath);
@@ -137,7 +125,7 @@ export function apmeSseUrl(
   adapter: ApmeApiAdapter = getApmeApiAdapter(),
 ): string {
   const { origin } = adapter;
-  const fullPath = resolveFullPath(path, adapter);
+  const fullPath = apmeApiUrl(path, adapter);
   // Relative URL keeps EventSource on the Vite proxy (same as pre-adapter).
   if (isSameOrigin(origin)) {
     return fullPath;

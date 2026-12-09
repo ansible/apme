@@ -1,12 +1,11 @@
 """GraphRule L102: do not set read-only Ansible variables."""
 
 from dataclasses import dataclass
-from typing import cast
 
 from apme_engine.graph.content_graph import ContentGraph, NodeType
 from apme_engine.graph.rule_base import GraphRule, GraphRuleResult
 from apme_engine.graph.types import RuleTag as Tag
-from apme_engine.graph.types import Severity, YAMLDict
+from apme_engine.graph.types import Severity, YAMLList
 
 _TASK_TYPES = frozenset({NodeType.TASK, NodeType.HANDLER})
 
@@ -102,7 +101,7 @@ class VarNamingReadOnlyGraphRule(GraphRule):
         if node is None:
             return None
 
-        violations: list[str] = []
+        violations: YAMLList = []
         resolved = node.module
         mo = node.module_options
         if not isinstance(mo, dict):
@@ -110,9 +109,7 @@ class VarNamingReadOnlyGraphRule(GraphRule):
 
         if resolved in SET_FACT_MODULES:
             for key in mo:
-                if key in ("cacheable",):
-                    continue
-                if key in READ_ONLY_VARS:
+                if key != "cacheable" and key in READ_ONLY_VARS:
                     violations.append(key)
 
         reg = node.register
@@ -126,10 +123,9 @@ class VarNamingReadOnlyGraphRule(GraphRule):
                 file=(node.file_path, node.line_start),
             )
 
-        detail: YAMLDict = cast(YAMLDict, {"read_only_vars": violations})
         return GraphRuleResult(
             verdict=True,
-            detail=detail,
+            detail={"read_only_vars": violations},
             node_id=node_id,
             file=(node.file_path, node.line_start),
         )

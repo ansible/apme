@@ -27,7 +27,7 @@
 
     # L022: Shell pipe without pipefail
     - name: risky shell pipe
-      ansible.builtin.shell: cat /etc/passwd | grep root | cut -d: -f1
+      ansible.builtin.shell: "cat /etc/passwd | grep root | cut -d: -f1"
 
     # L018: become_user without become
     - name: partial become

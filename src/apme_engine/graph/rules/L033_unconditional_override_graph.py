@@ -12,25 +12,9 @@ from apme_engine.graph.content_graph import ContentGraph, ContentNode, NodeType
 from apme_engine.graph.rule_base import GraphRule, GraphRuleResult
 from apme_engine.graph.types import RuleTag as Tag
 from apme_engine.graph.types import Severity, YAMLDict, YAMLValue
+from apme_engine.graph.variable_helpers import when_strings
 
 _TASK_TYPES = frozenset({NodeType.TASK, NodeType.HANDLER})
-
-
-def _when_strings(when_expr: str | list[str] | None) -> list[str]:
-    """Normalize ``when_expr`` to a list of non-empty condition strings.
-
-    Args:
-        when_expr: Raw when value from a content node.
-
-    Returns:
-        Stripped string conditions, skipping blanks and non-strings.
-    """
-    if when_expr is None:
-        return []
-    if isinstance(when_expr, str):
-        s = when_expr.strip()
-        return [s] if s else []
-    return [x.strip() for x in when_expr if isinstance(x, str) and x.strip()]
 
 
 def _effective_when_tags(
@@ -48,13 +32,13 @@ def _effective_when_tags(
         ``inherited_when_from`` is the nearest ancestor node id that supplies
         ``when`` when the node itself has none, else None.
     """
-    own_when = bool(_when_strings(node.when_expr))
+    own_when = bool(when_strings(node.when_expr))
     has_when = own_when
     has_tags = bool(node.tags)
     inherited_when_from: str | None = None
 
     for anc in graph.ancestors(node.node_id):
-        if _when_strings(anc.when_expr):
+        if when_strings(anc.when_expr):
             if not own_when and inherited_when_from is None:
                 inherited_when_from = anc.node_id
             has_when = True

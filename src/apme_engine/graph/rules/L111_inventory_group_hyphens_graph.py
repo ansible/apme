@@ -65,14 +65,11 @@ def _find_inventory_files(playbook_path: str) -> Iterator[Path]:
     if playbook.parent.name.lower() in ("playbooks", "plays"):
         search_dirs.append(playbook.parent.parent)
 
-    # Check for inventory/ subdirectory
     for base in list(search_dirs):
-        inv_dir = base / "inventory"
-        if inv_dir.is_dir():
-            search_dirs.append(inv_dir)
-        inv_dir = base / "inventories"
-        if inv_dir.is_dir():
-            search_dirs.append(inv_dir)
+        for dirname in ("inventory", "inventories"):
+            inv_dir = base / dirname
+            if inv_dir.is_dir():
+                search_dirs.append(inv_dir)
 
     seen: set[Path] = set()
     for search_dir in search_dirs:
@@ -110,11 +107,8 @@ def _parse_ini_groups(content: str, file_path: str) -> Iterator[tuple[str, int]]
                 yield group_name, line_num
             continue
 
-        if in_children_section:
-            if stripped.startswith("#") or stripped.startswith(";"):
-                continue
-            if stripped not in _RESERVED_GROUPS:
-                yield stripped, line_num
+        if in_children_section and not stripped.startswith(("#", ";")) and stripped not in _RESERVED_GROUPS:
+            yield stripped, line_num
 
 
 def _parse_yaml_groups(
@@ -146,26 +140,24 @@ def _parse_yaml_groups(
         return
     next_visited = active | frozenset({data_id})
 
-    # Check if this dict has children key
     children = data.get("children")
     if isinstance(children, dict):
-        for group_name in children:
+        for group_name, group in children.items():
             if group_name in _RESERVED_GROUPS:
                 continue
             # Approximate line number (YAML parsing loses this)
             line = line_map.get(f"{'.'.join(path)}.children.{group_name}", 1) if line_map else 1
             yield group_name, line
-            # Recurse into child groups
             yield from _parse_yaml_groups(
-                children[group_name],
+                group,
                 (*path, "children", group_name),
                 line_map,
                 next_visited,
             )
 
-    # Also check top-level keys in 'all' structure
-    if "all" in data and isinstance(data["all"], dict):
-        yield from _parse_yaml_groups(data["all"], (*path, "all"), line_map, next_visited)
+    all_group = data.get("all")
+    if isinstance(all_group, dict):
+        yield from _parse_yaml_groups(all_group, (*path, "all"), line_map, next_visited)
 
 
 def _get_yaml_line_map(content: str) -> dict[str, int]:
@@ -359,8 +351,7 @@ def _looks_like_ini(content: str) -> bool:
 def _looks_like_yaml(content: str) -> bool:
     """Check if content looks like YAML inventory format.
 
-    Looks for YAML indicators: leading dashes, colons after keys,
-    or 'all:' / 'children:' inventory keywords.
+    Looks for colons outside comments and INI section headers.
 
     Args:
         content: File content to inspect.
@@ -368,16 +359,9 @@ def _looks_like_yaml(content: str) -> bool:
     Returns:
         True if content appears to be YAML format.
     """
-    yaml_indicators = ("all:", "children:", "hosts:", "vars:")
     for line in content.splitlines()[:30]:
         stripped = line.strip()
-        if not stripped or stripped.startswith("#"):
-            continue
-        # Check for YAML inventory keywords
-        if any(stripped.startswith(kw) for kw in yaml_indicators):
-            return True
-        # Check for key: value pattern (but not INI sections)
-        if ":" in stripped and not stripped.startswith("["):
+        if ":" in stripped and not stripped.startswith(("#", "[")):
             return True
     return False
 

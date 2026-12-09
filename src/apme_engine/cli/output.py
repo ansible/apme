@@ -28,7 +28,7 @@ from apme_engine.cli.ansi import (
     table,
     yellow,
 )
-from apme_engine.violation_identity import diagnostic_discriminator
+from apme_engine.violation_identity import deduplicate_violations as deduplicate_violations
 
 
 def render_logs(logs: Iterable[ProgressUpdate], verbosity: int) -> None:
@@ -72,28 +72,6 @@ def sort_violations(violations: list[ViolationDict]) -> list[ViolationDict]:
         return (f, resolved)
 
     return sorted(violations, key=key)
-
-
-def deduplicate_violations(violations: list[ViolationDict]) -> list[ViolationDict]:
-    """Drop source duplicates while preserving distinct argspec diagnostics.
-
-    Args:
-        violations: Violation dicts to deduplicate.
-
-    Returns:
-        Deduplicated list.
-    """
-    seen: set[tuple[str, str, str | int | tuple[int, ...] | bool | None, str]] = set()
-    out: list[ViolationDict] = []
-    for v in violations:
-        line: str | int | list[int] | tuple[int, ...] | bool | None = v.get("line")
-        if isinstance(line, list | tuple):
-            line = tuple(line)
-        dedup_key = (str(v.get("rule_id", "")), str(v.get("file", "")), line, diagnostic_discriminator(v))
-        if dedup_key not in seen:
-            seen.add(dedup_key)
-            out.append(v)
-    return out
 
 
 def fmt_ms(ms: float) -> str:

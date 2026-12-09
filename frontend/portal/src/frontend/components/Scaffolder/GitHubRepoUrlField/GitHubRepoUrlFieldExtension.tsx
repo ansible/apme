@@ -22,17 +22,11 @@ function displayUrlFromPickerValue(value?: string): string {
   ) {
     return value;
   }
-  try {
-    const params = new URLSearchParams(
-      value.includes("?") ? value.split("?")[1] : "",
-    );
-    const owner = params.get("owner");
-    const repo = params.get("repo");
-    if (owner && repo) {
-      return `https://github.com/${owner}/${repo}`;
-    }
-  } catch {
-    // fall through
+  const params = new URLSearchParams(value.split("?")[1]);
+  const owner = params.get("owner");
+  const repo = params.get("repo");
+  if (owner && repo) {
+    return `https://github.com/${owner}/${repo}`;
   }
   return value;
 }
@@ -87,14 +81,8 @@ export const GitHubRepoUrlFieldExtension = ({
           const next = event.target.value;
           setDraft(next);
           const result = parseGitHubComRepoUrl(next);
-          if (result.ok) {
-            onChange(result.value.repoUrlPicker);
-          } else if (!next.trim()) {
-            onChange("");
-          } else {
-            // Keep draft visible but clear committed value so Next stays blocked.
-            onChange("");
-          }
+          // Keep invalid drafts visible while clearing the submitted field.
+          onChange(result.ok ? result.value.repoUrlPicker : "");
         }}
         onBlur={() => {
           const result = parseGitHubComRepoUrl(draft);

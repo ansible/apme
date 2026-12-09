@@ -1,43 +1,13 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { assert, describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderHook, act } from "@testing-library/react";
+import { lastSocket, MockWebSocket } from "../../test/mockWebSocket";
 import { useSessionStream } from "./useSessionStream";
 
 const STORAGE_KEY = "apme_active_session";
 
-/** Minimal WebSocket stand-in capturing instances and sent frames. */
-class MockWebSocket {
-  static readonly CONNECTING = 0;
-  static readonly OPEN = 1;
-  static readonly CLOSING = 2;
-  static readonly CLOSED = 3;
-  static instances: MockWebSocket[] = [];
-
-  readonly url: string;
-  readyState = MockWebSocket.OPEN;
-  onopen: ((ev: Event) => void) | null = null;
-  onmessage: ((ev: { data: string }) => void) | null = null;
-  onerror: (() => void) | null = null;
-  onclose: ((ev: { code: number }) => void) | null = null;
-  send = vi.fn();
-  close = vi.fn((_code?: number) => {
-    this.readyState = MockWebSocket.CLOSED;
-  });
-
-  constructor(url: string) {
-    this.url = url;
-    MockWebSocket.instances.push(this);
-  }
-}
-
-function lastSocket(): MockWebSocket {
-  const ws = MockWebSocket.instances[MockWebSocket.instances.length - 1];
-  if (!ws) throw new Error("expected a WebSocket to have been created");
-  return ws;
-}
-
 function sendMsg(ws: MockWebSocket, msg: unknown): void {
   act(() => {
-    ws.onmessage?.({ data: JSON.stringify(msg) });
+    ws.onmessage?.(new MessageEvent("message", { data: JSON.stringify(msg) }));
   });
 }
 
@@ -81,7 +51,7 @@ describe("useSessionStream hardening", () => {
   beforeEach(() => {
     sessionStorage.clear();
     MockWebSocket.instances = [];
-    vi.stubGlobal("WebSocket", MockWebSocket as unknown as typeof WebSocket);
+    vi.stubGlobal("WebSocket", MockWebSocket);
   });
 
   afterEach(() => {
@@ -96,7 +66,7 @@ describe("useSessionStream hardening", () => {
       const oldApprove = result.current.approve;
       sendMsg(ws, { type: "proposals", proposals: [proposalBase()], approval_token: "gate-2" });
       act(() => { oldApprove([]); result.current.approve([]); });
-      const approvals = ws.send.mock.calls.map(([raw]) => JSON.parse(raw as string))
+      const approvals = ws.send.mock.calls.map(([raw]) => JSON.parse(raw))
         .filter((msg) => msg.type === "approve");
       expect(approvals).toEqual([
         { type: "approve", approved_ids: [], approval_token: "gate-1" },
@@ -116,7 +86,7 @@ describe("useSessionStream hardening", () => {
       expect(ws.close).not.toHaveBeenCalled();
       act(() => { result.current.approve([]); });
       expect(result.current.error).toBeNull();
-      expect(JSON.parse(ws.send.mock.calls[ws.send.mock.calls.length - 1]![0] as string)).toEqual({
+      expect(JSON.parse(ws.send.mock.calls[ws.send.mock.calls.length - 1]![0])).toEqual({
         type: "approve", approved_ids: [], approval_token: "current",
       });
     } finally { unmount(); }
@@ -356,8 +326,8 @@ describe("useSessionStream hardening", () => {
       expect(result.current.sessionId).toBe("sess-1");
       expect(result.current.scanId).toBe("scan-1");
       const raw = sessionStorage.getItem(STORAGE_KEY);
-      expect(raw).not.toBeNull();
-      expect(JSON.parse(raw as string)).toMatchObject({
+      assert.isNotNull(raw);
+      expect(JSON.parse(raw)).toMatchObject({
         sessionId: "sess-1",
         scanId: "scan-1",
       });
@@ -519,7 +489,7 @@ describe("useSessionStream hardening", () => {
       expect(result.current.status).toBe("tier1_done");
 
       act(() => {
-        ws.onmessage?.({ data: "{not-json" });
+        ws.onmessage?.(new MessageEvent("message", { data: "{not-json" }));
       });
 
       expect(result.current.error).toBe(
@@ -546,7 +516,7 @@ describe("useSessionStream hardening", () => {
       });
 
       act(() => {
-        ws.onmessage?.({ data: "[1,2]" });
+        ws.onmessage?.(new MessageEvent("message", { data: "[1,2]" }));
       });
 
       expect(result.current.error).toBe(
@@ -574,7 +544,7 @@ describe("useSessionStream hardening", () => {
       sendMsg(ws, validTier1());
 
       act(() => {
-        ws.onmessage?.({ data: "{not-json" });
+        ws.onmessage?.(new MessageEvent("message", { data: "{not-json" }));
       });
       expect(result.current.error).toBe(
         "Received malformed message from server",
@@ -708,7 +678,7 @@ describe("useSessionStream hardening", () => {
       });
       try {
         act(() => {
-          ws.onmessage?.({ data: "ignored" });
+          ws.onmessage?.(new MessageEvent("message", { data: "ignored" }));
         });
       } finally {
         spy.mockRestore();
@@ -742,7 +712,7 @@ describe("useSessionStream hardening", () => {
       });
       try {
         act(() => {
-          ws.onmessage?.({ data: "ignored" });
+          ws.onmessage?.(new MessageEvent("message", { data: "ignored" }));
         });
       } finally {
         spy.mockRestore();
@@ -870,7 +840,7 @@ describe("useSessionStream hardening", () => {
       sendMsg(ws, validTier1());
 
       act(() => {
-        ws.onmessage?.({ data: "{not-json" });
+        ws.onmessage?.(new MessageEvent("message", { data: "{not-json" }));
       });
       expect(result.current.error).toBe(
         "Received malformed message from server",
@@ -886,7 +856,7 @@ describe("useSessionStream hardening", () => {
       // Taint was dropped: a repeat parse failure surfaces again instead of
       // being ignored forever.
       act(() => {
-        ws.onmessage?.({ data: "{not-json" });
+        ws.onmessage?.(new MessageEvent("message", { data: "{not-json" }));
       });
       expect(result.current.error).toBe(
         "Received malformed message from server",
@@ -942,7 +912,7 @@ describe("useSessionStream hardening", () => {
     const { hook, ws } = await resumeToChecking();
     try {
       act(() => {
-        ws.onerror?.();
+        ws.onerror?.(new Event("error"));
       });
 
       expect(sessionStorage.getItem(STORAGE_KEY)).toBeNull();
@@ -972,7 +942,7 @@ describe("useSessionStream hardening", () => {
     const { hook, ws } = await resumeToChecking();
     try {
       act(() => {
-        ws.onclose?.({ code: 1000 });
+        ws.onclose?.(new CloseEvent("close", { code: 1000 }));
       });
 
       expect(sessionStorage.getItem(STORAGE_KEY)).toBeNull();
@@ -1069,7 +1039,7 @@ describe("useSessionStream hardening", () => {
 
       // Old socket close fires after replacement: must not affect new connection.
       act(() => {
-        oldWs.onclose?.({ code: 1006 });
+        oldWs.onclose?.(new CloseEvent("close", { code: 1006 }));
       });
 
       expect(sessionStorage.getItem(STORAGE_KEY)).not.toBeNull();

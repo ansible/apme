@@ -37,6 +37,53 @@ interface NodeInfo {
   h: number;
 }
 
+type ContainsChildren = Record<string, Array<{ target: string; pos: number }>>;
+
+function descendantIds(containsChildren: ContainsChildren, nodeId: string): string[] {
+  const result: string[] = [];
+  const stack = [nodeId];
+  const visited = new Set<string>();
+  for (let id = stack.pop(); id !== undefined; id = stack.pop()) {
+    if (visited.has(id)) continue;
+    visited.add(id);
+    for (const child of containsChildren[id] ?? []) {
+      result.push(child.target);
+      stack.push(child.target);
+    }
+  }
+  return result;
+}
+
+function groupBounds(
+  graph: dagre.graphlib.Graph,
+  nodeMap: Record<string, NodeInfo>,
+  ids: string[],
+  padding: number,
+) {
+  let left = Infinity;
+  let top = Infinity;
+  let right = -Infinity;
+  let bottom = -Infinity;
+  let found = false;
+  for (const id of ids) {
+    const position = graph.node(id);
+    const node = nodeMap[id];
+    if (!position || !node) continue;
+    found = true;
+    left = Math.min(left, position.x - node.w / 2);
+    top = Math.min(top, position.y - node.h / 2);
+    right = Math.max(right, position.x + node.w / 2);
+    bottom = Math.max(bottom, position.y + node.h / 2);
+  }
+  if (!found) return null;
+  return {
+    x: left - padding,
+    y: top - padding,
+    w: right - left + 2 * padding,
+    h: bottom - top + 2 * padding,
+  };
+}
+
 function textWidth(str: string, fontSize: number): number {
   return str.length * fontSize * 0.58 + 16;
 }
@@ -65,7 +112,7 @@ export function GraphVisualization({ data, variant = 'content' }: Props) {
 
   const graphRef = useRef<dagre.graphlib.Graph | null>(null);
   const nodeMapRef = useRef<Record<string, NodeInfo>>({});
-  const containsChildrenRef = useRef<Record<string, Array<{ target: string; pos: number }>>>({});
+  const containsChildrenRef = useRef<ContainsChildren>({});
   const edgeDataRef = useRef<Array<{ source: string; target: string; type: string; pos: number }>>([]);
   const zoomBehaviorRef = useRef<d3.ZoomBehavior<SVGSVGElement, unknown> | null>(null);
   const groupLayerRef = useRef<d3.Selection<SVGGElement, unknown, null, undefined> | null>(null);
@@ -93,7 +140,7 @@ export function GraphVisualization({ data, variant = 'content' }: Props) {
     graphRef.current = g;
 
     const nodeSet = new Set(data.nodes.map((n) => n.id));
-    const containsChildren: Record<string, Array<{ target: string; pos: number }>> = {};
+    const containsChildren: ContainsChildren = {};
     const edgeData: Array<{ source: string; target: string; type: string; pos: number }> = [];
 
     data.edges.forEach((e) => {
@@ -394,42 +441,12 @@ export function GraphVisualization({ data, variant = 'content' }: Props) {
       if (!visible) return;
       const color = nodeColor(type);
 
-      function descendants(nodeId: string): string[] {
-        const result: string[] = [];
-        const stack = [nodeId];
-        const visited = new Set<string>();
-        while (stack.length) {
-          const id = stack.pop()!;
-          if (visited.has(id)) continue;
-          visited.add(id);
-          const ch = containsChildren[id];
-          if (ch) ch.forEach((c) => { result.push(c.target); stack.push(c.target); });
-        }
-        return result;
-      }
-
-      function boundingBox(ids: string[], pad: number) {
-        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-        let valid = false;
-        ids.forEach((id) => {
-          const dn = g!.node(id);
-          const nm = nodeMap[id];
-          if (!dn || !nm) return;
-          valid = true;
-          x0 = Math.min(x0, dn.x - nm.w / 2);
-          y0 = Math.min(y0, dn.y - nm.h / 2);
-          x1 = Math.max(x1, dn.x + nm.w / 2);
-          y1 = Math.max(y1, dn.y + nm.h / 2);
-        });
-        if (!valid) return null;
-        return { x: x0 - pad, y: y0 - pad, w: x1 - x0 + 2 * pad, h: y1 - y0 + 2 * pad };
-      }
-
       const grp = groupLayer.append('g').attr('class', 'grp-' + type);
       Object.values(nodeMap)
         .filter((n) => n.type === type)
         .forEach((n) => {
-          const b = boundingBox([n.id, ...descendants(n.id)], 14);
+          const ids = [n.id, ...descendantIds(containsChildren, n.id)];
+          const b = groupBounds(g, nodeMap, ids, 14);
           if (!b) return;
           grp
             .append('rect')
@@ -468,41 +485,11 @@ export function GraphVisualization({ data, variant = 'content' }: Props) {
       if (!visible) return;
       const color = MARKER_COLORS.include;
 
-      function descendants(nodeId: string): string[] {
-        const result: string[] = [];
-        const stack = [nodeId];
-        const visited = new Set<string>();
-        while (stack.length) {
-          const id = stack.pop()!;
-          if (visited.has(id)) continue;
-          visited.add(id);
-          const ch = containsChildren[id];
-          if (ch) ch.forEach((c) => { result.push(c.target); stack.push(c.target); });
-        }
-        return result;
-      }
-
-      function boundingBox(ids: string[], pad: number) {
-        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-        let valid = false;
-        ids.forEach((id) => {
-          const dn = g!.node(id);
-          const nm = nodeMap[id];
-          if (!dn || !nm) return;
-          valid = true;
-          x0 = Math.min(x0, dn.x - nm.w / 2);
-          y0 = Math.min(y0, dn.y - nm.h / 2);
-          x1 = Math.max(x1, dn.x + nm.w / 2);
-          y1 = Math.max(y1, dn.y + nm.h / 2);
-        });
-        if (!valid) return null;
-        return { x: x0 - pad, y: y0 - pad, w: x1 - x0 + 2 * pad, h: y1 - y0 + 2 * pad };
-      }
-
       const grp = groupLayer.append('g').attr('class', 'grp-include');
       edgeData.forEach((e) => {
         if (e.type !== 'include' && e.type !== 'import') return;
-        const b = boundingBox([e.source, e.target, ...descendants(e.target)], 14);
+        const ids = [e.source, e.target, ...descendantIds(containsChildren, e.target)];
+        const b = groupBounds(g, nodeMap, ids, 14);
         if (!b) return;
         const srcNode = nodeMap[e.source];
         const srcName = srcNode ? srcNode.fullName : '';

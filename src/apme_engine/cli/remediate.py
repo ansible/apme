@@ -253,10 +253,7 @@ def run_remediate(args: argparse.Namespace) -> None:
             for event in responses:
                 oneof = event.WhichOneof("event")
 
-                if oneof == "created":
-                    pass  # session established
-
-                elif oneof == "error":
+                if oneof == "error":
                     err = event.error
                     sys.stderr.write(f"  Operation failed [{err.code}]: {err.message}\n")
                     sys.exit(EXIT_ERROR)
@@ -320,9 +317,6 @@ def run_remediate(args: argparse.Namespace) -> None:
                     result_violations = [violation_proto_to_dict(v) for v in result.remaining_violations]
                     result_patches = list(result.patches)
                     got_result = True
-                    # Patches stay buffered: _write_patches runs only after
-                    # the producer is verified clean (below), so a partial
-                    # upload never mutates disk.
                     cmd_queue.put(SessionCommand(close=CloseRequest()))
 
                 elif oneof == "expiring":
@@ -344,17 +338,7 @@ def run_remediate(args: argparse.Namespace) -> None:
             # DEADLINE_EXCEEDED is the server adaptive budget expiring —
             # retrying would re-run the whole scan and double load.
             transient = e.code() == grpc.StatusCode.UNAVAILABLE
-            # Uploads re-stream deterministically from disk and patches are
-            # only written once a result arrives and the producer is proven
-            # clean, so retrying before any result is safe. A retry starts
-            # a fresh server session with a fresh scan_id; the
-            # attempt-teardown channel.close() cancels the first session's
-            # stream, and interactive approvals are re-prompted on the new
-            # session.
             if got_result:
-                # Transport drop after a result arrived: keep the buffered
-                # result and fall through to the producer check + deferred
-                # write below instead of discarding success.
                 sys.stderr.write(
                     dim(
                         f"  Connection {e.code().name} after result; using received result\n",

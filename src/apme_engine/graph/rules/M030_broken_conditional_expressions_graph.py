@@ -12,6 +12,7 @@ from apme_engine.graph.content_graph import ContentGraph, NodeType
 from apme_engine.graph.rule_base import GraphRule, GraphRuleResult
 from apme_engine.graph.types import RuleTag as Tag
 from apme_engine.graph.types import Severity, YAMLDict, YAMLValue
+from apme_engine.graph.variable_helpers import when_strings
 
 try:
     from jinja2 import Environment as _Env  # type: ignore[import-not-found]
@@ -23,23 +24,6 @@ except ImportError:
     _JINJA_ENV = None
 
 _TASK_TYPES = frozenset({NodeType.TASK, NodeType.HANDLER})
-
-
-def _when_strings(when_expr: str | list[str] | None) -> list[str]:
-    """Normalize ``when_expr`` to non-empty string conditions.
-
-    Args:
-        when_expr: Raw when value from a content node.
-
-    Returns:
-        Stripped string conditions suitable for Jinja parsing.
-    """
-    if when_expr is None:
-        return []
-    if isinstance(when_expr, str):
-        s = when_expr.strip()
-        return [s] if s else []
-    return [x.strip() for x in when_expr if isinstance(x, str) and x.strip()]
 
 
 def _collect_when_with_scope(graph: ContentGraph, node_id: str) -> list[tuple[str, str]]:
@@ -56,10 +40,10 @@ def _collect_when_with_scope(graph: ContentGraph, node_id: str) -> list[tuple[st
     node = graph.get_node(node_id)
     if node is None:
         return out
-    for cond in _when_strings(node.when_expr):
+    for cond in when_strings(node.when_expr):
         out.append((cond, node.node_id))
     for anc in graph.ancestors(node_id):
-        for cond in _when_strings(anc.when_expr):
+        for cond in when_strings(anc.when_expr):
             out.append((cond, anc.node_id))
     return out
 

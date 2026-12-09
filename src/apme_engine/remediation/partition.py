@@ -141,12 +141,9 @@ def partition_violations(
         if bare_id in CROSS_FILE_RULES:
             v["remediation_resolution"] = RemediationResolution.NEEDS_CROSS_FILE
             tier3.append(v)
-        elif bare_id in FQCN_RULES and not is_finding_resolvable(v, registry):
-            v["remediation_resolution"] = RemediationResolution.MANUAL
-            tier3.append(v)
         elif is_finding_resolvable(v, registry):
             tier1.append(v)
-        elif _get_scope(v) not in AI_PROPOSABLE_SCOPES:
+        elif bare_id in FQCN_RULES or _get_scope(v) not in AI_PROPOSABLE_SCOPES:
             v["remediation_resolution"] = RemediationResolution.MANUAL
             tier3.append(v)
         elif v.get("ai_proposable", True):

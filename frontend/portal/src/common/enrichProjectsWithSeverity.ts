@@ -4,6 +4,7 @@
  * Licensed under the Apache License, Version 2.0 (the "License");
  */
 
+import { mapPool } from "./mapPool";
 import type { Project } from "./types";
 import { projectNeedsSeverityEnrichment } from "./severity";
 
@@ -12,32 +13,6 @@ export const DEFAULT_SEVERITY_ENRICHMENT_CONCURRENCY = 10;
 
 export interface EnrichProjectsWithSeverityOptions {
   concurrency?: number;
-}
-
-async function mapWithConcurrency<T, R>(
-  items: readonly T[],
-  concurrency: number,
-  fn: (item: T, index: number) => Promise<R>,
-): Promise<R[]> {
-  if (items.length === 0) {
-    return [];
-  }
-  const results = new Array<R>(items.length);
-  let nextIndex = 0;
-  const workerCount = Math.min(Math.max(1, concurrency), items.length);
-
-  const workers = Array.from({ length: workerCount }, async () => {
-    let index = nextIndex;
-    nextIndex += 1;
-    while (index < items.length) {
-      results[index] = await fn(items[index], index); // NOSONAR - bounded worker pool concurrency
-      index = nextIndex;
-      nextIndex += 1;
-    }
-  });
-
-  await Promise.all(workers);
-  return results;
 }
 
 /**
@@ -55,7 +30,7 @@ export async function enrichProjectsWithSeverityBreakdown(
   const concurrency =
     options?.concurrency ?? DEFAULT_SEVERITY_ENRICHMENT_CONCURRENCY;
 
-  return mapWithConcurrency(projects, concurrency, async (project) => {
+  return mapPool(projects, concurrency, async (project) => {
     if (!projectNeedsSeverityEnrichment(project)) {
       return project;
     }

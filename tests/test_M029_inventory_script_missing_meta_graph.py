@@ -145,7 +145,7 @@ class TestReadScriptSource:
         script.write_bytes(b'# -*- coding: latin-1 -*-\nparser.add_argument("--list")\n# caf\xe9\n')
         source = _read_script_source(str(script))
         assert source is not None
-        assert "caf\xe9" in source or "café" in source
+        assert "café" in source
 
 
 class TestHasMetaReference:

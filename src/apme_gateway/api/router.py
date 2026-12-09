@@ -186,16 +186,15 @@ async def _probe_grpc(address: str) -> bool:
 
     channel = grpc.aio.insecure_channel(address)
     try:
-        try:
-            from grpc_health.v1 import health_pb2, health_pb2_grpc
+        from grpc_health.v1 import health_pb2, health_pb2_grpc
 
-            stub = health_pb2_grpc.HealthStub(channel)
-            await stub.Check(health_pb2.HealthCheckRequest(), timeout=2)
-            return True
-        except grpc.aio.AioRpcError as e:
-            return e.code() == grpc.StatusCode.UNIMPLEMENTED
-        except Exception:
-            return False
+        stub = health_pb2_grpc.HealthStub(channel)
+        await stub.Check(health_pb2.HealthCheckRequest(), timeout=2)
+        return True
+    except grpc.aio.AioRpcError as e:
+        return e.code() == grpc.StatusCode.UNIMPLEMENTED
+    except Exception:
+        return False
     finally:
         await channel.close(grace=None)
 

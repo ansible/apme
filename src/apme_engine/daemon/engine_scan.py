@@ -35,9 +35,11 @@ from apme_engine.graph.scanner import filter_noqa_violations, graph_rule_opt_in_
 from apme_engine.rule_ids import normalize_rule_id
 from apme_engine.runner import run_scan
 from apme_engine.venv_manager.session import VenvSession, VenvSessionManager
-from apme_engine.violation_identity import diagnostic_discriminator
+from apme_engine.violation_identity import deduplicate_violations
 
 logger = logging.getLogger("apme.engine")
+
+_deduplicate_violations = deduplicate_violations
 
 
 _GRPC_MAX_MSG = 50 * 1024 * 1024  # 50 MiB — hierarchy+scandata can exceed the 4 MiB default
@@ -263,28 +265,6 @@ def _sort_violations(violations: list[ViolationDict]) -> list[ViolationDict]:
     return sorted(violations, key=key)
 
 
-def _deduplicate_violations(violations: list[ViolationDict]) -> list[ViolationDict]:
-    """Remove source duplicates while preserving distinct argspec diagnostics.
-
-    Args:
-        violations: List of violation dicts (may contain duplicates).
-
-    Returns:
-        Deduplicated list preserving first occurrence order.
-    """
-    seen: set[tuple[str, str, str | int | tuple[int, ...] | bool | None, str]] = set()
-    out: list[ViolationDict] = []
-    for v in violations:
-        line: str | int | list[int] | tuple[int, ...] | bool | None = v.get("line")
-        if isinstance(line, list | tuple):
-            line = tuple(line)
-        dedup_key = (str(v.get("rule_id", "")), str(v.get("file", "")), line, diagnostic_discriminator(v))
-        if dedup_key not in seen:
-            seen.add(dedup_key)
-            out.append(v)
-    return out
-
-
 _SNIPPET_CONTEXT_LINES = 10
 
 
@@ -342,10 +322,7 @@ def _attach_snippets(violations: list[ViolationDict], files: list[File]) -> None
     for f in files:
         if f.path not in violated_paths:
             continue
-        try:
-            file_lines[f.path] = f.content.decode("utf-8", errors="replace").splitlines()
-        except Exception:  # noqa: BLE001
-            continue
+        file_lines[f.path] = f.content.decode("utf-8", errors="replace").splitlines()
 
     for v in violations:
         fpath = str(v.get("file", ""))
