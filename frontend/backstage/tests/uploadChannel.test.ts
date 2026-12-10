@@ -51,7 +51,7 @@ beforeEach(async () => {
     gatewayBaseUrl: () => gatewayBaseUrl(),
   });
   const app = express();
-  app.use(transport.router);
+  app.use(transport.router as unknown as express.RequestHandler);
   app.use(
     (
       error: { status?: number },

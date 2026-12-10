@@ -44,7 +44,7 @@ export function createUploadSessionRouter(options: UploadRouterOptions) {
     legacyHeaders: false,
     store: rateLimitStore,
   });
-  router.use(limiter);
+  router.use(limiter as unknown as express.RequestHandler);
   const channels = new Map<string, Channel>();
   const owners = new Map<
     string,
@@ -134,12 +134,20 @@ export function createUploadSessionRouter(options: UploadRouterOptions) {
         .catch(next);
     };
   }
+  function getRouteParam(req: Request, name: string): string {
+    const raw = (req.params as Record<string, string | string[] | undefined>)[
+      name
+    ];
+    if (Array.isArray(raw)) return raw[0] ?? "";
+    return (raw as string) ?? "";
+  }
+
   function owned(
     req: Request,
     res: Response,
     owner: string,
   ): Channel | undefined {
-    const channel = channels.get(req.params.id);
+    const channel = channels.get(getRouteParam(req, "id"));
     if (!channel || channel.owner !== owner) {
       res.status(404).json({ error: "Upload channel unavailable" });
       return;
@@ -290,7 +298,7 @@ export function createUploadSessionRouter(options: UploadRouterOptions) {
       const channel = owned(req, res, owner);
       if (!channel) return;
       if (responseClosed()) {
-        dispose(req.params.id);
+        dispose(getRouteParam(req, "id"));
         return;
       }
       if (channel.response) {
@@ -298,9 +306,9 @@ export function createUploadSessionRouter(options: UploadRouterOptions) {
         return;
       }
       channel.response = res;
-      res.once("close", () => dispose(req.params.id));
+      res.once("close", () => dispose(getRouteParam(req, "id")));
       if (responseClosed()) {
-        dispose(req.params.id);
+        dispose(getRouteParam(req, "id"));
         return;
       }
       clearTimeout(channel.orphan);
@@ -314,7 +322,7 @@ export function createUploadSessionRouter(options: UploadRouterOptions) {
       channel.pending = [];
       channel.pendingBytes = 0;
       if (channel.socket.readyState === WebSocket.CLOSED) {
-        dispose(req.params.id);
+        dispose(getRouteParam(req, "id"));
         return;
       }
     }),
@@ -372,7 +380,7 @@ export function createUploadSessionRouter(options: UploadRouterOptions) {
     "/upload-sessions/:id",
     route(async (req, res, owner) => {
       if (!owned(req, res, owner)) return;
-      dispose(req.params.id);
+      dispose(getRouteParam(req, "id"));
       res.status(204).end();
     }),
   );

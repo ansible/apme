@@ -24,9 +24,9 @@
     "@patternfly/react-icons": "6.7.0",
     "@patternfly/react-table": "6.7.0",
     "@react-hook/resize-observer": "^2.0.2",
-    "d3": "^7.9.0",
+    "d3": "^7.9.2",
     "dagre": "^0.8.5",
-    "i18next": "^26.4.4",
+    "i18next": "^27.1.0",
     "jszip": "^3.10.2",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
@@ -36,14 +36,14 @@
     "react-syntax-highlighter": "^16.1.2",
     "styled-components": "^6.6.0",
     "swr": "^2.5.1",
-    "undici": "8.12.3",
+    "undici": "8.12.4",
     "@apme/client": "*"
   },
   "devDependencies": {
     "@testing-library/dom": "^10.4.2",
     "@testing-library/jest-dom": "^7.0.1",
     "@testing-library/react": "^16.3.3",
-    "@testing-library/user-event": "^14.6.8",
+    "@testing-library/user-event": "^14.6.9",
     "@types/d3": "^7.4.3",
     "@types/dagre": "^0.7.52",
     "@types/debounce": "^1.2.4",
@@ -66,10 +66,10 @@
     "typescript": "^7.0.2",
     "vite": "^8.3.5",
     "vitest": "5.1.0",
-    "zustand": "^5.0.16"
+    "zustand": "^5.1.0"
   },
   "overrides": {
-    "undici": "8.12.3",
+    "undici": "8.12.4",
     "@babel/core": ">=7.29.6",
     "postcss": "8.5.23",
     "vitest": "5.1.0",
