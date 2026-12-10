@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import itertools
 import json
+import threading
 from collections.abc import Iterable, Iterator
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -267,6 +268,35 @@ def test_remediate_producer_error_exits(tmp_path: Path) -> None:
     assert exc.value.code == EXIT_ERROR
 
 
+def _drain_with_deadline(cmd_iter: Iterable[object], timeout: float = 5.0) -> None:
+    """Drain the request stream, failing if the EOF sentinel never arrives.
+
+    The upload worker enqueues a ``None`` sentinel when it finishes or
+    fails; a regression that drops the sentinel after an error would
+    otherwise block this drain forever inside ``queue.get()`` and stall
+    the suite until the CI job timeout. Draining on a helper thread
+    with a join deadline turns that regression into a named failure
+    while keeping the EOF check on the passing path.
+
+    Args:
+        cmd_iter: Command iterator from run_remediate.
+        timeout: Seconds to wait for the EOF sentinel.
+
+    Raises:
+        pytest.fail.Failed: If the EOF sentinel does not arrive in time.
+    """  # noqa: DOC502 -- pytest.fail() raises dynamically; no raise statement
+
+    def _consume() -> None:
+        for _ in cmd_iter:
+            pass
+
+    worker = threading.Thread(target=_consume, daemon=True)
+    worker.start()
+    worker.join(timeout=timeout)
+    if worker.is_alive():
+        pytest.fail(f"upload worker did not send the EOF sentinel within {timeout}s")
+
+
 def test_remediate_producer_error_wins_over_result(tmp_path: Path) -> None:
     """Mid-upload producer death fails even when the server yields a result.
 
@@ -297,9 +327,32 @@ def test_remediate_producer_error_wins_over_result(tmp_path: Path) -> None:
     result = _mk_event("result")
     result.result.remaining_violations = []
     result.result.patches = []
+
+    def _result_after_producer_death(cmd_iter: Iterable[object], timeout: object = None) -> Iterator[MagicMock]:
+        """Drain the upload before yielding the synthetic server result.
+
+        The producer's injected failure enqueues the terminating
+        sentinel, so consuming the request stream to its end records
+        the error before the result becomes observable: the producer
+        error then wins deterministically regardless of thread
+        scheduling. (A full drain is only safe here because this
+        producer fails; a clean producer emits no sentinel, see
+        ``_drain_and_result`` further down.)
+
+        Args:
+            cmd_iter: Command iterator from run_remediate.
+            timeout: Stream timeout (ignored by the stub).
+
+        Yields:
+            MagicMock: The buffered result and closed events.
+        """
+        _drain_with_deadline(cmd_iter)
+        yield result
+        yield _mk_event("closed")
+
     channel = MagicMock()
     stub = MagicMock()
-    stub.FixSession.return_value = [result, _mk_event("closed")]
+    stub.FixSession.side_effect = _result_after_producer_death
     with (
         patch("apme_engine.cli.remediate.discover_project_root", return_value=tmp_path),
         patch("apme_engine.cli.remediate.derive_session_id", return_value="s"),
@@ -349,9 +402,33 @@ def test_remediate_producer_error_writes_nothing(tmp_path: Path) -> None:
     result.result.patches = [
         FilePatch(path="site.yml", original=b"orig", patched=b"new", diff="d", applied_rules=["L001"]),
     ]
+
+    def _result_after_producer_death(cmd_iter: Iterable[object], timeout: object = None) -> Iterator[MagicMock]:
+        """Drain the upload before yielding the synthetic server result.
+
+        The producer's injected failure enqueues the terminating
+        sentinel, so consuming the request stream to its end records
+        the error before the result becomes observable: the producer
+        error then wins deterministically regardless of thread
+        scheduling, and the buffered patches are provably never
+        written. (A full drain is only safe here because this producer
+        fails; a clean producer emits no sentinel, see
+        ``_drain_and_result`` further down.)
+
+        Args:
+            cmd_iter: Command iterator from run_remediate.
+            timeout: Stream timeout (ignored by the stub).
+
+        Yields:
+            MagicMock: The buffered result and closed events.
+        """
+        _drain_with_deadline(cmd_iter)
+        yield result
+        yield _mk_event("closed")
+
     channel = MagicMock()
     stub = MagicMock()
-    stub.FixSession.return_value = [result, _mk_event("closed")]
+    stub.FixSession.side_effect = _result_after_producer_death
     with (
         patch("apme_engine.cli.remediate.discover_project_root", return_value=tmp_path),
         patch("apme_engine.cli.remediate.derive_session_id", return_value="s"),
@@ -365,6 +442,97 @@ def test_remediate_producer_error_writes_nothing(tmp_path: Path) -> None:
         run_remediate(_rem_args(str(tmp_path), show_suppressed=True))
     assert exc.value.code == EXIT_ERROR
     assert target_file.read_bytes() == b"orig"
+
+
+def test_remediate_result_before_producer_error_writes_nothing(tmp_path: Path) -> None:
+    """A result observed before the producer fails still writes nothing.
+
+    Patches stay buffered until the producer is proven clean, even when
+    the server result arrives while the upload is still in flight: a
+    regression that writes from the result handler as soon as
+    ``producer_errors`` is empty must be caught here, not only in the
+    error-first ordering.
+
+    Args:
+        tmp_path: Temporary directory fixture.
+    """
+    from apme_engine.cli.remediate import run_remediate
+
+    target_file = tmp_path / "site.yml"
+    target_file.write_bytes(b"orig")
+
+    producer_go = threading.Event()
+    gate_released: dict[str, bool] = {}
+
+    def _gated_chunks(*a: object, **k: object) -> Iterator[ScanChunk]:
+        """Yield one chunk, then fail only once the result was observed.
+
+        Args:
+            *a: Positional args ignored (mirrors yield_scan_chunks).
+            **k: Keyword args ignored (mirrors yield_scan_chunks).
+
+        Yields:
+            ScanChunk: A single upload chunk before failing.
+
+        Raises:
+            RuntimeError: Simulated mid-upload disk failure, gated on
+                the stub having already delivered the result.
+        """
+        yield _scan_chunk("scan-gated")
+        # Record the outcome: a timed-out gate means the producer error
+        # arrived before the CLI observed the result, so the result-first
+        # ordering was never exercised and the test must not pass
+        # vacuously. (An assertion raised here would only surface as the
+        # producer error the test already expects.)
+        gate_released["ok"] = producer_go.wait(timeout=10)
+        raise RuntimeError("late producer boom")
+
+    result = _mk_event("result")
+    result.result.remaining_violations = []
+    result.result.patches = [
+        FilePatch(path="site.yml", original=b"orig", patched=b"new", diff="d", applied_rules=["L001"]),
+    ]
+
+    def _result_first_then_drain(cmd_iter: Iterable[object], timeout: object = None) -> Iterator[MagicMock]:
+        """Deliver the result while the producer is still blocked.
+
+        The result is yielded before the upload is released, so the CLI
+        observably processes it with ``producer_errors`` still empty;
+        the producer is then allowed to fail and the stream is drained
+        to its terminating sentinel before the stream closes.
+
+        Args:
+            cmd_iter: Command iterator from run_remediate.
+            timeout: Stream timeout (ignored by the stub).
+
+        Yields:
+            MagicMock: The buffered result and closed events.
+        """
+        yield result
+        producer_go.set()
+        _drain_with_deadline(cmd_iter)
+        yield _mk_event("closed")
+
+    channel = MagicMock()
+    stub = MagicMock()
+    stub.FixSession.side_effect = _result_first_then_drain
+    with (
+        patch("apme_engine.cli.remediate.discover_project_root", return_value=tmp_path),
+        patch("apme_engine.cli.remediate.derive_session_id", return_value="s"),
+        patch("apme_engine.cli.remediate.discover_galaxy_servers", return_value=[]),
+        patch("apme_engine.cli.remediate.load_rule_configs_from_project", return_value=[]),
+        patch("apme_engine.cli.remediate.yield_scan_chunks", side_effect=_gated_chunks),
+        patch("apme_engine.cli.remediate.resolve_engine", return_value=(channel, "addr")),
+        patch("apme_engine.cli.remediate.engine_pb2_grpc.EngineStub", return_value=stub),
+        pytest.raises(SystemExit) as exc,
+    ):
+        run_remediate(_rem_args(str(tmp_path), show_suppressed=True))
+    assert exc.value.code == EXIT_ERROR
+    assert target_file.read_bytes() == b"orig"
+    # The gate must have been released by the stub after the CLI handled
+    # the result; otherwise the error arrived first and the result-first
+    # ordering was never actually exercised.
+    assert gate_released.get("ok") is True
 
 
 def test_remediate_post_result_transport_drop_uses_result(tmp_path: Path) -> None:

@@ -563,7 +563,8 @@ class TestFixSessionRPC:
         async for event in servicer.FixSession(stream, ctx):  # type: ignore[arg-type]
             if event.WhichOneof("event") == "proposals":
                 stream.close()
-                break
+                # Keep draining so FixSession consumes the upload EOF
+                # and runs its retention logic before the assert below.
 
         assert store.get(session.session_id) is session
 
@@ -595,7 +596,9 @@ class TestFixSessionRPC:
                     session_id = event.created.session_id
                 elif oneof == "proposals":
                     stream.close()
-                    break
+                    # Keep draining so FixSession consumes the upload
+                    # EOF and runs its retention logic before the
+                    # asserts below.
 
         assert session_id is not None
         assert store.count == before + 1

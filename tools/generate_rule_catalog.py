@@ -318,7 +318,7 @@ def _get_test_cache() -> dict[str, list[str]]:
             # the current validator behavior.
             if rid == "L037" and rel in {
                 "test_task_local_graph_rules_batch2.py",
-                "test_remediation.py",
+                "test_remediation_part1.py",
                 "test_violation_convert.py",
             }:
                 continue

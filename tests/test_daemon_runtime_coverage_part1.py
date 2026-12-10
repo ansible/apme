@@ -7,6 +7,7 @@ import json
 import os
 import signal
 import sys
+import time
 import types
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -361,11 +362,11 @@ def test_launcher_run_daemon_all_services(monkeypatch: pytest.MonkeyPatch) -> No
     engine_server.wait_for_termination = _hang_termination
     monkeypatch.setattr("apme_engine.log_bridge.install_handler", lambda: None)
 
-    serve_calls: list[str] = []
+    serve_calls: list[tuple[str, str]] = []
 
     def _track(name: str) -> object:
-        async def _fake_serve(_addr: str) -> MagicMock:
-            serve_calls.append(name)
+        async def _fake_serve(addr: str) -> MagicMock:
+            serve_calls.append((name, addr))
             return MagicMock()
 
         return _fake_serve
@@ -377,8 +378,20 @@ def test_launcher_run_daemon_all_services(monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setattr("apme_engine.daemon.collection_health_server.serve", _track("collection_health"))
     monkeypatch.setattr("apme_engine.daemon.dep_audit_server.serve", _track("dep_audit"))
 
-    async def _fake_engine(_addr: str) -> MagicMock:
-        serve_calls.append("engine")
+    engine_env: dict[str, str | None] = {}
+
+    async def _fake_engine(addr: str) -> MagicMock:
+        serve_calls.append(("engine", addr))
+        engine_env.update(
+            {
+                "native": os.environ.get("NATIVE_GRPC_ADDRESS"),
+                "opa": os.environ.get("OPA_GRPC_ADDRESS"),
+                "ansible": os.environ.get("ANSIBLE_GRPC_ADDRESS"),
+                "gitleaks": os.environ.get("GITLEAKS_GRPC_ADDRESS"),
+                "collection_health": os.environ.get("COLLECTION_HEALTH_GRPC_ADDRESS"),
+                "dep_audit": os.environ.get("DEP_AUDIT_GRPC_ADDRESS"),
+            }
+        )
         return engine_server
 
     monkeypatch.setattr("apme_engine.daemon.engine_server.serve", _fake_engine)
@@ -400,17 +413,21 @@ def test_launcher_run_daemon_all_services(monkeypatch: pytest.MonkeyPatch) -> No
                 *args: Positional args.
                 **kwargs: Keyword args.
             """
+            self.host = kwargs.get("host")
+            self.port = kwargs.get("port")
 
     class _FakeServer:
-        def __init__(self, _config: object) -> None:
+        def __init__(self, config: _FakeConfig) -> None:
             """Record config.
 
             Args:
-                _config: Server config.
+                config: Server config carrying the bind host and port.
             """
+            self._config = config
 
         async def serve(self) -> None:
-            """Hang until cancelled (like a real serving proxy)."""
+            """Record proxy startup, then hang until cancelled."""
+            serve_calls.append(("galaxy_proxy", f"{self._config.host}:{self._config.port}"))
             await asyncio.Event().wait()
 
     fake_uvicorn.Config = _FakeConfig  # type: ignore[attr-defined]
@@ -438,26 +455,63 @@ def test_launcher_run_daemon_all_services(monkeypatch: pytest.MonkeyPatch) -> No
             The ``APME_GALAXY_PROXY_URL`` env value set during startup.
         """
         task = asyncio.create_task(launcher._run_daemon(services))
-        # Yield until every serve stub has been awaited (startup done).
-        for _ in range(1000):
-            await asyncio.sleep(0)
-            if len(serve_calls) == 7:
-                break
+        # Wait (bounded) until every serve stub has been awaited,
+        # including the galaxy proxy's uvicorn server: the proxy app
+        # build hops through an executor thread, so a fixed number of
+        # event-loop turns cannot guarantee startup completed before
+        # cancellation.
+        deadline = time.monotonic() + 5.0
+        while len(serve_calls) < 8 and time.monotonic() < deadline:
+            await asyncio.sleep(0.01)
         task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await task
         return os.environ.get("APME_GALAXY_PROXY_URL")
 
     old_env = dict(os.environ)
+    launcher_env_vars = (
+        "NATIVE_GRPC_ADDRESS",
+        "OPA_GRPC_ADDRESS",
+        "ANSIBLE_GRPC_ADDRESS",
+        "GITLEAKS_GRPC_ADDRESS",
+        "COLLECTION_HEALTH_GRPC_ADDRESS",
+        "DEP_AUDIT_GRPC_ADDRESS",
+        "APME_GALAXY_PROXY_URL",
+    )
     try:
+        # A pre-set variable would mask a missing launcher export, so
+        # start from a clean slate for the validator addresses and the
+        # proxy URL the launcher is expected to export.
+        for var in launcher_env_vars:
+            os.environ.pop(var, None)
         proxy_url = asyncio.run(_run_and_cancel())
     finally:
         os.environ.clear()
         os.environ.update(old_env)
     assert proxy_url == "http://127.0.0.1:8765"
     assert sorted(serve_calls) == sorted(
-        ["native", "opa", "ansible", "gitleaks", "collection_health", "dep_audit", "engine"]
+        (name, services[name])
+        for name in (
+            "native",
+            "opa",
+            "ansible",
+            "gitleaks",
+            "collection_health",
+            "dep_audit",
+            "galaxy_proxy",
+            "engine",
+        )
     )
+    # Each validator must receive its own address, and the engine must
+    # be advertised the same addresses through the fan-out env vars.
+    assert engine_env == {
+        "native": services["native"],
+        "opa": services["opa"],
+        "ansible": services["ansible"],
+        "gitleaks": services["gitleaks"],
+        "collection_health": services["collection_health"],
+        "dep_audit": services["dep_audit"],
+    }
 
 
 def test_launcher_start_unlocked_stops_stale_then_starts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
