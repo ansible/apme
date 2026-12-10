@@ -7,7 +7,7 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from apme_mcp.gateway_client import GatewayClient, GatewayError, project_path
+from apme_mcp.gateway_client import GatewayClient, GatewayError, project_path, strip_url_credentials
 
 
 @pytest.mark.asyncio
@@ -61,3 +61,48 @@ def test_project_path_quotes_reserved_characters() -> None:
 def test_client_rejects_remote_gateway_by_default() -> None:
     with pytest.raises(ValueError, match="loopback"):
         GatewayClient("https://gateway.example")
+
+
+@pytest.mark.asyncio
+async def test_client_scrubs_url_credentials_embedded_in_validation_messages() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            422,
+            json={
+                "detail": [
+                    {
+                        "loc": ["body", "url"],
+                        "type": "value_error",
+                        "msg": "Galaxy server URL must not embed userinfo credentials: "
+                        "'https://ci:hunter2@galaxy.example.com/api/'",
+                    }
+                ]
+            },
+            request=request,
+        )
+
+    async with GatewayClient(
+        "http://127.0.0.1", httpx.AsyncClient(base_url="http://127.0.0.1", transport=httpx.MockTransport(handler))
+    ) as client:
+        with pytest.raises(GatewayError) as error:
+            await client.post("/api/v1/settings/galaxy-servers", {"url": "https://galaxy.example.com/api/"})
+    message = error.value.detail["detail"][0]["msg"]
+    assert "hunter2" not in message
+    assert "[REDACTED]@galaxy.example.com" in message
+    assert "hunter2" not in str(error.value)
+    assert "[REDACTED]@galaxy.example.com" in str(error.value)
+
+
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        ("https://user:pass@example.com/org/repo.git", "https://example.com/org/repo.git"),
+        ("https://token@example.com/org/repo.git", "https://example.com/org/repo.git"),
+        ("https://example.com/org/repo.git", "https://example.com/org/repo.git"),
+        ("https://user:pass@example.com:8443/org/repo.git", "https://example.com:8443/org/repo.git"),
+        ("ssh://git@github.com/org/repo.git", "ssh://github.com/org/repo.git"),
+        ("https://user:p%40ss@example.com/repo.git", "https://example.com/repo.git"),
+    ],
+)
+def test_strip_url_credentials(url: str, expected: str) -> None:
+    assert strip_url_credentials(url) == expected

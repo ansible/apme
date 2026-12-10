@@ -15,14 +15,20 @@ Assess project health through the APME MCP server. Keep this workflow read-only.
 3. Call `start_project_scan` for the selected project.
 4. Call `wait_for_operation` until the scan reaches `completed`, `failed`, `cancelled`, `expired`, or `pr_submitted`, or the wait limit is reached. If it times out, report the operation ID and continue with `get_operation`.
 5. If the scan failed, report status and error details. Do not retry repeatedly.
-6. For a completed scan, call:
+6. For a completed scan, record the completed operation's `scan_id`, then call:
    - `get_project_violations` with paging until all findings are retrieved.
    - `get_project_dependencies`.
    - `get_project_sbom`.
    - `get_project_graph` only when graph context helps explain a finding.
-   - `get_project_activity` when history or operation context matters.
-7. Summarize results by severity, rule ID, file/path, and remediation relevance. Distinguish observed findings from interpretation.
-8. Recommend next steps without applying changes.
+   - `get_project_activity` when history or operation context matters; it also
+     exposes the project's latest `scan_id`.
+7. Findings pages are served from the project's latest scan, so after paging,
+   re-check the latest `scan_id` (via `get_operation` or `get_project_activity`).
+   If it no longer matches the completed scan, a newer scan finished mid-paging:
+   discard the partial findings and report the scan change instead of
+   summarizing a mixed result. Do not present a partial page set as complete.
+8. Summarize results by severity, rule ID, file/path, and remediation relevance. Distinguish observed findings from interpretation.
+9. Recommend next steps without applying changes.
 
 ## Safety
 

@@ -14,7 +14,7 @@ from typing import Any
 import httpx
 from mcp.server import MCPServer
 
-from apme_mcp.gateway_client import GatewayClient, GatewayError, project_path
+from apme_mcp.gateway_client import GatewayClient, GatewayError, project_path, strip_url_credentials
 
 logger = logging.getLogger(__name__)
 mcp = MCPServer("apme")
@@ -73,43 +73,97 @@ async def _operation_snapshot(gateway: GatewayClient, project_id: str) -> dict[s
     return None
 
 
-async def _merge_terminal_snapshot(
+async def _bounded_snapshot(
     gateway: GatewayClient,
     project_id: str,
-    payload: dict[str, Any],
-    observed_operation_id: str | None,
-) -> dict[str, Any]:
-    """Reconcile a terminal ``status_changed`` delta with a Gateway snapshot.
-
-    Gateway status deltas omit ``operation_id``, so snapshot fields merge only
-    when the snapshot matches the operation observed on the stream; terminal
-    event fields remain authoritative. Snapshot failures keep the event.
+    deadline: float,
+) -> dict[str, Any] | None:
+    """Fetch the operation snapshot with at most the remaining wait budget.
 
     Args:
-        gateway: Client used for the best-effort snapshot fetch.
-        project_id: Project whose current operation snapshot is fetched.
-        payload: Terminal event fields; wins over snapshot fields.
-        observed_operation_id: Operation ID captured from the initial snapshot.
+        gateway: Client used for the snapshot request.
+        project_id: Project whose operation snapshot is fetched.
+        deadline: Absolute loop-time deadline for the whole tool call.
 
     Returns:
-        The terminal payload, enriched with matching snapshot fields.
+        The snapshot, or ``None`` when no budget remains or the Gateway is
+        unreachable.
     """
-    snapshot = await _operation_snapshot(gateway, project_id)
-    event_operation_id = payload.get("operation_id")
-    expected_operation_id = (
-        observed_operation_id
-        if observed_operation_id is not None
-        else event_operation_id
-        if isinstance(event_operation_id, str)
-        else None
-    )
-    if (
-        expected_operation_id is not None
-        and isinstance(snapshot, dict)
-        and snapshot.get("operation_id") == expected_operation_id
-    ):
-        return {**snapshot, **payload}
-    return payload
+    if deadline - asyncio.get_running_loop().time() <= 0:
+        return None
+    try:
+        async with asyncio.timeout_at(deadline):
+            return await _operation_snapshot(gateway, project_id)
+    except TimeoutError:
+        return None
+
+
+def _compose_terminal_event(
+    delta: dict[str, Any],
+    observed: dict[str, Any] | None,
+    captured_result: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Layer stream-observed state and a terminal delta into one payload.
+
+    The opening SSE snapshot and any ``result`` event come from the same
+    stream — and therefore the same operation — as the terminal delta, so
+    they are safe fallback bases when the persisted snapshot cannot be
+    fetched or belongs to a different operation. Delta fields win.
+
+    Args:
+        delta: Terminal event fields; wins over base fields.
+        observed: Opening SSE snapshot for the streamed operation.
+        captured_result: ``result`` event payload with counts and patches.
+
+    Returns:
+        The composed terminal operation payload.
+    """
+    base: dict[str, Any] = {}
+    if observed is not None:
+        base.update(observed)
+    if captured_result is not None:
+        base.update(captured_result)
+    return {**base, **delta}
+
+
+def _proposals_ready(snapshot: dict[str, Any]) -> bool:
+    """Return whether the snapshot state ends the proposal wait.
+
+    A round is ready when the operation pauses at an open approval gate or
+    reaches a terminal status. A non-empty proposal list alone is not ready:
+    while the Gateway applies an approved round the previous list is still
+    attached, and reporting it as ready would hand the caller a stale round.
+
+    Args:
+        snapshot: Operation snapshot or event payload.
+
+    Returns:
+        True when the wait should report the current state as ready.
+    """
+    status = snapshot.get("status")
+    if status in _TERMINAL_STATUSES:
+        return True
+    return status == "awaiting_approval" or snapshot.get("approval_gate_id") is not None
+
+
+def _sanitize_project(record: Any) -> Any:
+    """Return a project record with credentials stripped from ``repo_url``.
+
+    The Gateway stores the clone URL as submitted; HTTPS URLs may embed
+    userinfo credentials, which must not reach the MCP host.
+
+    Args:
+        record: Decoded project record, or any other JSON value.
+
+    Returns:
+        The record with a sanitized ``repo_url``; other values unchanged.
+    """
+    if not isinstance(record, dict):
+        return record
+    repo_url = record.get("repo_url")
+    if isinstance(repo_url, str):
+        return {**record, "repo_url": strip_url_credentials(repo_url)}
+    return record
 
 
 @mcp.tool()
@@ -117,9 +171,14 @@ async def list_projects() -> Any:
     """List projects registered in APME.
 
     Returns:
-        Gateway project records.
+        Gateway project records with credentials stripped from ``repo_url``.
     """
-    return await _call("GET", "/api/v1/projects")
+    records = await _call("GET", "/api/v1/projects")
+    if isinstance(records, list):
+        return [_sanitize_project(record) for record in records]
+    if isinstance(records, dict) and isinstance(records.get("items"), list):
+        return {**records, "items": [_sanitize_project(record) for record in records["items"]]}
+    return records
 
 
 @mcp.tool()
@@ -130,9 +189,9 @@ async def get_project(project_id: str) -> Any:
         project_id: Project identifier.
 
     Returns:
-        The Gateway project record.
+        The Gateway project record with credentials stripped from ``repo_url``.
     """
-    return await _call("GET", project_path(project_id))
+    return _sanitize_project(await _call("GET", project_path(project_id)))
 
 
 @mcp.tool()
@@ -155,7 +214,8 @@ async def create_project(
         requirements_token: Optional requirements-scanning token.
 
     Returns:
-        The created Gateway project record.
+        The created Gateway project record with credentials stripped from
+        ``repo_url``.
     """
     payload: dict[str, Any] = {"name": name, "repo_url": repo_url, "branch": branch}
     for key, value in (
@@ -165,7 +225,7 @@ async def create_project(
     ):
         if value is not None:
             payload[key] = value
-    return await _call("POST", "/api/v1/projects", payload)
+    return _sanitize_project(await _call("POST", "/api/v1/projects", payload))
 
 
 @mcp.tool()
@@ -228,8 +288,10 @@ async def start_remediation(
 
     Args:
         project_id: Registered project identifier.
-        options: Optional Gateway remediation options; ``assess_pause`` is
-            always forced to true so proposals pause for explicit approval.
+        options: Optional Gateway remediation options; ``assess_pause`` and
+            ``interactive`` are always forced to true so Tier 1 proposals
+            pause at an approval gate instead of being auto-applied when
+            the assessment finishes.
         abandon_working_set: Discard an existing interactive draft before starting.
 
     Returns:
@@ -237,6 +299,7 @@ async def start_remediation(
     """
     remediation_options = dict(options or {})
     remediation_options["assess_pause"] = True
+    remediation_options["interactive"] = True
     return await _call(
         "POST",
         project_path(project_id, "/operation"),
@@ -265,13 +328,20 @@ async def get_operation(project_id: str) -> Any:
 async def wait_for_operation(project_id: str, timeout_seconds: int = 30) -> Any:
     """Wait on Gateway SSE until operation terminal or timeout; never cancels it.
 
+    The budget covers the stream and every snapshot request the wait
+    performs: snapshot enrichment runs only within the remaining budget, and
+    a terminal event observed before the deadline is reported even when
+    enrichment cannot finish.
+
     Args:
         project_id: Project identifier.
         timeout_seconds: Maximum seconds to wait (1-600).
 
     Returns:
         The terminal event and operation, or a non-terminal result when the
-        wait times out or the Gateway stream disconnects.
+        wait times out or the Gateway stream disconnects. Terminal results
+        carry the streamed counts and patches when the persisted snapshot
+        cannot be fetched or belongs to a different operation.
 
     Raises:
         ValueError: If ``timeout_seconds`` is outside the supported range.
@@ -280,50 +350,77 @@ async def wait_for_operation(project_id: str, timeout_seconds: int = 30) -> Any:
     """
     if timeout_seconds < 1 or timeout_seconds > 600:
         raise ValueError("timeout_seconds must be between 1 and 600")
+    deadline = asyncio.get_running_loop().time() + timeout_seconds
     path = project_path(project_id, "/operation/events")
     async with GatewayClient() as gateway:
+        terminal: dict[str, Any] | None = None
+        terminal_event = "message"
+        observed: dict[str, Any] | None = None
+        captured_result: dict[str, Any] | None = None
         try:
-            async with asyncio.timeout(timeout_seconds):
+            async with asyncio.timeout_at(deadline):
                 stream_timeout = httpx.Timeout(30.0, read=None)
                 async with gateway.client.stream(
                     "GET", path, headers={"Accept": "text/event-stream"}, timeout=stream_timeout
                 ) as response:
                     if response.is_error:
                         raise GatewayError(response.status_code, path, "operation stream returned an error status")
-                    observed_operation_id: str | None = None
                     async for event_name, payload in _iter_sse_events(response.aiter_lines()):
                         if payload is None:
                             continue
                         if event_name == "snapshot":
-                            snapshot_operation_id = payload.get("operation_id")
-                            if isinstance(snapshot_operation_id, str):
-                                observed_operation_id = snapshot_operation_id
-                        # Gateway ``result`` events carry counts and patches without a
-                        # status field; the Gateway always follows them with a
-                        # terminal ``status_changed``, so only status-bearing events
-                        # (and ``pr_created``) decide terminality here.
-                        if event_name not in {"snapshot", "status_changed", "pr_created"}:
+                            # The opening snapshot binds every following delta to
+                            # the operation this stream is attached to.
+                            observed = payload
+                            if payload.get("status") in _TERMINAL_STATUSES:
+                                terminal = payload
+                                terminal_event = event_name
+                                break
+                            continue
+                        if event_name == "result":
+                            # ``result`` events carry counts and patches without a
+                            # status field; the Gateway follows them with a
+                            # terminal ``status_changed``, so they are kept as
+                            # fallback data rather than deciding terminality.
+                            captured_result = payload
+                            continue
+                        if event_name not in {"status_changed", "pr_created"}:
                             continue
                         if event_name != "pr_created" and payload.get("status") not in _TERMINAL_STATUSES:
                             continue
-                        if event_name == "status_changed":
-                            payload = await _merge_terminal_snapshot(
-                                gateway, project_id, payload, observed_operation_id
-                            )
-                        return {"event": event_name, "terminal": True, "operation": payload}
+                        terminal = _compose_terminal_event(payload, observed, captured_result)
+                        terminal_event = event_name
+                        break
+                if terminal is not None:
+                    # Enrich with the persisted snapshot when it still matches the
+                    # streamed operation; the recorded terminal event survives a
+                    # failed or mismatched snapshot and a budget overrun.
+                    snapshot = await _operation_snapshot(gateway, project_id)
+                    if (
+                        snapshot is not None
+                        and observed is not None
+                        and snapshot.get("operation_id") == observed.get("operation_id")
+                    ):
+                        terminal = {**snapshot, **terminal}
+                    return {"event": terminal_event, "terminal": True, "operation": terminal}
+                # The stream closed without a terminal event; report the freshest
+                # state available within the remaining budget.
+                refreshed = await _operation_snapshot(gateway, project_id)
+                return {
+                    "terminal": False,
+                    "operation": refreshed if refreshed is not None else observed,
+                }
         except TimeoutError:
-            return {
-                "terminal": False,
-                "timed_out": True,
-                "operation": await _operation_snapshot(gateway, project_id),
-            }
+            if terminal is not None:
+                return {"event": terminal_event, "terminal": True, "operation": terminal}
+            return {"terminal": False, "timed_out": True, "operation": observed}
         except (httpx.HTTPError, GatewayError):
+            refreshed = await _bounded_snapshot(gateway, project_id, deadline)
             return {
                 "terminal": False,
                 "disconnected": True,
-                "operation": await _operation_snapshot(gateway, project_id),
+                "operation": refreshed if refreshed is not None else observed,
             }
-    return {"terminal": False, "operation": await _call("GET", project_path(project_id, "/operation"))}
 
 
 @mcp.tool()
@@ -409,24 +506,29 @@ async def get_project_graph(project_id: str) -> Any:
 async def get_proposals(project_id: str, timeout_seconds: int = 30) -> Any:
     """Wait for current remediation proposals, or report that they remain pending.
 
+    The budget covers the initial read, the stream, and any refresh. A round
+    is ready only when the operation pauses at an open approval gate or
+    reaches a terminal status, so a still-applying previous round is never
+    reported as ready.
+
     Args:
         project_id: Project identifier.
         timeout_seconds: Maximum seconds to wait (1-600).
 
     Returns:
         Current proposals with a pending flag, falling back to the last known
-        snapshot when the Gateway stream times out or disconnects.
+        state when the Gateway stream times out or disconnects.
 
     Raises:
         ValueError: If ``timeout_seconds`` is outside the supported range.
-        GatewayError: If the proposal stream responds with an error status;
+        GatewayError: If the initial operation read fails, or the proposal
+            stream responds with an error status; the stream error is
             reported to the caller as a pending result.
     """
     if timeout_seconds < 1 or timeout_seconds > 600:
         raise ValueError("timeout_seconds must be between 1 and 600")
-
+    deadline = asyncio.get_running_loop().time() + timeout_seconds
     path = project_path(project_id, "/operation")
-    terminal_statuses = _TERMINAL_STATUSES
 
     def result(snapshot: dict[str, Any], *, pending: bool = False) -> dict[str, Any]:
         proposals = snapshot.get("proposals", [])
@@ -438,15 +540,20 @@ async def get_proposals(project_id: str, timeout_seconds: int = 30) -> Any:
             "proposals_pending": pending,
         }
 
-    snapshot = await _call("GET", path)
-    if snapshot.get("status") == "awaiting_approval" or snapshot.get("proposals"):
-        return result(snapshot)
-    if snapshot.get("status") in terminal_statuses:
+    try:
+        async with asyncio.timeout_at(deadline):
+            snapshot = await _call("GET", path)
+    except TimeoutError:
+        return result({}, pending=True)
+    if not isinstance(snapshot, dict):
+        snapshot = {}
+    if _proposals_ready(snapshot):
         return result(snapshot)
 
     async with GatewayClient() as gateway:
+        observed: dict[str, Any] | None = None
         try:
-            async with asyncio.timeout(timeout_seconds):
+            async with asyncio.timeout_at(deadline):
                 stream_timeout = httpx.Timeout(30.0, read=None)
                 async with gateway.client.stream(
                     "GET", f"{path}/events", headers={"Accept": "text/event-stream"}, timeout=stream_timeout
@@ -456,20 +563,29 @@ async def get_proposals(project_id: str, timeout_seconds: int = 30) -> Any:
                     async for event_name, event in _iter_sse_events(response.aiter_lines()):
                         if event is None:
                             continue
+                        if event_name == "snapshot":
+                            # Rebind to the operation this stream is attached to;
+                            # deltas from the stream never merge over an earlier
+                            # REST snapshot of a different operation.
+                            observed = event
+                            if _proposals_ready(event):
+                                return result(event)
+                            continue
                         if event_name == "proposals":
-                            merged = {**snapshot, **event, "status": event.get("status", "awaiting_approval")}
-                            return result(merged)
-                        if event.get("status") in terminal_statuses:
-                            return result({**snapshot, **event})
+                            base = observed if observed is not None else {}
+                            return result({**base, **event, "status": "awaiting_approval"})
+                        if event.get("status") in _TERMINAL_STATUSES:
+                            base = observed if observed is not None else {}
+                            return result({**base, **event})
         except (TimeoutError, httpx.HTTPError, GatewayError):
             pass
 
-        # Best-effort refresh; keep the initial snapshot when the Gateway cannot
-        # be reached so the pending result still reports last-known state.
-        with contextlib.suppress(httpx.HTTPError, GatewayError):
-            snapshot = await gateway.get(path)
-        pending = snapshot.get("status") not in terminal_statuses and not snapshot.get("proposals")
-        return result(snapshot, pending=pending)
+        # Best-effort refresh within the remaining budget; keep the freshest
+        # known state when the Gateway cannot be reached so the pending result
+        # still reports last-known state.
+        refreshed = await _bounded_snapshot(gateway, project_id, deadline)
+        latest = refreshed if refreshed is not None else (observed if observed is not None else snapshot)
+        return result(latest, pending=not _proposals_ready(latest))
 
 
 @mcp.tool()

@@ -178,7 +178,9 @@ to retrieve all findings.
 ## Remediation workflow
 
 1. `start_remediation` (set `abandon_working_set=true` only when intentionally
-   discarding an existing draft)
+   discarding an existing draft). The server always forces
+   `assess_pause=true` and `interactive=true`, so every proposal round pauses
+   at an approval gate instead of auto-applying deterministic Tier 1 fixes.
 2. `begin_remediate`
 3. `get_proposals` (waits for `ProposalsReady`; returns `proposals_pending=true` if timeout expires)
 4. `update_draft_proposals` for working-set changes

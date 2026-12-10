@@ -4,24 +4,51 @@
 from __future__ import annotations
 
 import os
+import re
 from typing import Any
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, urlsplit, urlunsplit
 
 import httpx
 
 _SECRET_FIELDS = frozenset({"token", "scm_token", "requirements_token", "password", "secret", "api_key"})
+_EMBEDDED_CREDENTIALS = re.compile(r"(?<=://)[^/@:\s\"']+(?::[^/@\s\"']*)?@")
+
+
+def strip_url_credentials(url: str) -> str:
+    """Return ``url`` without any userinfo credentials.
+
+    Credential-free URLs are returned unchanged, including ports and IPv6
+    hosts. Credentials are removed by splitting the netloc at its final
+    ``@``, so URLs whose userinfo itself contains ``@`` are still handled.
+
+    Args:
+        url: Absolute URL that may embed ``user:pass@`` userinfo.
+
+    Returns:
+        The URL with any userinfo prefix removed from the netloc.
+    """
+    parts = urlsplit(url)
+    if "@" not in parts.netloc:
+        return url
+    return urlunsplit((parts.scheme, parts.netloc.rpartition("@")[2], parts.path, parts.query, parts.fragment))
 
 
 def _redact(value: Any) -> Any:
     """Return value with credential-shaped fields removed from diagnostics.
+
+    Strings are additionally scrubbed of URLs that embed userinfo
+    credentials, so validation messages that echo a credential-bearing URL
+    cannot leak it to the MCP host.
 
     Args:
         value: Parsed JSON value to sanitize recursively.
 
     Returns:
         The value with secret-looking keys and locations replaced by
-        ``[REDACTED]``.
+        ``[REDACTED]`` and credential-bearing URLs scrubbed from strings.
     """
+    if isinstance(value, str):
+        return _EMBEDDED_CREDENTIALS.sub("[REDACTED]@", value)
     if isinstance(value, dict):
         location = value.get("loc", [])
         secret_location = isinstance(location, list) and any(

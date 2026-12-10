@@ -88,7 +88,7 @@ async def test_tools_cover_project_and_remediation_routes(monkeypatch: pytest.Mo
     }
     assert calls[6][2] == {
         "action": "remediate",
-        "options": {"assess_pause": True},
+        "options": {"assess_pause": True, "interactive": True},
         "abandon_working_set": True,
     }
     assert calls[4][2] == {
@@ -120,7 +120,7 @@ async def test_start_remediation_preserves_draft_by_default(monkeypatch: pytest.
     assert await server.start_remediation("project-1") == {"operation_id": "op-2"}
     assert calls[0]["payload"] == {
         "action": "remediate",
-        "options": {"assess_pause": True},
+        "options": {"assess_pause": True, "interactive": True},
         "abandon_working_set": False,
     }
 
@@ -312,7 +312,7 @@ async def test_wait_for_operation_ignores_snapshot_for_different_operation(
     assert await server.wait_for_operation("project-1", 5) == {
         "event": "status_changed",
         "terminal": True,
-        "operation": {"status": "completed", "previous": "running"},
+        "operation": {"status": "completed", "operation_id": "op-1", "previous": "running"},
     }
 
 
@@ -363,7 +363,12 @@ async def test_wait_for_operation_preserves_terminal_event_when_snapshot_fails(
     assert await server.wait_for_operation("project-1", 5) == {
         "event": "status_changed",
         "terminal": True,
-        "operation": {"status": "failed", "previous": "running", "error": "scan failed"},
+        "operation": {
+            "status": "failed",
+            "operation_id": "op-1",
+            "previous": "running",
+            "error": "scan failed",
+        },
     }
 
 
@@ -658,3 +663,337 @@ async def test_get_proposals_waits_for_proposals_ready(monkeypatch: pytest.Monke
         "approval_gate_id": None,
         "proposals_pending": False,
     }
+
+
+@pytest.mark.asyncio
+async def test_wait_for_operation_keeps_streamed_result_when_snapshot_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class FakeResponse:
+        is_error = False
+
+        async def __aenter__(self) -> FakeResponse:
+            return self
+
+        async def __aexit__(self, *_exc: object) -> None:
+            return None
+
+        async def aiter_lines(self) -> Any:
+            for line in (
+                "event: snapshot",
+                'data: {"status":"running","operation_id":"op-1"}',
+                "",
+                "event: result",
+                'data: {"total_violations":7,"patches":[{"path":"a.yml"}]}',
+                "",
+                "event: status_changed",
+                'data: {"status":"completed","previous":"running"}',
+                "",
+            ):
+                yield line
+
+    class FakeGateway:
+        client = None
+
+        def __init__(self) -> None:
+            self.client = self
+
+        async def __aenter__(self) -> FakeGateway:
+            return self
+
+        async def __aexit__(self, *_exc: object) -> None:
+            return None
+
+        def stream(self, *_args: object, **_kwargs: object) -> FakeResponse:
+            return FakeResponse()
+
+        async def get(self, _path: str) -> dict[str, Any]:
+            raise httpx.ConnectError("connection refused")
+
+    monkeypatch.setattr(server, "GatewayClient", FakeGateway)
+
+    result = await server.wait_for_operation("project-1", 5)
+    assert result["terminal"] is True
+    assert result["operation"]["total_violations"] == 7
+    assert result["operation"]["patches"] == [{"path": "a.yml"}]
+    assert result["operation"]["operation_id"] == "op-1"
+
+
+@pytest.mark.asyncio
+async def test_wait_for_operation_reports_terminal_when_enrichment_exceeds_deadline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class FakeResponse:
+        is_error = False
+
+        async def __aenter__(self) -> FakeResponse:
+            return self
+
+        async def __aexit__(self, *_exc: object) -> None:
+            return None
+
+        async def aiter_lines(self) -> Any:
+            for line in (
+                "event: snapshot",
+                'data: {"status":"running","operation_id":"op-1"}',
+                "",
+                "event: status_changed",
+                'data: {"status":"completed","previous":"running"}',
+                "",
+            ):
+                yield line
+
+    class FakeGateway:
+        client = None
+
+        def __init__(self) -> None:
+            self.client = self
+
+        async def __aenter__(self) -> FakeGateway:
+            return self
+
+        async def __aexit__(self, *_exc: object) -> None:
+            return None
+
+        def stream(self, *_args: object, **_kwargs: object) -> FakeResponse:
+            return FakeResponse()
+
+        async def get(self, _path: str) -> dict[str, Any]:
+            await asyncio.sleep(30)
+            return {}
+
+    monkeypatch.setattr(server, "GatewayClient", FakeGateway)
+
+    result = await server.wait_for_operation("project-1", 1)
+    assert result["terminal"] is True
+    assert result["event"] == "status_changed"
+    assert result["operation"]["status"] == "completed"
+
+
+@pytest.mark.asyncio
+async def test_get_proposals_not_ready_while_applying_previous_round(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def fake_call(method: str, path: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        return {
+            "operation_id": "op-1",
+            "status": "applying",
+            "proposals": [{"id": "stale-1"}],
+            "approval_gate_id": None,
+        }
+
+    class FakeResponse:
+        is_error = False
+
+        async def __aenter__(self) -> FakeResponse:
+            return self
+
+        async def __aexit__(self, *_exc: object) -> None:
+            return None
+
+        async def aiter_lines(self) -> Any:
+            return
+            yield ""
+
+    class FakeGateway:
+        client = None
+
+        def __init__(self) -> None:
+            self.client = self
+
+        async def __aenter__(self) -> FakeGateway:
+            return self
+
+        async def __aexit__(self, *_exc: object) -> None:
+            return None
+
+        def stream(self, *_args: object, **_kwargs: object) -> FakeResponse:
+            return FakeResponse()
+
+        async def get(self, _path: str) -> dict[str, Any]:
+            raise httpx.ConnectError("connection refused")
+
+    monkeypatch.setattr(server, "_call", fake_call)
+    monkeypatch.setattr(server, "GatewayClient", FakeGateway)
+
+    assert await server.get_proposals("project-1", timeout_seconds=5) == {
+        "operation_id": "op-1",
+        "status": "applying",
+        "proposals": [{"id": "stale-1"}],
+        "approval_gate_id": None,
+        "proposals_pending": True,
+    }
+
+
+@pytest.mark.asyncio
+async def test_get_proposals_ready_from_opening_stream_snapshot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def fake_call(method: str, path: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        return {"operation_id": "op-1", "status": "assessed", "proposals": []}
+
+    class FakeResponse:
+        is_error = False
+
+        async def __aenter__(self) -> FakeResponse:
+            return self
+
+        async def __aexit__(self, *_exc: object) -> None:
+            return None
+
+        async def aiter_lines(self) -> Any:
+            for line in (
+                "event: snapshot",
+                'data: {"operation_id":"op-1","status":"awaiting_approval",'
+                '"proposals":[{"id":"p-1"}],"approval_gate_id":"g-1"}',
+                "",
+            ):
+                yield line
+
+    class FakeGateway:
+        client = None
+
+        def __init__(self) -> None:
+            self.client = self
+
+        async def __aenter__(self) -> FakeGateway:
+            return self
+
+        async def __aexit__(self, *_exc: object) -> None:
+            return None
+
+        def stream(self, *_args: object, **_kwargs: object) -> FakeResponse:
+            return FakeResponse()
+
+        async def get(self, _path: str) -> dict[str, Any]:
+            return {"operation_id": "op-1", "status": "assessed", "proposals": []}
+
+    monkeypatch.setattr(server, "_call", fake_call)
+    monkeypatch.setattr(server, "GatewayClient", FakeGateway)
+
+    assert await server.get_proposals("project-1", timeout_seconds=5) == {
+        "operation_id": "op-1",
+        "status": "awaiting_approval",
+        "proposals": [{"id": "p-1"}],
+        "approval_gate_id": "g-1",
+        "proposals_pending": False,
+    }
+
+
+@pytest.mark.asyncio
+async def test_get_proposals_stream_rebinds_to_current_operation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def fake_call(method: str, path: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        return {"operation_id": "op-a", "status": "assessed", "proposals": []}
+
+    class FakeResponse:
+        is_error = False
+
+        async def __aenter__(self) -> FakeResponse:
+            return self
+
+        async def __aexit__(self, *_exc: object) -> None:
+            return None
+
+        async def aiter_lines(self) -> Any:
+            for line in (
+                "event: snapshot",
+                'data: {"operation_id":"op-b","status":"assessed","proposals":[]}',
+                "",
+                "event: proposals",
+                'data: {"proposals":[{"id":"p-b"}],"approval_gate_id":"g-b"}',
+                "",
+            ):
+                yield line
+
+    class FakeGateway:
+        client = None
+
+        def __init__(self) -> None:
+            self.client = self
+
+        async def __aenter__(self) -> FakeGateway:
+            return self
+
+        async def __aexit__(self, *_exc: object) -> None:
+            return None
+
+        def stream(self, *_args: object, **_kwargs: object) -> FakeResponse:
+            return FakeResponse()
+
+        async def get(self, _path: str) -> dict[str, Any]:
+            return {"operation_id": "op-a", "status": "assessed", "proposals": []}
+
+    monkeypatch.setattr(server, "_call", fake_call)
+    monkeypatch.setattr(server, "GatewayClient", FakeGateway)
+
+    result = await server.get_proposals("project-1", timeout_seconds=5)
+    assert result["operation_id"] == "op-b"
+    assert result["proposals"] == [{"id": "p-b"}]
+    assert result["approval_gate_id"] == "g-b"
+    assert result["proposals_pending"] is False
+
+
+@pytest.mark.asyncio
+async def test_get_proposals_initial_read_bounded_by_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def slow_call(method: str, path: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        await asyncio.sleep(30)
+        return {}
+
+    monkeypatch.setattr(server, "_call", slow_call)
+
+    assert await server.get_proposals("project-1", timeout_seconds=1) == {
+        "operation_id": None,
+        "status": None,
+        "proposals": [],
+        "approval_gate_id": None,
+        "proposals_pending": True,
+    }
+
+
+@pytest.mark.asyncio
+async def test_project_tools_strip_repo_url_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
+    credentialed = {
+        "id": "p1",
+        "name": "demo",
+        "repo_url": "https://ci:hunter2@example.com/org/repo.git",
+        "branch": "main",
+    }
+
+    async def fake_call(method: str, path: str, payload: dict[str, Any] | None = None) -> Any:
+        if method == "GET" and path == "/api/v1/projects":
+            return {"total": 1, "limit": 50, "offset": 0, "items": [dict(credentialed)]}
+        if method == "GET":
+            return dict(credentialed)
+        return dict(credentialed)
+
+    monkeypatch.setattr(server, "_call", fake_call)
+
+    listed = await server.list_projects()
+    assert listed["items"][0]["repo_url"] == "https://example.com/org/repo.git"
+    fetched = await server.get_project("p1")
+    assert fetched["repo_url"] == "https://example.com/org/repo.git"
+    created = await server.create_project("demo", "https://ci:hunter2@example.com/org/repo.git")
+    assert created["repo_url"] == "https://example.com/org/repo.git"
+
+
+@pytest.mark.asyncio
+async def test_start_remediation_forces_assess_pause_and_interactive(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: list[tuple[str, str, dict[str, Any] | None]] = []
+
+    async def fake_call(method: str, path: str, payload: dict[str, Any] | None = None) -> Any:
+        captured.append((method, path, payload))
+        return {"operation_id": "op-1"}
+
+    monkeypatch.setattr(server, "_call", fake_call)
+
+    await server.start_remediation("p1")
+    await server.start_remediation("p1", options={"interactive": False, "assess_pause": False})
+
+    for _, _, payload in captured:
+        assert payload is not None
+        assert payload["options"]["assess_pause"] is True
+        assert payload["options"]["interactive"] is True
