@@ -28,7 +28,11 @@ Assess project health through the APME MCP server. Keep this workflow read-only.
    check; its snapshot can keep a finished operation's `scan_id` after a newer
    scan is linked to the project. If the IDs differ, a newer scan finished
    mid-paging: discard the partial findings and report the scan change instead
-   of summarizing a mixed result. Do not present a partial page set as complete.
+   of summarizing a mixed result. If either scan ID is unavailable — the
+   activity list is empty or its first item carries no `scan_id` — the
+   completeness check cannot run: report that evidence gap instead of
+   presenting the findings as complete. Do not present a partial page set as
+   complete.
 8. Summarize results by severity, rule ID, file/path, and remediation relevance. Distinguish observed findings from interpretation.
 9. Recommend next steps without applying changes.
 
