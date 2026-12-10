@@ -464,7 +464,19 @@ def test_launcher_run_daemon_all_services(monkeypatch: pytest.MonkeyPatch) -> No
         return os.environ.get("APME_GALAXY_PROXY_URL")
 
     old_env = dict(os.environ)
+    validator_env_vars = (
+        "NATIVE_GRPC_ADDRESS",
+        "OPA_GRPC_ADDRESS",
+        "ANSIBLE_GRPC_ADDRESS",
+        "GITLEAKS_GRPC_ADDRESS",
+        "COLLECTION_HEALTH_GRPC_ADDRESS",
+        "DEP_AUDIT_GRPC_ADDRESS",
+    )
     try:
+        # A pre-set variable would mask a missing launcher export, so
+        # start from a clean slate for the six validator addresses.
+        for var in validator_env_vars:
+            os.environ.pop(var, None)
         proxy_url = asyncio.run(_run_and_cancel())
     finally:
         os.environ.clear()

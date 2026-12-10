@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import itertools
 import json
+import threading
 from collections.abc import Iterable, Iterator
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -407,6 +408,88 @@ def test_remediate_producer_error_writes_nothing(tmp_path: Path) -> None:
         patch("apme_engine.cli.remediate.discover_galaxy_servers", return_value=[]),
         patch("apme_engine.cli.remediate.load_rule_configs_from_project", return_value=[]),
         patch("apme_engine.cli.remediate.yield_scan_chunks", side_effect=_flaky_chunks),
+        patch("apme_engine.cli.remediate.resolve_engine", return_value=(channel, "addr")),
+        patch("apme_engine.cli.remediate.engine_pb2_grpc.EngineStub", return_value=stub),
+        pytest.raises(SystemExit) as exc,
+    ):
+        run_remediate(_rem_args(str(tmp_path), show_suppressed=True))
+    assert exc.value.code == EXIT_ERROR
+    assert target_file.read_bytes() == b"orig"
+
+
+def test_remediate_result_before_producer_error_writes_nothing(tmp_path: Path) -> None:
+    """A result observed before the producer fails still writes nothing.
+
+    Patches stay buffered until the producer is proven clean, even when
+    the server result arrives while the upload is still in flight: a
+    regression that writes from the result handler as soon as
+    ``producer_errors`` is empty must be caught here, not only in the
+    error-first ordering.
+
+    Args:
+        tmp_path: Temporary directory fixture.
+    """
+    from apme_engine.cli.remediate import run_remediate
+
+    target_file = tmp_path / "site.yml"
+    target_file.write_bytes(b"orig")
+
+    producer_go = threading.Event()
+
+    def _gated_chunks(*a: object, **k: object) -> Iterator[ScanChunk]:
+        """Yield one chunk, then fail only once the result was observed.
+
+        Args:
+            *a: Positional args ignored (mirrors yield_scan_chunks).
+            **k: Keyword args ignored (mirrors yield_scan_chunks).
+
+        Yields:
+            ScanChunk: A single upload chunk before failing.
+
+        Raises:
+            RuntimeError: Simulated mid-upload disk failure, gated on
+                the stub having already delivered the result.
+        """
+        yield _scan_chunk("scan-gated")
+        producer_go.wait(timeout=10)
+        raise RuntimeError("late producer boom")
+
+    result = _mk_event("result")
+    result.result.remaining_violations = []
+    result.result.patches = [
+        FilePatch(path="site.yml", original=b"orig", patched=b"new", diff="d", applied_rules=["L001"]),
+    ]
+
+    def _result_first_then_drain(cmd_iter: Iterable[object], timeout: object = None) -> Iterator[MagicMock]:
+        """Deliver the result while the producer is still blocked.
+
+        The result is yielded before the upload is released, so the CLI
+        observably processes it with ``producer_errors`` still empty;
+        the producer is then allowed to fail and the stream is drained
+        to its terminating sentinel before the stream closes.
+
+        Args:
+            cmd_iter: Command iterator from run_remediate.
+            timeout: Stream timeout (ignored by the stub).
+
+        Yields:
+            MagicMock: The buffered result and closed events.
+        """
+        yield result
+        producer_go.set()
+        for _ in cmd_iter:
+            pass
+        yield _mk_event("closed")
+
+    channel = MagicMock()
+    stub = MagicMock()
+    stub.FixSession.side_effect = _result_first_then_drain
+    with (
+        patch("apme_engine.cli.remediate.discover_project_root", return_value=tmp_path),
+        patch("apme_engine.cli.remediate.derive_session_id", return_value="s"),
+        patch("apme_engine.cli.remediate.discover_galaxy_servers", return_value=[]),
+        patch("apme_engine.cli.remediate.load_rule_configs_from_project", return_value=[]),
+        patch("apme_engine.cli.remediate.yield_scan_chunks", side_effect=_gated_chunks),
         patch("apme_engine.cli.remediate.resolve_engine", return_value=(channel, "addr")),
         patch("apme_engine.cli.remediate.engine_pb2_grpc.EngineStub", return_value=stub),
         pytest.raises(SystemExit) as exc,
