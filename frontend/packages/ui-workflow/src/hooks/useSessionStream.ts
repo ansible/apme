@@ -13,93 +13,32 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apmeWsUrl, useApmeApi } from "../api/apmeApiAdapter";
-import type { ApmeSessionSocket } from '@apme/client/transport';
+import type { ApmeSessionSocket } from "@apme/client/transport";
 
 // ── Types ──────────────────────────────────────────────────────────
 
-export interface ProgressEntry {
-  phase: string;
-  message: string;
-  level: number;
-  timestamp: number;
-}
+import type {
+  Patch,
+  PersistedSession,
+  ProgressEntry,
+  Proposal,
+  SessionOptions,
+  SessionResult,
+  SessionStatus,
+  Tier1Result,
+} from "./sessionStreamTypes";
 
-export interface Patch {
-  file: string;
-  diff: string;
-  applied_rules: string[];
-  patched?: string;
-}
-
-export interface Tier1Result {
-  idempotency_ok: boolean;
-  patches: Patch[];
-  format_diffs: Array<{ file: string; diff: string }>;
-  report: Record<string, unknown> | null;
-}
-
-export interface Proposal {
-  id: string;
-  file: string;
-  rule_id: string;
-  // Additive: old servers and third-party producers may omit these (or send
-  // JSON null for Python None). State always holds finite numbers
-  // post-normalization (see the proposals handler), so readers can treat 0
-  // as unknown.
-  line_start?: number;
-  line_end?: number;
-  // Same additive contract as the line fields: missing/null tier/confidence
-  // normalize to 0 and missing/null text normalizes to "". State always
-  // holds a finite number / string post-normalization, so readers can treat
-  // 0 as unknown and "" as absent without null checks.
-  before_text: string;
-  after_text: string;
-  diff_hunk: string;
-  confidence: number;
-  explanation: string;
-  tier: number;
-  status?: "proposed" | "declined" | "pending" | "approved" | "rejected";
-  suggestion?: string;
-  path?: string;
-  /** ContentGraph NodeType (task, block, play, …); empty when not graph-backed. */
-  node_type?: string;
-  source?: string;
-}
-
-export interface RemainingViolation {
-  rule_id: string;
-  level: string;
-  message: string;
-  file: string;
-}
-
-export interface SessionResult {
-  scan_id: string;
-  patches: Patch[];
-  report: Record<string, unknown> | null;
-  remaining_violations: RemainingViolation[];
-}
-
-export type SessionStatus =
-  | "idle"
-  | "connecting"
-  | "uploading"
-  | "checking"
-  | "tier1_done"
-  | "awaiting_approval"
-  | "applying"
-  | "complete"
-  | "disconnected"
-  | "error";
-
-export interface SessionOptions {
-  ansibleVersion?: string;
-  collections?: string[];
-  enableAi?: boolean;
-  aiModel?: string;
-  /** ADR-062 Option C: Gate 1 review when true (SPA remediate default). */
-  interactive?: boolean;
-}
+export type {
+  Patch,
+  PersistedSession,
+  ProgressEntry,
+  Proposal,
+  RemainingViolation,
+  SessionOptions,
+  SessionResult,
+  SessionStatus,
+  Tier1Result,
+} from "./sessionStreamTypes";
 
 // ── Helpers ────────────────────────────────────────────────────────
 
@@ -225,13 +164,6 @@ const RECONNECTABLE_PHASES: ReadonlySet<SessionStatus> = new Set([
 
 const SESSION_STORAGE_KEY = "apme_active_session";
 const DEFAULT_TTL_SECONDS = 1800;
-
-export interface PersistedSession {
-  sessionId: string;
-  scanId: string;
-  timestamp: number;
-  ttlSeconds: number;
-}
 
 function isPersistedSession(v: unknown): v is PersistedSession {
   if (typeof v !== "object" || v === null) return false;
@@ -433,7 +365,8 @@ export function useSessionStream() {
         if (
           errorSourceRef.current === kind ||
           errorSourceRef.current === "message" ||
-          (errorSourceRef.current === "approval" && (kind === "proposals" || kind === "result"))
+          (errorSourceRef.current === "approval" &&
+            (kind === "proposals" || kind === "result"))
         ) {
           errorSourceRef.current = null;
           setError(null);
@@ -491,9 +424,7 @@ export function useSessionStream() {
             persistSession(
               sid,
               scid,
-              typeof msg.ttl_seconds === "number"
-                ? msg.ttl_seconds
-                : undefined,
+              typeof msg.ttl_seconds === "number" ? msg.ttl_seconds : undefined,
             );
             updateStatus("checking");
             break;
@@ -538,7 +469,11 @@ export function useSessionStream() {
           case "proposals":
             if (isProposalArray(msg.proposals)) {
               noteValidFrame("proposals");
-              setApprovalToken(typeof msg.approval_token === "string" ? msg.approval_token : "");
+              setApprovalToken(
+                typeof msg.approval_token === "string"
+                  ? msg.approval_token
+                  : "",
+              );
               setProposals(
                 msg.proposals.map((p) => ({
                   ...p,
@@ -581,8 +516,7 @@ export function useSessionStream() {
                     typeof p.before_text === "string" ? p.before_text : "",
                   after_text:
                     typeof p.after_text === "string" ? p.after_text : "",
-                  diff_hunk:
-                    typeof p.diff_hunk === "string" ? p.diff_hunk : "",
+                  diff_hunk: typeof p.diff_hunk === "string" ? p.diff_hunk : "",
                 })),
               );
               updateStatus("awaiting_approval");
@@ -625,7 +559,9 @@ export function useSessionStream() {
                 const sent = ws.send(JSON.stringify({ type: "close" }));
                 if (sent) void sent.then(finish, finish);
                 else setTimeout(finish, 100);
-              } catch { finish(); }
+              } catch {
+                finish();
+              }
             }
             break;
 
@@ -644,7 +580,10 @@ export function useSessionStream() {
               // retry must not be turned into a disconnect/reconnect cycle.
               break;
             }
-            if (RECONNECTABLE_PHASES.has(statusRef.current) && sessionIdRef.current) {
+            if (
+              RECONNECTABLE_PHASES.has(statusRef.current) &&
+              sessionIdRef.current
+            ) {
               setCanReconnect(true);
               updateStatus("disconnected");
             } else {
@@ -671,10 +610,15 @@ export function useSessionStream() {
 
       ws.onerror = () => {
         if (wsRef.current !== ws) return;
-        if (statusRef.current === 'complete') return;
+        if (statusRef.current === "complete") return;
         errorSourceRef.current = null;
-        if (RECONNECTABLE_PHASES.has(statusRef.current) && sessionIdRef.current) {
-          setError("Connection lost. Your session is still active on the server.");
+        if (
+          RECONNECTABLE_PHASES.has(statusRef.current) &&
+          sessionIdRef.current
+        ) {
+          setError(
+            "Connection lost. Your session is still active on the server.",
+          );
           setCanReconnect(true);
           updateStatus("disconnected");
         } else {
@@ -703,8 +647,13 @@ export function useSessionStream() {
           statusRef.current !== "error" &&
           statusRef.current !== "disconnected"
         ) {
-          if (RECONNECTABLE_PHASES.has(statusRef.current) && sessionIdRef.current) {
-            setError("Connection lost. Your session is still active on the server.");
+          if (
+            RECONNECTABLE_PHASES.has(statusRef.current) &&
+            sessionIdRef.current
+          ) {
+            setError(
+              "Connection lost. Your session is still active on the server.",
+            );
             setCanReconnect(true);
             updateStatus("disconnected");
           } else {
@@ -734,9 +683,21 @@ export function useSessionStream() {
       // apiBase-relative so custom provider bases (Portal) resolve; the
       // default /api/v1 base reproduces the historical absolute path.
       let ws: ApmeSessionSocket;
-      try { ws = api.openSessionSocket ? await api.openSessionSocket(apmeWsUrl('/ws/session', api)) : new WebSocket(apmeWsUrl('/ws/session', api)); }
-      catch { if (generation === connectionGeneration.current) { setError('Could not open the upload session through this host.'); updateStatus('error'); } return; }
-      if (generation !== connectionGeneration.current) { ws.close(); return; }
+      try {
+        ws = api.openSessionSocket
+          ? await api.openSessionSocket(apmeWsUrl("/ws/session", api))
+          : new WebSocket(apmeWsUrl("/ws/session", api));
+      } catch {
+        if (generation === connectionGeneration.current) {
+          setError("Could not open the upload session through this host.");
+          updateStatus("error");
+        }
+        return;
+      }
+      if (generation !== connectionGeneration.current) {
+        ws.close();
+        return;
+      }
       wsRef.current = ws;
 
       let openHandled = false;
@@ -755,7 +716,9 @@ export function useSessionStream() {
           startOptions.ai_model = options.aiModel;
         }
         try {
-          await ws.send(JSON.stringify({ type: "start", options: startOptions }));
+          await ws.send(
+            JSON.stringify({ type: "start", options: startOptions }),
+          );
 
           for (const file of files) {
             let content: string;
@@ -818,9 +781,21 @@ export function useSessionStream() {
         url += `&scan_id=${encodeURIComponent(originalScanId)}`;
       }
       let ws: ApmeSessionSocket;
-      try { ws = api.openSessionSocket ? await api.openSessionSocket(apmeWsUrl(url, api)) : new WebSocket(apmeWsUrl(url, api)); }
-      catch { if (generation === connectionGeneration.current) { setError('Could not reconnect through this host.'); updateStatus('error'); } return; }
-      if (generation !== connectionGeneration.current) { ws.close(); return; }
+      try {
+        ws = api.openSessionSocket
+          ? await api.openSessionSocket(apmeWsUrl(url, api))
+          : new WebSocket(apmeWsUrl(url, api));
+      } catch {
+        if (generation === connectionGeneration.current) {
+          setError("Could not reconnect through this host.");
+          updateStatus("error");
+        }
+        return;
+      }
+      if (generation !== connectionGeneration.current) {
+        ws.close();
+        return;
+      }
       wsRef.current = ws;
 
       let openHandled = false;
@@ -845,12 +820,14 @@ export function useSessionStream() {
           errorSourceRef.current = null;
         }
         ws.send(
-          JSON.stringify({ type: "approve", approved_ids: approvedIds, approval_token: approvalToken }),
+          JSON.stringify({
+            type: "approve",
+            approved_ids: approvedIds,
+            approval_token: approvalToken,
+          }),
         );
       } else {
-        setError(
-          "Connection lost — cannot send approval. Try reconnecting.",
-        );
+        setError("Connection lost — cannot send approval. Try reconnecting.");
         errorSourceRef.current = null;
         if (sessionIdRef.current) {
           setCanReconnect(true);
