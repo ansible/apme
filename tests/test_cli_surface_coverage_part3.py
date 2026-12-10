@@ -268,6 +268,35 @@ def test_remediate_producer_error_exits(tmp_path: Path) -> None:
     assert exc.value.code == EXIT_ERROR
 
 
+def _drain_with_deadline(cmd_iter: Iterable[object], timeout: float = 5.0) -> None:
+    """Drain the request stream, failing if the EOF sentinel never arrives.
+
+    The upload worker enqueues a ``None`` sentinel when it finishes or
+    fails; a regression that drops the sentinel after an error would
+    otherwise block this drain forever inside ``queue.get()`` and stall
+    the suite until the CI job timeout. Draining on a helper thread
+    with a join deadline turns that regression into a named failure
+    while keeping the EOF check on the passing path.
+
+    Args:
+        cmd_iter: Command iterator from run_remediate.
+        timeout: Seconds to wait for the EOF sentinel.
+
+    Raises:
+        pytest.fail.Failed: If the EOF sentinel does not arrive in time.
+    """  # noqa: DOC502 -- pytest.fail() raises dynamically; no raise statement
+
+    def _consume() -> None:
+        for _ in cmd_iter:
+            pass
+
+    worker = threading.Thread(target=_consume, daemon=True)
+    worker.start()
+    worker.join(timeout=timeout)
+    if worker.is_alive():
+        pytest.fail(f"upload worker did not send the EOF sentinel within {timeout}s")
+
+
 def test_remediate_producer_error_wins_over_result(tmp_path: Path) -> None:
     """Mid-upload producer death fails even when the server yields a result.
 
@@ -317,8 +346,7 @@ def test_remediate_producer_error_wins_over_result(tmp_path: Path) -> None:
         Yields:
             MagicMock: The buffered result and closed events.
         """
-        for _ in cmd_iter:
-            pass
+        _drain_with_deadline(cmd_iter)
         yield result
         yield _mk_event("closed")
 
@@ -394,8 +422,7 @@ def test_remediate_producer_error_writes_nothing(tmp_path: Path) -> None:
         Yields:
             MagicMock: The buffered result and closed events.
         """
-        for _ in cmd_iter:
-            pass
+        _drain_with_deadline(cmd_iter)
         yield result
         yield _mk_event("closed")
 
@@ -435,6 +462,7 @@ def test_remediate_result_before_producer_error_writes_nothing(tmp_path: Path) -
     target_file.write_bytes(b"orig")
 
     producer_go = threading.Event()
+    gate_released: dict[str, bool] = {}
 
     def _gated_chunks(*a: object, **k: object) -> Iterator[ScanChunk]:
         """Yield one chunk, then fail only once the result was observed.
@@ -451,7 +479,12 @@ def test_remediate_result_before_producer_error_writes_nothing(tmp_path: Path) -
                 the stub having already delivered the result.
         """
         yield _scan_chunk("scan-gated")
-        producer_go.wait(timeout=10)
+        # Record the outcome: a timed-out gate means the producer error
+        # arrived before the CLI observed the result, so the result-first
+        # ordering was never exercised and the test must not pass
+        # vacuously. (An assertion raised here would only surface as the
+        # producer error the test already expects.)
+        gate_released["ok"] = producer_go.wait(timeout=10)
         raise RuntimeError("late producer boom")
 
     result = _mk_event("result")
@@ -477,8 +510,7 @@ def test_remediate_result_before_producer_error_writes_nothing(tmp_path: Path) -
         """
         yield result
         producer_go.set()
-        for _ in cmd_iter:
-            pass
+        _drain_with_deadline(cmd_iter)
         yield _mk_event("closed")
 
     channel = MagicMock()
@@ -497,6 +529,10 @@ def test_remediate_result_before_producer_error_writes_nothing(tmp_path: Path) -
         run_remediate(_rem_args(str(tmp_path), show_suppressed=True))
     assert exc.value.code == EXIT_ERROR
     assert target_file.read_bytes() == b"orig"
+    # The gate must have been released by the stub after the CLI handled
+    # the result; otherwise the error arrived first and the result-first
+    # ordering was never actually exercised.
+    assert gate_released.get("ok") is True
 
 
 def test_remediate_post_result_transport_drop_uses_result(tmp_path: Path) -> None:

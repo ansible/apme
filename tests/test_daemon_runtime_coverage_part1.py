@@ -413,17 +413,21 @@ def test_launcher_run_daemon_all_services(monkeypatch: pytest.MonkeyPatch) -> No
                 *args: Positional args.
                 **kwargs: Keyword args.
             """
+            self.host = kwargs.get("host")
+            self.port = kwargs.get("port")
 
     class _FakeServer:
-        def __init__(self, _config: object) -> None:
+        def __init__(self, config: _FakeConfig) -> None:
             """Record config.
 
             Args:
-                _config: Server config.
+                config: Server config carrying the bind host and port.
             """
+            self._config = config
 
         async def serve(self) -> None:
-            """Hang until cancelled (like a real serving proxy)."""
+            """Record proxy startup, then hang until cancelled."""
+            serve_calls.append(("galaxy_proxy", f"{self._config.host}:{self._config.port}"))
             await asyncio.Event().wait()
 
     fake_uvicorn.Config = _FakeConfig  # type: ignore[attr-defined]
@@ -451,12 +455,13 @@ def test_launcher_run_daemon_all_services(monkeypatch: pytest.MonkeyPatch) -> No
             The ``APME_GALAXY_PROXY_URL`` env value set during startup.
         """
         task = asyncio.create_task(launcher._run_daemon(services))
-        # Wait (bounded) until every serve stub has been awaited: the
-        # galaxy-proxy app build hops through an executor thread, so a
-        # fixed number of event-loop turns cannot guarantee startup
-        # completed before cancellation.
+        # Wait (bounded) until every serve stub has been awaited,
+        # including the galaxy proxy's uvicorn server: the proxy app
+        # build hops through an executor thread, so a fixed number of
+        # event-loop turns cannot guarantee startup completed before
+        # cancellation.
         deadline = time.monotonic() + 5.0
-        while len(serve_calls) < 7 and time.monotonic() < deadline:
+        while len(serve_calls) < 8 and time.monotonic() < deadline:
             await asyncio.sleep(0.01)
         task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
@@ -464,18 +469,20 @@ def test_launcher_run_daemon_all_services(monkeypatch: pytest.MonkeyPatch) -> No
         return os.environ.get("APME_GALAXY_PROXY_URL")
 
     old_env = dict(os.environ)
-    validator_env_vars = (
+    launcher_env_vars = (
         "NATIVE_GRPC_ADDRESS",
         "OPA_GRPC_ADDRESS",
         "ANSIBLE_GRPC_ADDRESS",
         "GITLEAKS_GRPC_ADDRESS",
         "COLLECTION_HEALTH_GRPC_ADDRESS",
         "DEP_AUDIT_GRPC_ADDRESS",
+        "APME_GALAXY_PROXY_URL",
     )
     try:
         # A pre-set variable would mask a missing launcher export, so
-        # start from a clean slate for the six validator addresses.
-        for var in validator_env_vars:
+        # start from a clean slate for the validator addresses and the
+        # proxy URL the launcher is expected to export.
+        for var in launcher_env_vars:
             os.environ.pop(var, None)
         proxy_url = asyncio.run(_run_and_cancel())
     finally:
@@ -491,6 +498,7 @@ def test_launcher_run_daemon_all_services(monkeypatch: pytest.MonkeyPatch) -> No
             "gitleaks",
             "collection_health",
             "dep_audit",
+            "galaxy_proxy",
             "engine",
         )
     )
