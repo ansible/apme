@@ -86,7 +86,9 @@ class Parser:
 
         Raises:
             ValueError: If file not found or load type unsupported.
-        """
+            PlaybookFormatError: If skip_playbook_format_error is False.
+            TaskFormatError: If skip_task_format_error is False.
+        """  # noqa: DOC503 -- strict-mode errors propagate from _load_target/_load_children
         ld: Load = Load()
         if load_data is not None:
             ld = load_data

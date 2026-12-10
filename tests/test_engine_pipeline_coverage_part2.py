@@ -10,6 +10,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from apme_engine.engine import dependency_loading
+from apme_engine.engine import scanner as scanner_module
 from apme_engine.engine.findings import Findings
 from apme_engine.engine.models import LoadType, YAMLDict
 from apme_engine.engine.safe_glob import safe_glob
@@ -151,7 +152,7 @@ class TestScannerDependencyLoop:
             patch.object(loader_obj, "load_definitions_from_ram", return_value=(False, {})),
             patch.object(SingleScan, "load_definitions_root", return_value=None),
             patch.object(SingleScan, "set_target_object", return_value=None),
-            patch("apme_engine.engine.scanner.AnsibleProjectLoader", return_value=inner),
+            patch.object(scanner_module, "AnsibleProjectLoader", return_value=inner),
         ):
             assert loader_obj.load(type=LoadType.COLLECTION, name="ns.coll", load_only=True) is None
         inner.load.assert_called_once()
@@ -181,7 +182,7 @@ class TestScannerDependencyLoop:
             patch.object(loader_obj, "load_definitions_from_ram", return_value=(False, {})),
             patch.object(SingleScan, "load_definitions_root", return_value=None),
             patch.object(SingleScan, "set_target_object", return_value=None),
-            patch("apme_engine.engine.scanner.AnsibleProjectLoader", return_value=inner),
+            patch.object(scanner_module, "AnsibleProjectLoader", return_value=inner),
         ):
             assert loader_obj.load(type=LoadType.COLLECTION, name="ns.coll", load_only=True) is None
         assert loader_obj.get_last_scandata() is not None
@@ -247,10 +248,7 @@ class TestScannerDependencyLoop:
             return sd
 
         with (
-            patch(
-                "apme_engine.engine.scanner.SingleScan",
-                side_effect=_fake_scan,
-            ),
+            patch.object(scanner_module, "SingleScan", side_effect=_fake_scan),
             patch.object(loader_obj, "load_definitions_from_ram", return_value=(True, {"definitions": {}})),
             patch.object(SingleScan, "load_definitions_root", return_value=None),
             patch.object(SingleScan, "set_target_object", return_value=None),
@@ -295,10 +293,7 @@ class TestScannerDependencyLoop:
             return sd
 
         with (
-            patch(
-                "apme_engine.engine.scanner.SingleScan",
-                side_effect=_fake_scan_slash,
-            ),
+            patch.object(scanner_module, "SingleScan", side_effect=_fake_scan_slash),
             patch.object(loader_obj, "load_definitions_from_ram", return_value=(True, {"definitions": {}})),
             patch.object(SingleScan, "load_definitions_root", return_value=None),
             patch.object(SingleScan, "set_target_object", return_value=None),
@@ -721,7 +716,7 @@ class TestScannerRemainingBranches:
             return sd
 
         with (
-            patch("apme_engine.engine.scanner.SingleScan", side_effect=_fake_noram),
+            patch.object(scanner_module, "SingleScan", side_effect=_fake_noram),
             patch.object(SingleScan, "load_definitions_root", return_value=None),
             patch.object(SingleScan, "set_target_object", return_value=None),
             patch("os.path.exists", return_value=False),
