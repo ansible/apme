@@ -361,11 +361,11 @@ def test_launcher_run_daemon_all_services(monkeypatch: pytest.MonkeyPatch) -> No
     engine_server.wait_for_termination = _hang_termination
     monkeypatch.setattr("apme_engine.log_bridge.install_handler", lambda: None)
 
-    serve_calls: list[str] = []
+    serve_calls: list[tuple[str, str]] = []
 
     def _track(name: str) -> object:
-        async def _fake_serve(_addr: str) -> MagicMock:
-            serve_calls.append(name)
+        async def _fake_serve(addr: str) -> MagicMock:
+            serve_calls.append((name, addr))
             return MagicMock()
 
         return _fake_serve
@@ -377,8 +377,20 @@ def test_launcher_run_daemon_all_services(monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setattr("apme_engine.daemon.collection_health_server.serve", _track("collection_health"))
     monkeypatch.setattr("apme_engine.daemon.dep_audit_server.serve", _track("dep_audit"))
 
-    async def _fake_engine(_addr: str) -> MagicMock:
-        serve_calls.append("engine")
+    engine_env: dict[str, str | None] = {}
+
+    async def _fake_engine(addr: str) -> MagicMock:
+        serve_calls.append(("engine", addr))
+        engine_env.update(
+            {
+                "native": os.environ.get("NATIVE_GRPC_ADDRESS"),
+                "opa": os.environ.get("OPA_GRPC_ADDRESS"),
+                "ansible": os.environ.get("ANSIBLE_GRPC_ADDRESS"),
+                "gitleaks": os.environ.get("GITLEAKS_GRPC_ADDRESS"),
+                "collection_health": os.environ.get("COLLECTION_HEALTH_GRPC_ADDRESS"),
+                "dep_audit": os.environ.get("DEP_AUDIT_GRPC_ADDRESS"),
+            }
+        )
         return engine_server
 
     monkeypatch.setattr("apme_engine.daemon.engine_server.serve", _fake_engine)
@@ -456,8 +468,27 @@ def test_launcher_run_daemon_all_services(monkeypatch: pytest.MonkeyPatch) -> No
         os.environ.update(old_env)
     assert proxy_url == "http://127.0.0.1:8765"
     assert sorted(serve_calls) == sorted(
-        ["native", "opa", "ansible", "gitleaks", "collection_health", "dep_audit", "engine"]
+        (name, services[name])
+        for name in (
+            "native",
+            "opa",
+            "ansible",
+            "gitleaks",
+            "collection_health",
+            "dep_audit",
+            "engine",
+        )
     )
+    # Each validator must receive its own address, and the engine must
+    # be advertised the same addresses through the fan-out env vars.
+    assert engine_env == {
+        "native": services["native"],
+        "opa": services["opa"],
+        "ansible": services["ansible"],
+        "gitleaks": services["gitleaks"],
+        "collection_health": services["collection_health"],
+        "dep_audit": services["dep_audit"],
+    }
 
 
 def test_launcher_start_unlocked_stops_stale_then_starts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -297,9 +297,33 @@ def test_remediate_producer_error_wins_over_result(tmp_path: Path) -> None:
     result = _mk_event("result")
     result.result.remaining_violations = []
     result.result.patches = []
+
+    def _result_after_producer_death(cmd_iter: Iterable[object], timeout: object = None) -> Iterator[MagicMock]:
+        """Drain the upload before yielding the synthetic server result.
+
+        The producer's injected failure enqueues the terminating
+        sentinel, so consuming the request stream to its end records
+        the error before the result becomes observable: the producer
+        error then wins deterministically regardless of thread
+        scheduling. (A full drain is only safe here because this
+        producer fails; a clean producer emits no sentinel, see
+        ``_drain_and_result`` further down.)
+
+        Args:
+            cmd_iter: Command iterator from run_remediate.
+            timeout: Stream timeout (ignored by the stub).
+
+        Yields:
+            MagicMock: The buffered result and closed events.
+        """
+        for _ in cmd_iter:
+            pass
+        yield result
+        yield _mk_event("closed")
+
     channel = MagicMock()
     stub = MagicMock()
-    stub.FixSession.return_value = [result, _mk_event("closed")]
+    stub.FixSession.side_effect = _result_after_producer_death
     with (
         patch("apme_engine.cli.remediate.discover_project_root", return_value=tmp_path),
         patch("apme_engine.cli.remediate.derive_session_id", return_value="s"),
@@ -349,9 +373,34 @@ def test_remediate_producer_error_writes_nothing(tmp_path: Path) -> None:
     result.result.patches = [
         FilePatch(path="site.yml", original=b"orig", patched=b"new", diff="d", applied_rules=["L001"]),
     ]
+
+    def _result_after_producer_death(cmd_iter: Iterable[object], timeout: object = None) -> Iterator[MagicMock]:
+        """Drain the upload before yielding the synthetic server result.
+
+        The producer's injected failure enqueues the terminating
+        sentinel, so consuming the request stream to its end records
+        the error before the result becomes observable: the producer
+        error then wins deterministically regardless of thread
+        scheduling, and the buffered patches are provably never
+        written. (A full drain is only safe here because this producer
+        fails; a clean producer emits no sentinel, see
+        ``_drain_and_result`` further down.)
+
+        Args:
+            cmd_iter: Command iterator from run_remediate.
+            timeout: Stream timeout (ignored by the stub).
+
+        Yields:
+            MagicMock: The buffered result and closed events.
+        """
+        for _ in cmd_iter:
+            pass
+        yield result
+        yield _mk_event("closed")
+
     channel = MagicMock()
     stub = MagicMock()
-    stub.FixSession.return_value = [result, _mk_event("closed")]
+    stub.FixSession.side_effect = _result_after_producer_death
     with (
         patch("apme_engine.cli.remediate.discover_project_root", return_value=tmp_path),
         patch("apme_engine.cli.remediate.derive_session_id", return_value="s"),
