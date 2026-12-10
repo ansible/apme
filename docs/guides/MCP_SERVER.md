@@ -173,7 +173,9 @@ cancels the operation.
 
 `get_project_violations` accepts `limit` (1-500, default 50) and `offset`
 (default 0) for paging large result sets. Repeat calls with increasing offsets
-to retrieve all findings.
+to retrieve all findings. `list_projects` accepts `limit` (1-200, default 50)
+and `offset` (default 0) the same way, so project discovery is not limited to
+the first page of registrations.
 
 ## Remediation workflow
 
@@ -185,7 +187,13 @@ to retrieve all findings.
 3. `get_proposals` (waits for `ProposalsReady`; returns `proposals_pending=true` if timeout expires)
 4. `update_draft_proposals` for working-set changes
 5. `approve_proposals` with explicit proposal IDs and any required approval gate
-6. `escalate_ai` with explicit paths and rule IDs when needed
+6. `escalate_ai` with explicit paths and rule IDs when needed. If escalation
+   produces proposals, Engine pauses at a new approval gate: repeat
+   `get_proposals`, review the new proposals, and `approve_proposals` for that
+   gate. Do not call `wait_for_operation` while an approval gate is open —
+   `wait_for_operation` only returns on terminal statuses, and the Gateway
+   approval timeout eventually declines unreviewed proposals. Proceed to
+   waiting only when no further approval is required.
 7. `wait_for_operation`
 8. `submit_remediation` with `create_pr=true` only when pull-request creation is
    explicitly intended

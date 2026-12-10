@@ -129,10 +129,13 @@ def _compose_terminal_event(
 def _proposals_ready(snapshot: dict[str, Any]) -> bool:
     """Return whether the snapshot state ends the proposal wait.
 
-    A round is ready when the operation pauses at an open approval gate or
-    reaches a terminal status. A non-empty proposal list alone is not ready:
-    while the Gateway applies an approved round the previous list is still
-    attached, and reporting it as ready would hand the caller a stale round.
+    A round is ready when the operation pauses at an open approval gate
+    (``approval_gate_id`` present) or reaches a terminal status. The status
+    alone is not sufficient: after ``POST /approve`` resolves the gate the
+    operation stays ``awaiting_approval`` until Engine acknowledges, and a
+    non-empty proposal list can also outlive its round while the Gateway
+    applies an approved one — reporting either as ready would hand the
+    caller a stale or already-approved round.
 
     Args:
         snapshot: Operation snapshot or event payload.
@@ -143,7 +146,7 @@ def _proposals_ready(snapshot: dict[str, Any]) -> bool:
     status = snapshot.get("status")
     if status in _TERMINAL_STATUSES:
         return True
-    return status == "awaiting_approval" or snapshot.get("approval_gate_id") is not None
+    return snapshot.get("approval_gate_id") is not None
 
 
 def _sanitize_project(record: Any) -> Any:
@@ -167,13 +170,24 @@ def _sanitize_project(record: Any) -> Any:
 
 
 @mcp.tool()
-async def list_projects() -> Any:
-    """List projects registered in APME.
+async def list_projects(limit: int = 50, offset: int = 0) -> Any:
+    """List a page of projects registered in APME.
+
+    Args:
+        limit: Maximum projects to return (1-200).
+        offset: Zero-based offset into the result set.
 
     Returns:
         Gateway project records with credentials stripped from ``repo_url``.
+
+    Raises:
+        ValueError: If ``limit`` or ``offset`` is outside the supported range.
     """
-    records = await _call("GET", "/api/v1/projects")
+    if limit < 1 or limit > 200:
+        raise ValueError("limit must be between 1 and 200")
+    if offset < 0:
+        raise ValueError("offset must be non-negative")
+    records = await _call("GET", f"/api/v1/projects?limit={limit}&offset={offset}")
     if isinstance(records, list):
         return [_sanitize_project(record) for record in records]
     if isinstance(records, dict) and isinstance(records.get("items"), list):
@@ -572,8 +586,18 @@ async def get_proposals(project_id: str, timeout_seconds: int = 30) -> Any:
                                 return result(event)
                             continue
                         if event_name == "proposals":
-                            base = observed if observed is not None else {}
-                            return result({**base, **event, "status": "awaiting_approval"})
+                            # A proposals delta ends the wait only when it carries
+                            # an open approval gate; otherwise record it and keep
+                            # waiting for the gate or a terminal status.
+                            merged = {
+                                **(observed if observed is not None else {}),
+                                **event,
+                                "status": "awaiting_approval",
+                            }
+                            if _proposals_ready(merged):
+                                return result(merged)
+                            observed = merged
+                            continue
                         if event.get("status") in _TERMINAL_STATUSES:
                             base = observed if observed is not None else {}
                             return result({**base, **event})

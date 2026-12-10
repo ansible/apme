@@ -11,7 +11,10 @@ from urllib.parse import quote, urlsplit, urlunsplit
 import httpx
 
 _SECRET_FIELDS = frozenset({"token", "scm_token", "requirements_token", "password", "secret", "api_key"})
-_EMBEDDED_CREDENTIALS = re.compile(r"(?<=://)[^/@:\s\"']+(?::[^/@\s\"']*)?@")
+# Matches a scheme://...@ userinfo prefix up to the final ``@`` before the host,
+# so passwords containing ``@`` are redacted whole (a first-``@`` match would
+# leak the password tail). The lookahead stops at the host boundary.
+_EMBEDDED_CREDENTIALS = re.compile(r"(?<=://)[^/\s\"']*@(?=[^/@\s\"']*(?:/|$))")
 
 
 def strip_url_credentials(url: str) -> str:

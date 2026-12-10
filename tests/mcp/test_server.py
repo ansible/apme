@@ -59,7 +59,7 @@ async def test_tools_cover_project_and_remediation_routes(monkeypatch: pytest.Mo
     await server.submit_remediation("project-1", branch_name="apme/fix", create_pr=True, title="Apply fixes")
 
     assert [(method, path) for method, path, _ in calls] == [
-        ("GET", "/api/v1/projects"),
+        ("GET", "/api/v1/projects?limit=50&offset=0"),
         ("GET", "/api/v1/projects/project-1"),
         ("POST", "/api/v1/projects"),
         ("GET", "/api/v1/settings/galaxy-servers"),
@@ -631,7 +631,7 @@ async def test_get_proposals_waits_for_proposals_ready(monkeypatch: pytest.Monke
         async def aiter_lines(self) -> Any:
             for line in (
                 "event: proposals",
-                'data: {"status":"awaiting_approval","proposals":[{"id":"p-1"}]}',
+                'data: {"status":"awaiting_approval","proposals":[{"id":"p-1"}],"approval_gate_id":"g-1"}',
                 "",
             ):
                 yield line
@@ -660,8 +660,69 @@ async def test_get_proposals_waits_for_proposals_ready(monkeypatch: pytest.Monke
         "operation_id": None,
         "status": "awaiting_approval",
         "proposals": [{"id": "p-1"}],
-        "approval_gate_id": None,
+        "approval_gate_id": "g-1",
         "proposals_pending": False,
+    }
+
+
+@pytest.mark.asyncio
+async def test_get_proposals_not_ready_after_approval_submitted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A resolved gate with lingering ``awaiting_approval`` status stays pending:
+    # ``POST /approve`` resolves the gate before Engine's ``approval_ack`` moves
+    # the operation to ``applying``; the snapshot omits ``approval_gate_id``
+    # once the gate is resolved, so the already-approved round must not read
+    # as ready.
+
+    async def fake_call(method: str, path: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        return {
+            "operation_id": "op-1",
+            "status": "awaiting_approval",
+            "proposals": [{"id": "approved-1"}],
+            "approval_gate_id": None,
+        }
+
+    class FakeResponse:
+        is_error = False
+
+        async def __aenter__(self) -> FakeResponse:
+            return self
+
+        async def __aexit__(self, *_exc: object) -> None:
+            return None
+
+        async def aiter_lines(self) -> Any:
+            return
+            yield ""
+
+    class FakeGateway:
+        client = None
+
+        def __init__(self) -> None:
+            self.client = self
+
+        async def __aenter__(self) -> FakeGateway:
+            return self
+
+        async def __aexit__(self, *_exc: object) -> None:
+            return None
+
+        def stream(self, *_args: object, **_kwargs: object) -> FakeResponse:
+            return FakeResponse()
+
+        async def get(self, _path: str) -> dict[str, Any]:
+            raise httpx.ConnectError("connection refused")
+
+    monkeypatch.setattr(server, "_call", fake_call)
+    monkeypatch.setattr(server, "GatewayClient", FakeGateway)
+
+    assert await server.get_proposals("project-1", timeout_seconds=5) == {
+        "operation_id": "op-1",
+        "status": "awaiting_approval",
+        "proposals": [{"id": "approved-1"}],
+        "approval_gate_id": None,
+        "proposals_pending": True,
     }
 
 
@@ -962,7 +1023,7 @@ async def test_project_tools_strip_repo_url_credentials(monkeypatch: pytest.Monk
     }
 
     async def fake_call(method: str, path: str, payload: dict[str, Any] | None = None) -> Any:
-        if method == "GET" and path == "/api/v1/projects":
+        if method == "GET" and path == "/api/v1/projects?limit=50&offset=0":
             return {"total": 1, "limit": 50, "offset": 0, "items": [dict(credentialed)]}
         if method == "GET":
             return dict(credentialed)
@@ -976,6 +1037,52 @@ async def test_project_tools_strip_repo_url_credentials(monkeypatch: pytest.Monk
     assert fetched["repo_url"] == "https://example.com/org/repo.git"
     created = await server.create_project("demo", "https://ci:hunter2@example.com/org/repo.git")
     assert created["repo_url"] == "https://example.com/org/repo.git"
+
+
+@pytest.mark.asyncio
+async def test_list_projects_pages_and_sanitizes(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Paging arguments reach the Gateway and every page is sanitized.
+    requested: list[str] = []
+    pages = {
+        "/api/v1/projects?limit=2&offset=0": {
+            "total": 3,
+            "limit": 2,
+            "offset": 0,
+            "items": [
+                {"id": "p1", "repo_url": "https://ci:hunter2@example.com/org/one.git"},
+                {"id": "p2", "repo_url": "https://example.com/org/two.git"},
+            ],
+        },
+        "/api/v1/projects?limit=2&offset=2": {
+            "total": 3,
+            "limit": 2,
+            "offset": 2,
+            "items": [{"id": "p3", "repo_url": "https://token@example.com/org/three.git"}],
+        },
+    }
+
+    async def fake_call(method: str, path: str, payload: dict[str, Any] | None = None) -> Any:
+        assert method == "GET"
+        requested.append(path)
+        return pages[path]
+
+    monkeypatch.setattr(server, "_call", fake_call)
+
+    first = await server.list_projects(limit=2, offset=0)
+    second = await server.list_projects(limit=2, offset=2)
+    assert requested == ["/api/v1/projects?limit=2&offset=0", "/api/v1/projects?limit=2&offset=2"]
+    assert [item["repo_url"] for item in first["items"]] == [
+        "https://example.com/org/one.git",
+        "https://example.com/org/two.git",
+    ]
+    assert [item["repo_url"] for item in second["items"]] == ["https://example.com/org/three.git"]
+
+    with pytest.raises(ValueError, match="limit"):
+        await server.list_projects(limit=0)
+    with pytest.raises(ValueError, match="limit"):
+        await server.list_projects(limit=201)
+    with pytest.raises(ValueError, match="offset"):
+        await server.list_projects(offset=-1)
 
 
 @pytest.mark.asyncio

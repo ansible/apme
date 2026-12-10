@@ -22,11 +22,13 @@ Assess project health through the APME MCP server. Keep this workflow read-only.
    - `get_project_graph` only when graph context helps explain a finding.
    - `get_project_activity` when history or operation context matters; it also
      exposes the project's latest `scan_id`.
-7. Findings pages are served from the project's latest scan, so after paging,
-   re-check the latest `scan_id` (via `get_operation` or `get_project_activity`).
-   If it no longer matches the completed scan, a newer scan finished mid-paging:
-   discard the partial findings and report the scan change instead of
-   summarizing a mixed result. Do not present a partial page set as complete.
+7. Findings pages are served from the project's newest scan by creation time, so
+   after paging, call `get_project_activity` and compare the first item's
+   `scan_id` with the recorded scan ID. Do not use `get_operation` for this
+   check; its snapshot can keep a finished operation's `scan_id` after a newer
+   scan is linked to the project. If the IDs differ, a newer scan finished
+   mid-paging: discard the partial findings and report the scan change instead
+   of summarizing a mixed result. Do not present a partial page set as complete.
 8. Summarize results by severity, rule ID, file/path, and remediation relevance. Distinguish observed findings from interpretation.
 9. Recommend next steps without applying changes.
 
