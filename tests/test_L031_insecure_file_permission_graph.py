@@ -20,6 +20,7 @@ from apme_engine.graph.rules.L031_insecure_file_permission_graph import (
     _check_mode,
     _world_writable,
 )
+from tests.support.graph_fixtures import build_play_task_graph
 
 
 def _make_file_task(
@@ -40,31 +41,14 @@ def _make_file_task(
     Returns:
         Tuple of (graph, task_node_id).
     """
-    g = ContentGraph()
-    pb = ContentNode(
-        identity=NodeIdentity(path="site.yml", node_type=NodeType.PLAYBOOK),
-        file_path="site.yml",
-        scope=NodeScope.OWNED,
-    )
-    play = ContentNode(
-        identity=NodeIdentity(path="site.yml/plays[0]", node_type=NodeType.PLAY),
-        file_path="site.yml",
-        scope=NodeScope.OWNED,
-    )
-    task = ContentNode(
-        identity=NodeIdentity(path="site.yml/plays[0]/tasks[0]", node_type=NodeType.TASK),
+    return build_play_task_graph(
         file_path=file_path,
-        line_start=line_start,
-        module=module,
-        module_options=module_options or {},
-        scope=NodeScope.OWNED,
+        task_kwargs={
+            "line_start": line_start,
+            "module": module,
+            "module_options": module_options or {},
+        },
     )
-    g.add_node(pb)
-    g.add_node(play)
-    g.add_node(task)
-    g.add_edge(pb.node_id, play.node_id, EdgeType.CONTAINS)
-    g.add_edge(play.node_id, task.node_id, EdgeType.CONTAINS)
-    return g, task.node_id
 
 
 class TestWorldWritable:
