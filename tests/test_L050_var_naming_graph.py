@@ -17,6 +17,7 @@ from apme_engine.graph.rules.L050_var_naming_graph import (
     VarNamingGraphRule,
 )
 from apme_engine.graph.scanner import scan
+from tests.support.graph_fixtures import build_play_task_graph
 
 
 def _make_task(
@@ -39,33 +40,16 @@ def _make_task(
     Returns:
         Tuple of (graph, task_node_id).
     """
-    g = ContentGraph()
-    pb = ContentNode(
-        identity=NodeIdentity(path="site.yml", node_type=NodeType.PLAYBOOK),
-        file_path="site.yml",
-        scope=NodeScope.OWNED,
+    return build_play_task_graph(
+        task_kwargs={
+            "path": path,
+            "line_start": 10,
+            "module": module,
+            "module_options": module_options or {},
+            "variables": variables or {},
+            "register": register,
+        },
     )
-    play = ContentNode(
-        identity=NodeIdentity(path="site.yml/plays[0]", node_type=NodeType.PLAY),
-        file_path="site.yml",
-        scope=NodeScope.OWNED,
-    )
-    task = ContentNode(
-        identity=NodeIdentity(path=path, node_type=NodeType.TASK),
-        file_path="site.yml",
-        line_start=10,
-        module=module,
-        module_options=module_options or {},
-        variables=variables or {},
-        register=register,
-        scope=NodeScope.OWNED,
-    )
-    g.add_node(pb)
-    g.add_node(play)
-    g.add_node(task)
-    g.add_edge(pb.node_id, play.node_id, EdgeType.CONTAINS)
-    g.add_edge(play.node_id, task.node_id, EdgeType.CONTAINS)
-    return g, task.node_id
 
 
 def _make_play(
