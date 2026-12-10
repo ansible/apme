@@ -7,6 +7,7 @@ import json
 import os
 import signal
 import sys
+import time
 import types
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -450,11 +451,13 @@ def test_launcher_run_daemon_all_services(monkeypatch: pytest.MonkeyPatch) -> No
             The ``APME_GALAXY_PROXY_URL`` env value set during startup.
         """
         task = asyncio.create_task(launcher._run_daemon(services))
-        # Yield until every serve stub has been awaited (startup done).
-        for _ in range(1000):
-            await asyncio.sleep(0)
-            if len(serve_calls) == 7:
-                break
+        # Wait (bounded) until every serve stub has been awaited: the
+        # galaxy-proxy app build hops through an executor thread, so a
+        # fixed number of event-loop turns cannot guarantee startup
+        # completed before cancellation.
+        deadline = time.monotonic() + 5.0
+        while len(serve_calls) < 7 and time.monotonic() < deadline:
+            await asyncio.sleep(0.01)
         task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await task
