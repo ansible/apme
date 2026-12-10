@@ -151,6 +151,8 @@ module = [
     "ruamel.*",
     "ansible.*",
     "jsonpickle",
+    "mcp",
+    "mcp.*",
     "filelock",
     "rapidfuzz.*",
     "httpx",
@@ -178,6 +180,7 @@ module = [
     "starlette",
     "starlette.*",
 ]
+ignore_missing_imports = true
 
 # MCP SDK decorators and transport types are intentionally dynamic at adapter boundary.
 [[tool.mypy.overrides]]

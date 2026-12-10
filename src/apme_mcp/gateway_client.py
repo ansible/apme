@@ -1,4 +1,4 @@
-"""Typed, credential-safe HTTP client for the APME Gateway REST API."""  # noqa: DOC101,DOC103,DOC201,DOC501,DOC503
+"""Typed, credential-safe HTTP client for the APME Gateway REST API."""
 # ruff: noqa: D102,D105,D107
 
 from __future__ import annotations
@@ -12,8 +12,16 @@ import httpx
 _SECRET_FIELDS = frozenset({"token", "scm_token", "requirements_token", "password", "secret", "api_key"})
 
 
-def _redact(value: Any) -> Any:  # noqa: DOC101,DOC103,DOC201
-    """Return value with credential-shaped fields removed from diagnostics."""
+def _redact(value: Any) -> Any:
+    """Return value with credential-shaped fields removed from diagnostics.
+
+    Args:
+        value: Parsed JSON value to sanitize recursively.
+
+    Returns:
+        The value with secret-looking keys and locations replaced by
+        ``[REDACTED]``.
+    """
     if isinstance(value, dict):
         location = value.get("loc", [])
         secret_location = isinstance(location, list) and any(
@@ -33,7 +41,14 @@ def _redact(value: Any) -> Any:  # noqa: DOC101,DOC103,DOC201
 class GatewayError(RuntimeError):
     """Gateway request failure with safe diagnostic context."""
 
-    def __init__(self, status_code: int, path: str, detail: Any) -> None:  # noqa: DOC101,DOC103
+    def __init__(self, status_code: int, path: str, detail: Any) -> None:
+        """Create a Gateway failure with redacted diagnostic context.
+
+        Args:
+            status_code: HTTP status returned by the Gateway.
+            path: Request path that failed.
+            detail: Parsed error body; redacted before storage.
+        """
         self.status_code = status_code
         self.path = path
         self.detail = _redact(detail)
@@ -101,8 +116,19 @@ class GatewayClient:
         return await self.request("PATCH", path, json=payload)
 
 
-def project_path(project_id: str, suffix: str = "") -> str:  # noqa: DOC101,DOC103,DOC201,DOC501,DOC503
-    """Build project operation path without accepting arbitrary URL paths."""
+def project_path(project_id: str, suffix: str = "") -> str:
+    """Build project operation path without accepting arbitrary URL paths.
+
+    Args:
+        project_id: Project identifier; must be non-empty without slashes.
+        suffix: Operation path suffix appended after the identifier.
+
+    Returns:
+        The quoted Gateway path for the project operation.
+
+    Raises:
+        ValueError: If ``project_id`` is empty or contains a slash.
+    """
     if not project_id or "/" in project_id:
         raise ValueError("project_id must be a non-empty identifier")
     return f"/api/v1/projects/{quote(project_id, safe='')}{suffix}"

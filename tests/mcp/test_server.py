@@ -2,11 +2,14 @@ from __future__ import annotations
 
 # Tests use names as specifications; per-test docstrings add no signal.
 # ruff: noqa: D100,D103
+import asyncio
 from typing import Any
 
+import httpx
 import pytest
 
 from apme_mcp import server
+from apme_mcp.gateway_client import GatewayError
 
 
 def test_server_registers_core_tools() -> None:
@@ -353,7 +356,7 @@ async def test_wait_for_operation_preserves_terminal_event_when_snapshot_fails(
             return FakeResponse()
 
         async def get(self, _path: str) -> dict[str, Any]:
-            raise server.GatewayError(503, "/operation", "unavailable")
+            raise GatewayError(503, "/operation", "unavailable")
 
     monkeypatch.setattr(server, "GatewayClient", FakeGateway)
 
@@ -361,6 +364,123 @@ async def test_wait_for_operation_preserves_terminal_event_when_snapshot_fails(
         "event": "status_changed",
         "terminal": True,
         "operation": {"status": "failed", "previous": "running", "error": "scan failed"},
+    }
+
+
+@pytest.mark.asyncio
+async def test_wait_for_operation_reports_disconnected_when_stream_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class FakeGateway:
+        client = None
+
+        def __init__(self) -> None:
+            self.client = self
+
+        async def __aenter__(self) -> FakeGateway:
+            return self
+
+        async def __aexit__(self, *_exc: object) -> None:
+            return None
+
+        def stream(self, *_args: object, **_kwargs: object) -> object:
+            raise httpx.ConnectError("connection refused")
+
+        async def get(self, _path: str) -> dict[str, Any]:
+            raise httpx.ConnectError("connection refused")
+
+    monkeypatch.setattr(server, "GatewayClient", FakeGateway)
+
+    assert await server.wait_for_operation("project-1", 5) == {
+        "terminal": False,
+        "disconnected": True,
+        "operation": None,
+    }
+
+
+@pytest.mark.asyncio
+async def test_wait_for_operation_reports_disconnected_on_stream_error_status(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class FakeResponse:
+        is_error = True
+        status_code = 503
+
+        async def __aenter__(self) -> FakeResponse:
+            return self
+
+        async def __aexit__(self, *_exc: object) -> None:
+            return None
+
+        async def aiter_lines(self) -> Any:
+            yield ""
+
+    class FakeGateway:
+        client = None
+
+        def __init__(self) -> None:
+            self.client = self
+
+        async def __aenter__(self) -> FakeGateway:
+            return self
+
+        async def __aexit__(self, *_exc: object) -> None:
+            return None
+
+        def stream(self, *_args: object, **_kwargs: object) -> FakeResponse:
+            return FakeResponse()
+
+        async def get(self, _path: str) -> dict[str, Any]:
+            raise httpx.ConnectError("connection refused")
+
+    monkeypatch.setattr(server, "GatewayClient", FakeGateway)
+
+    assert await server.wait_for_operation("project-1", 5) == {
+        "terminal": False,
+        "disconnected": True,
+        "operation": None,
+    }
+
+
+@pytest.mark.asyncio
+async def test_wait_for_operation_timeout_survives_gateway_outage(monkeypatch: pytest.MonkeyPatch) -> None:
+    class FakeResponse:
+        is_error = False
+
+        async def __aenter__(self) -> FakeResponse:
+            return self
+
+        async def __aexit__(self, *_exc: object) -> None:
+            return None
+
+        async def aiter_lines(self) -> Any:
+            await asyncio.sleep(30)
+            yield ""
+
+    class FakeGateway:
+        client = None
+
+        def __init__(self) -> None:
+            self.client = self
+
+        async def __aenter__(self) -> FakeGateway:
+            return self
+
+        async def __aexit__(self, *_exc: object) -> None:
+            return None
+
+        def stream(self, *_args: object, **_kwargs: object) -> FakeResponse:
+            return FakeResponse()
+
+        async def get(self, _path: str) -> dict[str, Any]:
+            raise httpx.ConnectError("connection refused")
+
+    monkeypatch.setattr(server, "GatewayClient", FakeGateway)
+
+    assert await server.wait_for_operation("project-1", 1) == {
+        "terminal": False,
+        "timed_out": True,
+        "operation": None,
     }
 
 
@@ -404,6 +524,91 @@ async def test_wait_for_operation_handles_non_json_sse_and_nonterminal_stream(
     assert await server.wait_for_operation("project-1", 5) == {
         "terminal": False,
         "operation": {"status": "running", "path": "/api/v1/projects/project-1/operation"},
+    }
+
+
+@pytest.mark.asyncio
+async def test_get_proposals_reports_pending_when_gateway_unreachable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def fake_call(method: str, path: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        return {"operation_id": "op-1", "status": "assessed", "proposals": []}
+
+    class FakeGateway:
+        client = None
+
+        def __init__(self) -> None:
+            self.client = self
+
+        async def __aenter__(self) -> FakeGateway:
+            return self
+
+        async def __aexit__(self, *_exc: object) -> None:
+            return None
+
+        def stream(self, *_args: object, **_kwargs: object) -> object:
+            raise httpx.ConnectError("connection refused")
+
+        async def get(self, _path: str) -> dict[str, Any]:
+            raise httpx.ConnectError("connection refused")
+
+    monkeypatch.setattr(server, "_call", fake_call)
+    monkeypatch.setattr(server, "GatewayClient", FakeGateway)
+
+    assert await server.get_proposals("project-1", timeout_seconds=5) == {
+        "operation_id": "op-1",
+        "status": "assessed",
+        "proposals": [],
+        "approval_gate_id": None,
+        "proposals_pending": True,
+    }
+
+
+@pytest.mark.asyncio
+async def test_get_proposals_handles_stream_error_status(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def fake_call(method: str, path: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        return {"operation_id": "op-2", "status": "assessed", "proposals": []}
+
+    class FakeResponse:
+        is_error = True
+        status_code = 503
+
+        async def __aenter__(self) -> FakeResponse:
+            return self
+
+        async def __aexit__(self, *_exc: object) -> None:
+            return None
+
+        async def aiter_lines(self) -> Any:
+            yield ""
+
+    class FakeGateway:
+        client = None
+
+        def __init__(self) -> None:
+            self.client = self
+
+        async def __aenter__(self) -> FakeGateway:
+            return self
+
+        async def __aexit__(self, *_exc: object) -> None:
+            return None
+
+        def stream(self, *_args: object, **_kwargs: object) -> FakeResponse:
+            return FakeResponse()
+
+        async def get(self, _path: str) -> dict[str, Any]:
+            raise httpx.ConnectError("connection refused")
+
+    monkeypatch.setattr(server, "_call", fake_call)
+    monkeypatch.setattr(server, "GatewayClient", FakeGateway)
+
+    assert await server.get_proposals("project-1", timeout_seconds=5) == {
+        "operation_id": "op-2",
+        "status": "assessed",
+        "proposals": [],
+        "approval_gate_id": None,
+        "proposals_pending": True,
     }
 
 

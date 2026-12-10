@@ -68,19 +68,32 @@ uv run --extra mcp apme-mcp
 `apme-mcp` uses stdio transport. Configure it in an MCP client as a local
 command. Keep logs on stderr; stdout is reserved for MCP protocol traffic.
 
-Example local agent configuration:
+Example local agent configuration, matching the shipped `plugins/apme/mcp.json`
+(the `apme-mcp` entry point must be on the host `PATH`):
+
+```json
+{
+  "mcpServers": {
+    "apme": {
+      "command": "apme-mcp",
+      "env": {
+        "APME_GATEWAY_URL": "http://127.0.0.1:8080",
+        "APME_MCP_LOG_LEVEL": "WARNING"
+      }
+    }
+  }
+}
+```
+
+To run from a source checkout instead of an installed entry point, wrap the
+command with uv and an absolute checkout path:
 
 ```json
 {
   "mcpServers": {
     "apme": {
       "command": "uv",
-      "args": [
-        "run",
-        "--directory",
-        "/path/to/apme",
-        "apme-mcp"
-      ],
+      "args": ["run", "--directory", "/absolute/path/to/apme", "--extra", "mcp", "apme-mcp"],
       "env": {
         "APME_GATEWAY_URL": "http://127.0.0.1:8080",
         "APME_MCP_LOG_LEVEL": "WARNING"
