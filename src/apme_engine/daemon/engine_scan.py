@@ -34,6 +34,7 @@ from apme_engine.graph.content_graph import ContentGraph
 from apme_engine.graph.scanner import filter_noqa_violations, graph_rule_opt_in_from_rule_configs, parse_noqa
 from apme_engine.rule_ids import normalize_rule_id
 from apme_engine.runner import run_scan
+from apme_engine.validators.base import ScanContext
 from apme_engine.venv_manager.session import VenvSession, VenvSessionManager
 from apme_engine.violation_identity import deduplicate_violations
 
@@ -659,6 +660,279 @@ def _apply_rule_configs(
     return filtered
 
 
+async def _build_validate_request(
+    *,
+    context_obj: ScanContext,
+    files: list[File],
+    core_version: str,
+    collection_specs: list[str],
+    sid: str,
+    venv_path: str,
+    rule_configs: list[object] | None,
+    scan_id: str,
+) -> tuple[ValidateRequest, bytes, object | None]:
+    """Serialize the content graph and assemble the validator request.
+
+    Args:
+        context_obj: Scan context produced by ``run_scan``.
+        files: Original File protos sent to validators.
+        core_version: Target ansible-core version.
+        collection_specs: Resolved collection specifiers.
+        sid: Session identifier.
+        venv_path: Path to the prepared session virtualenv.
+        rule_configs: Per-rule overrides.
+        scan_id: Request identifier for correlation.
+
+    Returns:
+        The validate request, serialized graph bytes, and graph object.
+    """
+    # 4. Validator fan-out
+    content_graph_data = b""
+    content_graph: object | None = None
+    scandata = context_obj.scandata
+    if scandata and hasattr(scandata, "content_graph"):
+        cg = getattr(scandata, "content_graph", None)
+        if cg is not None:
+            content_graph = cg
+            loop = asyncio.get_event_loop()
+            content_graph_data = await loop.run_in_executor(
+                None,
+                lambda: _serialize_graph_transport(cg),
+            )
+            logger.debug(
+                "ContentGraph serialized: %d bytes (req=%s)",
+                len(content_graph_data),
+                scan_id,
+            )
+
+    hierarchy_data = await asyncio.get_event_loop().run_in_executor(
+        None, _bounded_transport_json, context_obj.hierarchy_payload
+    )
+    validate_request = ValidateRequest(
+        request_id=scan_id,
+        project_root="",
+        files=files,
+        hierarchy_payload=hierarchy_data,
+        ansible_core_version=core_version,
+        collection_specs=collection_specs,
+        session_id=sid,
+        venv_path=venv_path,
+        content_graph_data=content_graph_data,
+        graph_rule_opt_in=graph_rule_opt_in_from_rule_configs(rule_configs),
+    )
+
+    return validate_request, content_graph_data, content_graph
+
+
+async def _fan_out_validators(
+    *,
+    validate_request: ValidateRequest,
+    files: list[File],
+    ansible_context_files: Sequence[File],
+    skip_validators: frozenset[str],
+    progress_callback: Callable[[str, str, float, int], None] | None,
+    scan_id: str,
+) -> tuple[list[ViolationDict], list[ValidatorDiagnostics], list[list[ProgressUpdate]], float]:
+    """Resolve configured validators, fan out, and merge their results.
+
+    Args:
+        validate_request: Base request shared by all validators.
+        files: Original file protos.
+        ansible_context_files: Extra project config/plugin files for Ansible.
+        skip_validators: Validator names to exclude.
+        progress_callback: Optional ``(phase, message, fraction, level)`` callback.
+        scan_id: Request identifier for logging.
+
+    Returns:
+        Violations, per-validator diagnostics, logs, and fan-out duration in ms.
+
+    Raises:
+        GraphTransportError: A validator's complete input cannot be transported.
+        RequiredValidatorDependencyError: If a required validator is not
+            configured or its RPC fails.
+    """
+    _pcb = progress_callback
+    validator_targets: list[tuple[str, str]] = []
+    missing_required: list[str] = []
+    for name, env_var in VALIDATOR_ENV_VARS.items():
+        if name in skip_validators:
+            logger.debug("Skipping validator %s (request skip flag, req=%s)", name, scan_id)
+            continue
+        addr = os.environ.get(env_var)
+        if not addr:
+            if name in REQUIRED_VALIDATORS:
+                missing_required.append(f"{name} ({env_var})")
+            continue
+        validator_targets.append((name, addr))
+
+    if missing_required:
+        msg = (
+            "Required validator(s) not configured: "
+            f"{', '.join(missing_required)}. Set the corresponding *_GRPC_ADDRESS variables."
+        )
+        logger.error("%s (req=%s)", msg, scan_id)
+        raise RequiredValidatorDependencyError(msg)
+
+    task_names = [name for name, _addr in validator_targets]
+    task_coros: list[Awaitable[_ValidatorResult]] = []
+    for name, addr in validator_targets:
+        request = _validator_request(name, validate_request)
+        if name == "ansible" and ansible_context_files:
+            files_by_path: dict[str, File] = {file.path: file for file in files}
+            files_by_path.update({file.path: file for file in ansible_context_files})
+            del request.files[:]
+            request.files.extend(files_by_path.values())
+        task_coros.append(
+            _call_validator(
+                addr,
+                request,
+                stream_large_request=name in {"native", "ansible"},
+                fail_on_infra=name == "native",
+            )
+        )
+
+    violations: list[ViolationDict] = []
+    validator_diagnostics: list[ValidatorDiagnostics] = []
+    validator_logs: list[list[ProgressUpdate]] = []
+    fan_out_ms = 0.0
+
+    if task_coros:
+        num_validators = len(task_coros)
+        if _pcb:
+            _pcb("scan", f"Dispatching to {num_validators} validators...", 0.0, 2)
+        logger.info("Fan-out: dispatching to %d validators (req=%s)", num_validators, scan_id)
+        fan_t0 = time.monotonic()
+
+        validators_done = 0
+
+        async def _run_validator(
+            name: str,
+            coro: Awaitable[_ValidatorResult],
+        ) -> tuple[str, _ValidatorResult]:
+            nonlocal validators_done
+            try:
+                result: _ValidatorResult = await coro
+            except BaseException as exc:
+                validators_done += 1
+                if _pcb:
+                    _pcb("scan", f"{name.title()}: error: {exc}", validators_done / num_validators, 4)
+                raise
+            else:
+                validators_done += 1
+                rule_ids = sorted({str(v.get("rule_id", "")) for v in result.violations if isinstance(v, dict)})
+                if _pcb:
+                    count = len(result.violations)
+                    _pcb(
+                        "scan",
+                        f"{name.title()}: {count} findings {rule_ids}",
+                        validators_done / num_validators,
+                        2,
+                    )
+                logger.info(
+                    "Fan-out: %s returned %d violations: %s (req=%s)",
+                    name,
+                    len(result.violations),
+                    rule_ids,
+                    scan_id,
+                )
+                return name, result
+
+        named_results = await asyncio.gather(
+            *[_run_validator(n, c) for n, c in zip(task_names, task_coros, strict=True)],
+            return_exceptions=True,
+        )
+        fan_out_ms = (time.monotonic() - fan_t0) * 1000
+
+        counts: dict[str, int] = {}
+        for vname, item in zip(task_names, named_results, strict=True):
+            if isinstance(item, BaseException):
+                logger.error("Validator %s raised (req=%s): %s", vname, scan_id, item)
+                if isinstance(item, GraphTransportError):
+                    raise GraphTransportError(str(item)) from item
+                if vname in REQUIRED_VALIDATORS:
+                    msg = f"Required validator {vname} failed: {item}"
+                    raise RequiredValidatorDependencyError(msg) from item
+                continue
+            name, result = item
+            if name in REQUIRED_VALIDATORS and result.error:
+                msg = f"Required validator {name} RPC failed: {result.error}"
+                logger.error("%s (req=%s)", msg, scan_id)
+                raise RequiredValidatorDependencyError(msg)
+            counts[name] = len(result.violations)
+            violations.extend(result.violations)
+            if result.diagnostics:
+                validator_diagnostics.append(result.diagnostics)
+            if result.logs:
+                validator_logs.append(list(result.logs))
+
+        parts = " ".join(f"{n.title()}={counts.get(n, 0)}" for n in VALIDATOR_ENV_VARS)
+        logger.info("Fan-out: done (%.0fms) %s Total=%d (req=%s)", fan_out_ms, parts, len(violations), scan_id)
+
+    return violations, validator_diagnostics, validator_logs, fan_out_ms
+
+
+def _apply_scan_rule_configs(
+    violations: list[ViolationDict],
+    rule_configs: list[object] | None,
+    rule_configs_complete: bool,
+    validate_rule_configs: Callable[[list[object], bool], tuple[list[str], list[str], list[str]]],
+    scan_id: str,
+) -> list[ViolationDict]:
+    """Validate and apply per-rule overrides to the collected violations.
+
+    Args:
+        violations: Violations from the validator fan-out.
+        rule_configs: Per-rule overrides, or None.
+        rule_configs_complete: Whether the overrides represent the full catalog.
+        validate_rule_configs: Audit callback for the override set.
+        scan_id: Request identifier for logging.
+
+    Returns:
+        Violations with disabled rules removed and severities overridden.
+
+    Raises:
+        ValueError: If ``rule_configs_complete`` is ``True`` and either
+            direction of the bidirectional audit fails (unknown IDs the
+            Engine cannot execute, or known IDs absent from the config).
+    """
+    if rule_configs or rule_configs_complete:
+        configs = rule_configs if rule_configs is not None else []
+        unknown, missing, divergent = validate_rule_configs(configs, rule_configs_complete)
+        if rule_configs_complete:
+            # ADR-041 §5: the Gateway path performs a bidirectional audit
+            # and hard-fails on unknown *or* missing rule IDs so catalog
+            # skew forces upgrade completion instead of scanning silently.
+            # (Relaxing this to degraded-continue needs an ADR-041
+            # amendment plus a client-visible degraded flag — tracked.)
+            # Divergent repeats fail closed the same way: conflicting
+            # enabled/severity flags for one rule would otherwise resolve
+            # by row order while the audit attests in-sync.
+            errors: list[str] = []
+            if unknown:
+                errors.append(f"unknown rule IDs: {unknown}")
+            if missing:
+                errors.append(f"missing rule IDs (known to this engine but absent from config): {missing}")
+            if divergent:
+                errors.append(
+                    f"divergent rule configs for {divergent}: same rule with conflicting "
+                    "enabled/severity/enforced flags — refusing to guess"
+                )
+            if errors:
+                raise ValueError(
+                    f"Rule catalog mismatch (bidirectional audit): {'; '.join(errors)}. "
+                    "The Gateway catalog is out of sync with this engine."
+                )
+        elif unknown or divergent:
+            logger.warning(
+                "rule_configs references unknown rule IDs (scan=%s): %s — ignoring; divergent repeats: %s",
+                scan_id,
+                unknown,
+                divergent,
+            )
+        violations = _apply_rule_configs(violations, configs)
+    return violations
+
+
 async def execute_scan(
     get_venv_manager: Callable[[], VenvSessionManager],
     activate_galaxy_proxy_config: Callable[[Path | None], AbstractAsyncContextManager[None]],
@@ -725,12 +999,6 @@ async def execute_scan(
     Raises:
         CollectionDependencyError: If one or more required collections
             could not be installed into the session venv.
-        RequiredValidatorDependencyError: If a required validator
-            (native, opa, ansible) is not configured or its RPC fails.
-        GraphTransportError: A validator's complete input cannot be transported.
-        ValueError: If ``rule_configs_complete`` is ``True`` and either
-            direction of the bidirectional audit fails (unknown IDs the
-            Engine cannot execute, or known IDs absent from the config).
 
     Returns:
         Violations, diagnostics, session ID, validator logs, hierarchy payload,
@@ -914,158 +1182,27 @@ async def execute_scan(
         scan_id,
     )
 
-    # 4. Validator fan-out
-    content_graph_data = b""
-    content_graph: object | None = None
-    if context_obj.scandata and hasattr(context_obj.scandata, "content_graph"):
-        cg = context_obj.scandata.content_graph
-        if cg is not None:
-            content_graph = cg
-            loop = asyncio.get_event_loop()
-            content_graph_data = await loop.run_in_executor(
-                None,
-                lambda: _serialize_graph_transport(cg),
-            )
-            logger.debug(
-                "ContentGraph serialized: %d bytes (req=%s)",
-                len(content_graph_data),
-                scan_id,
-            )
-
-    hierarchy_data = await asyncio.get_event_loop().run_in_executor(
-        None, _bounded_transport_json, context_obj.hierarchy_payload
-    )
-    validate_request = ValidateRequest(
-        request_id=scan_id,
-        project_root="",
+    validate_request, content_graph_data, content_graph = await _build_validate_request(
+        context_obj=context_obj,
         files=files,
-        hierarchy_payload=hierarchy_data,
-        ansible_core_version=core_version,
+        core_version=core_version,
         collection_specs=collection_specs,
-        session_id=sid,
+        sid=sid,
         venv_path=venv_path,
-        content_graph_data=content_graph_data,
-        graph_rule_opt_in=graph_rule_opt_in_from_rule_configs(rule_configs),
+        rule_configs=rule_configs,
+        scan_id=scan_id,
     )
 
     _pcb = progress_callback
 
-    validator_targets: list[tuple[str, str]] = []
-    missing_required: list[str] = []
-    for name, env_var in VALIDATOR_ENV_VARS.items():
-        if name in skip_validators:
-            logger.debug("Skipping validator %s (request skip flag, req=%s)", name, scan_id)
-            continue
-        addr = os.environ.get(env_var)
-        if not addr:
-            if name in REQUIRED_VALIDATORS:
-                missing_required.append(f"{name} ({env_var})")
-            continue
-        validator_targets.append((name, addr))
-
-    if missing_required:
-        msg = (
-            "Required validator(s) not configured: "
-            f"{', '.join(missing_required)}. Set the corresponding *_GRPC_ADDRESS variables."
-        )
-        logger.error("%s (req=%s)", msg, scan_id)
-        raise RequiredValidatorDependencyError(msg)
-
-    task_names = [name for name, _addr in validator_targets]
-    task_coros: list[Awaitable[_ValidatorResult]] = []
-    for name, addr in validator_targets:
-        request = _validator_request(name, validate_request)
-        if name == "ansible" and ansible_context_files:
-            files_by_path: dict[str, File] = {file.path: file for file in files}
-            files_by_path.update({file.path: file for file in ansible_context_files})
-            del request.files[:]
-            request.files.extend(files_by_path.values())
-        task_coros.append(
-            _call_validator(
-                addr,
-                request,
-                stream_large_request=name in {"native", "ansible"},
-                fail_on_infra=name == "native",
-            )
-        )
-
-    violations: list[ViolationDict] = []
-    validator_diagnostics: list[ValidatorDiagnostics] = []
-    validator_logs: list[list[ProgressUpdate]] = []
-    fan_out_ms = 0.0
-
-    if task_coros:
-        num_validators = len(task_coros)
-        if _pcb:
-            _pcb("scan", f"Dispatching to {num_validators} validators...", 0.0, 2)
-        logger.info("Fan-out: dispatching to %d validators (req=%s)", num_validators, scan_id)
-        fan_t0 = time.monotonic()
-
-        validators_done = 0
-
-        async def _run_validator(
-            name: str,
-            coro: Awaitable[_ValidatorResult],
-        ) -> tuple[str, _ValidatorResult]:
-            nonlocal validators_done
-            try:
-                result: _ValidatorResult = await coro
-            except BaseException as exc:
-                validators_done += 1
-                if _pcb:
-                    _pcb("scan", f"{name.title()}: error: {exc}", validators_done / num_validators, 4)
-                raise
-            else:
-                validators_done += 1
-                rule_ids = sorted({str(v.get("rule_id", "")) for v in result.violations if isinstance(v, dict)})
-                if _pcb:
-                    count = len(result.violations)
-                    _pcb(
-                        "scan",
-                        f"{name.title()}: {count} findings {rule_ids}",
-                        validators_done / num_validators,
-                        2,
-                    )
-                logger.info(
-                    "Fan-out: %s returned %d violations: %s (req=%s)",
-                    name,
-                    len(result.violations),
-                    rule_ids,
-                    scan_id,
-                )
-                return name, result
-
-        named_results = await asyncio.gather(
-            *[_run_validator(n, c) for n, c in zip(task_names, task_coros, strict=True)],
-            return_exceptions=True,
-        )
-        fan_out_ms = (time.monotonic() - fan_t0) * 1000
-
-        counts: dict[str, int] = {}
-        for vname, item in zip(task_names, named_results, strict=True):
-            if isinstance(item, BaseException):
-                logger.error("Validator %s raised (req=%s): %s", vname, scan_id, item)
-                if isinstance(item, GraphTransportError):
-                    raise GraphTransportError(str(item)) from item
-                if vname in REQUIRED_VALIDATORS:
-                    msg = f"Required validator {vname} failed: {item}"
-                    raise RequiredValidatorDependencyError(msg) from item
-                continue
-            name, result = item
-            if name in REQUIRED_VALIDATORS and result.error:
-                msg = f"Required validator {name} RPC failed: {result.error}"
-                logger.error("%s (req=%s)", msg, scan_id)
-                raise RequiredValidatorDependencyError(msg)
-            counts[name] = len(result.violations)
-            violations.extend(result.violations)
-            if result.diagnostics:
-                validator_diagnostics.append(result.diagnostics)
-            if result.logs:
-                validator_logs.append(list(result.logs))
-
-        parts = " ".join(f"{n.title()}={counts.get(n, 0)}" for n in VALIDATOR_ENV_VARS)
-        logger.info("Fan-out: done (%.0fms) %s Total=%d (req=%s)", fan_out_ms, parts, len(violations), scan_id)
-
+    violations, validator_diagnostics, validator_logs, fan_out_ms = await _fan_out_validators(
+        validate_request=validate_request,
+        files=files,
+        ansible_context_files=ansible_context_files,
+        skip_validators=skip_validators,
+        progress_callback=progress_callback,
+        scan_id=scan_id,
+    )
     before_noqa = len(violations)
     violations = filter_noqa_violations(violations, content_graph if isinstance(content_graph, ContentGraph) else None)
     if len(violations) < before_noqa:
@@ -1076,41 +1213,13 @@ async def execute_scan(
         )
 
     violations = _deduplicate_violations(_sort_violations(violations))
-    if rule_configs or rule_configs_complete:
-        configs = rule_configs if rule_configs is not None else []
-        unknown, missing, divergent = validate_rule_configs(configs, rule_configs_complete)
-        if rule_configs_complete:
-            # ADR-041 §5: the Gateway path performs a bidirectional audit
-            # and hard-fails on unknown *or* missing rule IDs so catalog
-            # skew forces upgrade completion instead of scanning silently.
-            # (Relaxing this to degraded-continue needs an ADR-041
-            # amendment plus a client-visible degraded flag — tracked.)
-            # Divergent repeats fail closed the same way: conflicting
-            # enabled/severity flags for one rule would otherwise resolve
-            # by row order while the audit attests in-sync.
-            errors: list[str] = []
-            if unknown:
-                errors.append(f"unknown rule IDs: {unknown}")
-            if missing:
-                errors.append(f"missing rule IDs (known to this engine but absent from config): {missing}")
-            if divergent:
-                errors.append(
-                    f"divergent rule configs for {divergent}: same rule with conflicting "
-                    "enabled/severity/enforced flags — refusing to guess"
-                )
-            if errors:
-                raise ValueError(
-                    f"Rule catalog mismatch (bidirectional audit): {'; '.join(errors)}. "
-                    "The Gateway catalog is out of sync with this engine."
-                )
-        elif unknown or divergent:
-            logger.warning(
-                "rule_configs references unknown rule IDs (scan=%s): %s — ignoring; divergent repeats: %s",
-                scan_id,
-                unknown,
-                divergent,
-            )
-        violations = _apply_rule_configs(violations, configs)
+    violations = _apply_scan_rule_configs(
+        violations,
+        rule_configs,
+        rule_configs_complete,
+        validate_rule_configs,
+        scan_id,
+    )
     violations = _filter_file_noqa(violations)
     _attach_snippets(violations, files)
 

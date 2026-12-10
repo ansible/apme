@@ -421,8 +421,6 @@ class GraphBuilder:
         Returns:
             Play node id (YAML-path identity under the playbook).
         """
-        from .models import RoleInPlay, Task
-
         play_path = f"{file_path}/plays[{play_index}]"
         identity = NodeIdentity(path=play_path, node_type=NodeType.PLAY)
         nid = identity.path
@@ -471,6 +469,33 @@ class GraphBuilder:
             scope=scope,
         )
         self._graph.add_node(node)
+
+        self._build_play_children(play, nid, file_path, play_index, scope)
+
+        if file_content and line_start > 0:
+            node.yaml_lines = _extract_play_header(file_content, line_start, line_end, self._graph, nid)
+            node.indent_depth = _detect_indent(node.yaml_lines)
+
+        return nid
+
+    def _build_play_children(
+        self,
+        play: Play,
+        nid: str,
+        file_path: str,
+        play_index: int,
+        scope: NodeScope,
+    ) -> None:
+        """Wire vars_files, task sections, static roles, and handlers under a play.
+
+        Args:
+            play: Play model to decompose.
+            nid: Node ID of the play.
+            file_path: Normalized path of the defining file.
+            play_index: Position of the play within its playbook.
+            scope: Namespace for node IDs created while wiring.
+        """
+        from .models import RoleInPlay, Task
 
         position = 0
 
@@ -534,12 +559,6 @@ class GraphBuilder:
                 self._graph.add_edge(nid, h_nid, EdgeType.CONTAINS, position=position)
                 position += 1
 
-        if file_content and line_start > 0:
-            node.yaml_lines = _extract_play_header(file_content, line_start, line_end, self._graph, nid)
-            node.indent_depth = _detect_indent(node.yaml_lines)
-
-        return nid
-
     # -- Task ---------------------------------------------------------------
 
     def _build_task(
@@ -567,8 +586,6 @@ class GraphBuilder:
         Returns:
             New task or block node id.
         """
-        from .models import ExecutableType
-
         if not path_prefix:
             path_prefix = f"{parent_nid}/tasks[{position}]"
 
@@ -655,46 +672,66 @@ class GraphBuilder:
         if is_block:
             self._wire_block_children(task, nid, file_path, play_index, scope)
 
-        # Executable edges (import_tasks, include_tasks, import_role, include_role, module)
-        executable = getattr(task, "executable", "") or ""
-        if executable and exec_type:
-            is_dynamic = _has_template(executable)
-            if exec_type == ExecutableType.TASKFILE_TYPE:
-                is_import = getattr(task, "module", "") in ("ansible.builtin.import_tasks", "import_tasks")
-                edge_type = EdgeType.IMPORT if is_import else EdgeType.INCLUDE
-                resolved = self._resolve_taskfile_path(executable, file_path)
-                if resolved:
-                    if resolved not in self._graph.g:
-                        self._ensure_taskfile_node(resolved, scope)
-                    self._graph.add_edge(
-                        nid,
-                        resolved,
-                        edge_type,
-                        dynamic=is_dynamic,
-                        conditional=node.when_expr is not None,
-                        when_expr=str(node.when_expr) if node.when_expr else None,
-                    )
-                else:
-                    self.resolve_failures["taskfile"][executable] = (
-                        self.resolve_failures["taskfile"].get(executable, 0) + 1
-                    )
-            elif exec_type == ExecutableType.ROLE_TYPE:
-                is_import = getattr(task, "module", "") in ("ansible.builtin.import_role", "import_role")
-                edge_type = EdgeType.IMPORT if is_import else EdgeType.INCLUDE
-                role_nid = self._resolve_role_nid_by_name(executable)
-                if role_nid:
-                    self._add_role_invocation_edge(
-                        nid,
-                        role_nid,
-                        edge_type,
-                        node.effective_module_options,
-                        dynamic=is_dynamic,
-                        conditional=node.when_expr is not None,
-                    )
-                else:
-                    self.resolve_failures["role"][executable] = self.resolve_failures["role"].get(executable, 0) + 1
-
+        self._wire_task_executable(task, nid, node, file_path, exec_type, scope)
         return nid
+
+    def _wire_task_executable(
+        self,
+        task: Task,
+        nid: str,
+        node: ContentNode,
+        file_path: str,
+        exec_type: object,
+        scope: NodeScope,
+    ) -> None:
+        """Wire import/include/role edges for a task's executable target.
+
+        Args:
+            task: Task model whose executable is being wired.
+            nid: Node ID of the task.
+            node: Task's node in the graph.
+            file_path: Normalized path of the defining file.
+            exec_type: ExecutableType of the target (module-specific value).
+            scope: Namespace for node IDs created while wiring.
+        """
+        from .models import ExecutableType
+
+        executable = getattr(task, "executable", "") or ""
+        if not executable or not exec_type:
+            return
+        is_dynamic = _has_template(executable)
+        if exec_type == ExecutableType.TASKFILE_TYPE:
+            is_import = getattr(task, "module", "") in ("ansible.builtin.import_tasks", "import_tasks")
+            edge_type = EdgeType.IMPORT if is_import else EdgeType.INCLUDE
+            resolved = self._resolve_taskfile_path(executable, file_path)
+            if resolved:
+                if resolved not in self._graph.g:
+                    self._ensure_taskfile_node(resolved, scope)
+                self._graph.add_edge(
+                    nid,
+                    resolved,
+                    edge_type,
+                    dynamic=is_dynamic,
+                    conditional=node.when_expr is not None,
+                    when_expr=str(node.when_expr) if node.when_expr else None,
+                )
+            else:
+                self.resolve_failures["taskfile"][executable] = self.resolve_failures["taskfile"].get(executable, 0) + 1
+        elif exec_type == ExecutableType.ROLE_TYPE:
+            is_import = getattr(task, "module", "") in ("ansible.builtin.import_role", "import_role")
+            edge_type = EdgeType.IMPORT if is_import else EdgeType.INCLUDE
+            role_nid = self._resolve_role_nid_by_name(executable)
+            if role_nid:
+                self._add_role_invocation_edge(
+                    nid,
+                    role_nid,
+                    edge_type,
+                    node.effective_module_options,
+                    dynamic=is_dynamic,
+                    conditional=node.when_expr is not None,
+                )
+            else:
+                self.resolve_failures["role"][executable] = self.resolve_failures["role"].get(executable, 0) + 1
 
     def _build_handler(
         self,

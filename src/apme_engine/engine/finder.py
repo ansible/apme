@@ -373,6 +373,30 @@ def identify_lines_with_jsonpath(
     return current_lines, line_num_tuple
 
 
+def _block_with_offset(
+    line_buffer: list[str],
+    begin: int,
+    end: int,
+    line_num_offset: int,
+) -> tuple[str, tuple[int, int]]:
+    """Join a buffered YAML block and apply the optional line-number offset.
+
+    Args:
+        line_buffer: Buffered lines of the YAML block.
+        begin: Zero-based start line within the buffer.
+        end: Zero-based end line within the buffer.
+        line_num_offset: Offset added when the snippet is embedded (0 disables).
+
+    Returns:
+        The joined block and its ``(start, end)`` line span.
+    """
+    block_str = "\n".join(line_buffer)
+    if line_num_offset > 0:
+        begin += line_num_offset - 1
+        end += line_num_offset - 1
+    return block_str, (begin, end)
+
+
 def find_child_yaml_block(yaml_str: str, key: str = "", line_num_offset: int = -1) -> list[tuple[str, tuple[int, int]]]:
     """Split YAML by top-level key or list items and return (block_str, (start, end)).
 
@@ -432,27 +456,13 @@ def find_child_yaml_block(yaml_str: str, key: str = "", line_num_offset: int = -
             current_indent = get_indent_level(line)
             if current_indent == top_level_indent:
                 if line_buffer and not blocks:
-                    block_str = "\n".join(line_buffer)
-                    begin = buffer_begin
-                    end = line_num - 1
-                    if line_num_offset > 0:
-                        begin += line_num_offset - 1
-                        end += line_num_offset - 1
-                    line_num_tuple = (begin, end)
-                    blocks.append((block_str, line_num_tuple))
+                    blocks.append(_block_with_offset(line_buffer, buffer_begin, line_num - 1, line_num_offset))
                 if match_condition_func(line):
                     buffer_begin = line_num + 1
             if buffer_begin > 0 and line_num >= buffer_begin:
                 line_buffer.append(line)
         if line_buffer and not blocks:
-            block_str = "\n".join(line_buffer)
-            begin = buffer_begin
-            end = line_num
-            if line_num_offset > 0:
-                begin += line_num_offset - 1
-                end += line_num_offset - 1
-            line_num_tuple = (begin, end)
-            blocks.append((block_str, line_num_tuple))
+            blocks.append(_block_with_offset(line_buffer, buffer_begin, line_num, line_num_offset))
     else:
         for i, line in enumerate(yaml_str.splitlines()):
             line_num = i + 1
@@ -468,15 +478,7 @@ def find_child_yaml_block(yaml_str: str, key: str = "", line_num_offset: int = -
                     new_block = True
             if new_block:
                 if line_buffer:
-                    block_str = ""
-                    block_str += "\n".join(line_buffer)
-                    begin = buffer_begin
-                    end = line_num - 1
-                    if line_num_offset > 0:
-                        begin += line_num_offset - 1
-                        end += line_num_offset - 1
-                    line_num_tuple = (begin, end)
-                    blocks.append((block_str, line_num_tuple))
+                    blocks.append(_block_with_offset(line_buffer, buffer_begin, line_num - 1, line_num_offset))
                     line_buffer = []
                     isolated_line_buffer = []
                 buffer_begin = line_num
@@ -487,17 +489,8 @@ def find_child_yaml_block(yaml_str: str, key: str = "", line_num_offset: int = -
                 else:
                     line_buffer.append(line)
         if line_buffer:
-            block_str = ""
-            block_str += "\n".join(line_buffer)
-            begin = buffer_begin
-            end = line_num
-            if is_yaml_end_separator(line_buffer[-1]):
-                end = line_num - 1
-            if line_num_offset > 0:
-                begin += line_num_offset - 1
-                end += line_num_offset - 1
-            line_num_tuple = (begin, end)
-            blocks.append((block_str, line_num_tuple))
+            end = line_num - 1 if is_yaml_end_separator(line_buffer[-1]) else line_num
+            blocks.append(_block_with_offset(line_buffer, buffer_begin, end, line_num_offset))
     return blocks
 
 

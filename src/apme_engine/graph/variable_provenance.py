@@ -311,6 +311,38 @@ class VariableProvenanceResolver:
 
         return result
 
+    def _node_defines_variable(self, current_id: str, variable_name: str, *, include_runtime: bool) -> bool:
+        """Return whether a node directly defines a variable (vars, role vars, includes).
+
+        Args:
+            current_id: Node ID to inspect.
+            variable_name: Variable to look for.
+            include_runtime: Also accept loop-registered runtime values.
+
+        Returns:
+            True if the node directly defines the variable.
+        """
+        node = self._graph.get_node(current_id)
+        if node is None:
+            return False
+        if variable_name in node.variables:
+            return True
+        if node.node_type == NodeType.ROLE and (
+            variable_name in node.default_variables or variable_name in node.role_variables
+        ):
+            return True
+        for target_id, _attrs in self._graph.edges_from(current_id, EdgeType.VARS_INCLUDE):
+            vars_file = self._graph.get_node(target_id)
+            if vars_file is not None and variable_name in vars_file.variables:
+                return True
+        if include_runtime and node.loop is not None:
+            loop_control = node.loop_control or {}
+            loop_var = loop_control.get("loop_var", "item")
+            index_var = loop_control.get("index_var")
+            if variable_name in (loop_var, index_var):
+                return True
+        return False
+
     def variables_defined_on_all_paths(
         self,
         node_id: str,
@@ -346,28 +378,6 @@ class VariableProvenanceResolver:
         )
         playbook_ancestors = self._graph.ancestors(play_context_id)
         resolved: set[str] = set()
-
-        def defines_at(current_id: str, variable_name: str, *, include_runtime: bool) -> bool:
-            node = self._graph.get_node(current_id)
-            if node is None:
-                return False
-            if variable_name in node.variables:
-                return True
-            if node.node_type == NodeType.ROLE and (
-                variable_name in node.default_variables or variable_name in node.role_variables
-            ):
-                return True
-            for target_id, _attrs in self._graph.edges_from(current_id, EdgeType.VARS_INCLUDE):
-                vars_file = self._graph.get_node(target_id)
-                if vars_file is not None and variable_name in vars_file.variables:
-                    return True
-            if include_runtime and node.loop is not None:
-                loop_control = node.loop_control or {}
-                loop_var = loop_control.get("loop_var", "item")
-                index_var = loop_control.get("index_var")
-                if variable_name in (loop_var, index_var):
-                    return True
-            return False
 
         runtime_sources = self._runtime_source_ids_by_name(node_id, scope)
         consumer_ancestors = self._positional_ancestor_ids(node_id, scope)
@@ -442,7 +452,7 @@ class VariableProvenanceResolver:
                     return path_cache[state]
                 if state in in_progress:
                     return False
-                if defines_at(current_id, variable_name, include_runtime=current_id == node_id):
+                if self._node_defines_variable(current_id, variable_name, include_runtime=current_id == node_id):
                     path_cache[state] = True
                     return True
                 if current_id in runtime_coverage:
@@ -456,7 +466,7 @@ class VariableProvenanceResolver:
                         direct_runtime
                         and not saw_include
                         or any(
-                            defines_at(ancestor.node_id, variable_name, include_runtime=False)
+                            self._node_defines_variable(ancestor.node_id, variable_name, include_runtime=False)
                             for ancestor in playbook_ancestors
                         )
                     )

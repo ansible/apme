@@ -86,8 +86,6 @@ class Parser:
 
         Raises:
             ValueError: If file not found or load type unsupported.
-            PlaybookFormatError: If skip_playbook_format_error is False.
-            TaskFormatError: If skip_task_format_error is False.
         """
         ld: Load = Load()
         if load_data is not None:
@@ -97,6 +95,76 @@ class Parser:
                 raise ValueError(f"file not found: {load_json_path}")
             ld = cast(Load, Load.from_json(Path(load_json_path).read_text()))
 
+        loaded_target = self._load_target(ld, collection_name_of_project)
+        if loaded_target is None:
+            return None
+        obj, collection_name, role_name = loaded_target
+        mappings: dict[str, list[list[str]]] = {
+            "roles": [],
+            "taskfiles": [],
+            "modules": [],
+            "playbooks": [],
+            "files": [],
+        }
+
+        basedir = ld.path
+        if ld.target_type == LoadType.PLAYBOOK:
+            if ld.base_dir:
+                basedir = ld.base_dir
+            else:
+                basedir, _ = split_target_playbook_fullpath(ld.path)
+        elif ld.target_type == LoadType.TASKFILE:
+            if ld.base_dir:
+                basedir = ld.base_dir
+            else:
+                basedir, _ = split_target_taskfile_fullpath(ld.path)
+
+        roles, taskfiles, playbooks, plays, tasks, modules, files = self._load_children(
+            ld,
+            collection_name=collection_name,
+            role_name=role_name,
+            basedir=basedir,
+            mappings=mappings,
+        )
+        logger.debug(f"roles: {len(roles)}")
+        logger.debug(f"taskfiles: {len(taskfiles)}")
+        logger.debug(f"modules: {len(modules)}")
+        logger.debug(f"playbooks: {len(playbooks)}")
+        logger.debug(f"plays: {len(plays)}")
+        logger.debug(f"tasks: {len(tasks)}")
+        logger.debug(f"files: {len(files)}")
+
+        definitions = self._finalize_definitions(
+            ld,
+            obj,
+            mappings=mappings,
+            roles=roles,
+            taskfiles=taskfiles,
+            playbooks=playbooks,
+            plays=plays,
+            tasks=tasks,
+            modules=modules,
+            files=files,
+        )
+        return definitions, ld
+
+    def _load_target(
+        self, ld: Load, collection_name_of_project: str
+    ) -> tuple[Collection | Role | Repository | Playbook | TaskFile | None, str, str] | None:
+        """Load the top-level target described by ``ld``.
+
+        Args:
+            ld: Load metadata identifying the target type and path.
+            collection_name_of_project: Override collection name for projects.
+
+        Returns:
+            The loaded object plus resolved names, or None on load failure.
+
+        Raises:
+            ValueError: If the load type is unsupported.
+            PlaybookFormatError: If skip_playbook_format_error is False.
+            TaskFormatError: If skip_task_format_error is False.
+        """
         collection_name = ""
         role_name = ""
         obj: Collection | Role | Repository | Playbook | TaskFile | None = None
@@ -253,26 +321,41 @@ class Parser:
         else:
             raise ValueError(f"unsupported type: {ld.target_type}")
 
-        mappings: dict[str, list[list[str]]] = {
-            "roles": [],
-            "taskfiles": [],
-            "modules": [],
-            "playbooks": [],
-            "files": [],
-        }
+        return obj, collection_name, role_name
 
-        basedir = ld.path
-        if ld.target_type == LoadType.PLAYBOOK:
-            if ld.base_dir:
-                basedir = ld.base_dir
-            else:
-                basedir, _ = split_target_playbook_fullpath(ld.path)
-        elif ld.target_type == LoadType.TASKFILE:
-            if ld.base_dir:
-                basedir = ld.base_dir
-            else:
-                basedir, _ = split_target_taskfile_fullpath(ld.path)
+    def _load_children(
+        self,
+        ld: Load,
+        *,
+        collection_name: str,
+        role_name: str,
+        basedir: str,
+        mappings: dict[str, list[list[str]]],
+    ) -> tuple[
+        list[Role],
+        list[TaskFile],
+        list[Playbook],
+        list[Play],
+        list[Task],
+        list[Module],
+        list[File],
+    ]:
+        """Load roles, taskfiles, playbooks, plays, tasks, modules, and files.
 
+        Args:
+            ld: Load metadata describing the target and its child paths.
+            collection_name: Collection context for child resolution.
+            role_name: Role context for child resolution.
+            basedir: Base directory for relative path resolution.
+            mappings: Accumulator for path/key pairs persisted on the Load.
+
+        Returns:
+            The loaded child objects in declaration order.
+
+        Raises:
+            PlaybookFormatError: If skip_playbook_format_error is False.
+            TaskFormatError: If skip_task_format_error is False.
+        """
         roles = []
         for role_path in ld.roles:
             try:
@@ -354,11 +437,17 @@ class Parser:
 
         plays = [play for p in playbooks for play in p.plays if isinstance(play, Play)]
 
-        tasks = [t for tf in taskfiles for t in (tf.tasks if isinstance(tf, TaskFile) else [])]
-        pre_tasks_in_plays = [t for p in plays for t in (p.pre_tasks if isinstance(p, Play) else [])]
-        tasks_in_plays = [t for p in plays for t in (p.tasks if isinstance(p, Play) else [])]
-        post_tasks_in_plays = [t for p in plays for t in (p.post_tasks if isinstance(p, Play) else [])]
-        handlers_in_plays = [t for p in plays for t in (p.handlers if isinstance(p, Play) else [])]
+        tasks = [t for tf in taskfiles for t in (tf.tasks if isinstance(tf, TaskFile) else []) if isinstance(t, Task)]
+        pre_tasks_in_plays = [
+            t for p in plays for t in (p.pre_tasks if isinstance(p, Play) else []) if isinstance(t, Task)
+        ]
+        tasks_in_plays = [t for p in plays for t in (p.tasks if isinstance(p, Play) else []) if isinstance(t, Task)]
+        post_tasks_in_plays = [
+            t for p in plays for t in (p.post_tasks if isinstance(p, Play) else []) if isinstance(t, Task)
+        ]
+        handlers_in_plays = [
+            t for p in plays for t in (p.handlers if isinstance(p, Play) else []) if isinstance(t, Task)
+        ]
         tasks.extend(pre_tasks_in_plays)
         tasks.extend(tasks_in_plays)
         tasks.extend(post_tasks_in_plays)
@@ -418,14 +507,39 @@ class Parser:
                 files.append(f)
                 mappings["files"].append([file_path, f.key])
 
-        logger.debug(f"roles: {len(roles)}")
-        logger.debug(f"taskfiles: {len(taskfiles)}")
-        logger.debug(f"modules: {len(modules)}")
-        logger.debug(f"playbooks: {len(playbooks)}")
-        logger.debug(f"plays: {len(plays)}")
-        logger.debug(f"tasks: {len(tasks)}")
-        logger.debug(f"files: {len(files)}")
+        return roles, taskfiles, playbooks, plays, tasks, modules, files
 
+    def _finalize_definitions(
+        self,
+        ld: Load,
+        obj: Collection | Role | Repository | Playbook | TaskFile | None,
+        *,
+        mappings: dict[str, list[list[str]]],
+        roles: list[Role],
+        taskfiles: list[TaskFile],
+        playbooks: list[Playbook],
+        plays: list[Play],
+        tasks: list[Task],
+        modules: list[Module],
+        files: list[File],
+    ) -> dict[str, list[Object]]:
+        """Reduce loaded children to keys and persist path/key mappings.
+
+        Args:
+            ld: Load metadata mutated with the resolved child mappings.
+            obj: The top-level object for collection/project targets.
+            mappings: Accumulated path/key pairs.
+            roles: Loaded roles.
+            taskfiles: Loaded taskfiles.
+            playbooks: Loaded playbooks.
+            plays: Loaded plays.
+            tasks: Loaded tasks.
+            modules: Loaded modules.
+            files: Loaded generic files.
+
+        Returns:
+            Definitions keyed by object category.
+        """
         collections = []
         projects = []
         if ld.target_type == LoadType.COLLECTION:
@@ -477,7 +591,7 @@ class Parser:
             "files": files,
         }
 
-        return cast(tuple[dict[str, list[Object]], Load], (definitions, ld))
+        return cast(dict[str, list[Object]], definitions)
 
     @classmethod
     def restore_definition_objects(cls: type[Parser], input_dir: str) -> tuple[dict[str, list[Object]], Load]:

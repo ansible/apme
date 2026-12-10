@@ -123,10 +123,10 @@ from apme_engine.daemon.session_approval import (
 )
 from apme_engine.daemon.violation_convert import violation_dict_to_proto
 from apme_engine.engine.models import RemediationClass, ViolationDict
-from apme_engine.graph.content_graph import ContentGraph
+from apme_engine.graph.content_graph import ContentGraph, ContentNode
 from apme_engine.graph.scanner import filter_noqa_violations, graph_rule_opt_in_from_rule_configs
 from apme_engine.log_bridge import attach_collector
-from apme_engine.remediation.graph_engine import SpliceConflictError
+from apme_engine.remediation.graph_engine import GraphFixReport, RescanResult, SpliceConflictError
 from apme_engine.rule_ids import normalize_rule_id
 from apme_engine.venv_manager.session import (
     VenvSession,
@@ -1124,42 +1124,9 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
                     engine_upload._session_upload_append(session, chunk)
 
                     if chunk.last:
-                        session.upload_sealed = True
-                        session.upload_sealed_hash = engine_upload._hash_upload_files(session.original_files)
-                        session.upload_sealed_chunk_hash = engine_upload._hash_upload_chunk(chunk)
-                        peer = context.peer()
-                        logger.info(
-                            "FixSession: processing %d file(s) (session_id=%s, scan_id=%s, peer=%s)",
-                            len(session.original_files),
-                            session.session_id,
-                            scan_id,
-                            peer,
-                        )
-
                         assert session is not None
-                        bound_session = session
-
-                        def _unseal_after_failure(_s: SessionState = bound_session) -> None:
-                            _s.upload_sealed = False
-                            _s.upload_sealed_hash = ""
-                            _s.upload_sealed_chunk_hash = ""
-                            _s.reset_partial_run_state()
-
-                        process_failed = False
-                        try:
-                            async for event in self._session_process(session, scan_id):
-                                if event.WhichOneof("event") == "error":
-                                    process_failed = True
-                                yield event
-                        except Exception:
-                            # Processing failed: unseal so a retried terminal
-                            # chunk re-runs instead of replaying partial state.
-                            # (Cancellation takes the disconnect-cleanup path,
-                            # which removes the session outright.)
-                            _unseal_after_failure()
-                            raise
-                        if process_failed:
-                            _unseal_after_failure()
+                        async for event in self._session_seal_and_process(session, scan_id, chunk, context):
+                            yield event
 
                 elif oneof == "approve":
                     if session is None:
@@ -1285,6 +1252,176 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
         session.scan_id = scan_id
         session.project_root = first_chunk.project_root or ""
         return session, scan_id
+
+    async def _session_seal_and_process(
+        self,
+        session: SessionState,
+        scan_id: str,
+        chunk: ScanChunk,
+        context: grpc.aio.ServicerContext,  # type: ignore[type-arg]
+    ) -> AsyncIterator[SessionEvent]:
+        """Seal the upload, then run processing; unseal if processing fails.
+
+        Args:
+            session: Active session state.
+            scan_id: Request ID for correlation.
+            chunk: Terminal upload chunk sealing the session.
+            context: gRPC servicer context for the request.
+
+        Yields:
+            SessionEvent: Events streamed from processing.
+
+        Raises:
+            Exception: Whatever processing raises; the session is unsealed
+                first so a retried terminal chunk re-runs cleanly.
+        """
+        session.upload_sealed = True
+        session.upload_sealed_hash = engine_upload._hash_upload_files(session.original_files)
+        session.upload_sealed_chunk_hash = engine_upload._hash_upload_chunk(chunk)
+        peer = context.peer()
+        logger.info(
+            "FixSession: processing %d file(s) (session_id=%s, scan_id=%s, peer=%s)",
+            len(session.original_files),
+            session.session_id,
+            scan_id,
+            peer,
+        )
+
+        def _unseal_after_failure(_s: SessionState = session) -> None:
+            _s.upload_sealed = False
+            _s.upload_sealed_hash = ""
+            _s.upload_sealed_chunk_hash = ""
+            _s.reset_partial_run_state()
+
+        process_failed = False
+        try:
+            async for event in self._session_process(session, scan_id):
+                if event.WhichOneof("event") == "error":
+                    process_failed = True
+                yield event
+        except Exception:
+            # Processing failed: unseal so a retried terminal chunk re-runs
+            # instead of replaying partial state. (Cancellation takes the
+            # disconnect-cleanup path, which removes the session outright.)
+            _unseal_after_failure()
+            raise
+        if process_failed:
+            _unseal_after_failure()
+
+    def _build_async_scan_fn(
+        self,
+        *,
+        session: SessionState,
+        temp_dir: Path,
+        formatted_files: list[File],
+        scan_id: str,
+        ansible_core_version: str,
+        collection_specs: list[str],
+        fix_session_id: str,
+        scan_rule_configs: list[object] | None,
+        scan_rule_configs_complete: bool,
+        skip_validators: set[str],
+        captured_graph: list[object | None],
+        progress_callback: Callable[[str, str, float, int], None],
+    ) -> Callable[[list[str]], Awaitable[list[ViolationDict]]]:
+        """Build the scan callback used during graph remediation.
+
+        Args:
+            session: Active session state.
+            temp_dir: Working directory containing materialized files.
+            formatted_files: Files after the formatting pass.
+            scan_id: Scan identifier for log correlation.
+            ansible_core_version: Target ansible-core version.
+            collection_specs: Collection specifiers to install.
+            fix_session_id: Session id used for venv reuse.
+            scan_rule_configs: Per-rule overrides for scans.
+            scan_rule_configs_complete: Whether overrides cover the full catalog.
+            skip_validators: Validator names to exclude.
+            captured_graph: Single-element holder for the captured graph.
+            progress_callback: Callback forwarding progress updates.
+
+        Returns:
+            Async callable that scans the supplied file paths.
+        """
+        manifest_captured = False
+
+        async def async_scan_fn(file_paths: list[str]) -> list[ViolationDict]:
+            nonlocal manifest_captured
+            loop = asyncio.get_running_loop()
+            rel_files = list(
+                await asyncio.gather(
+                    *[loop.run_in_executor(None, _file_proto_from_path, fp, temp_dir) for fp in file_paths]
+                )
+            )
+            supplied_paths = {file.path for file in rel_files}
+            rel_files.extend(file for file in formatted_files if file.path not in supplied_paths)
+            (
+                violations,
+                session_diag,
+                _,
+                validator_logs,
+                _hierarchy_payload,
+                venv_sess,
+                req_files,
+                specified_fqcns,
+                learned_fqcns,
+                graph_obj,
+            ) = await self._scan_pipeline(
+                temp_dir,
+                rel_files,
+                scan_id,
+                dependency_files=session.dependency_files,
+                ansible_context_files=_ansible_context_files(session.working_files),
+                ansible_core_version=ansible_core_version,
+                collection_specs=collection_specs,
+                session_id=fix_session_id,
+                progress_callback=progress_callback,
+                galaxy_cfg_path=session.galaxy_cfg_path,
+                rule_configs=scan_rule_configs or None,
+                rule_configs_complete=scan_rule_configs_complete,
+                skip_validators=frozenset(skip_validators),
+            )
+
+            # First full-project pass owns the aggregate diagnostics surfaced on
+            # SessionResult / FixCompletedEvent (issue #512); later convergence
+            # passes only re-scan mutated files.
+            if session.scan_diagnostics is None and session_diag is not None:
+                session.scan_diagnostics = session_diag
+
+            for batch in validator_logs:
+                session.progress_logs.extend(batch)
+
+            if graph_obj is not None:
+                captured_graph[0] = graph_obj
+
+            if venv_sess is not None and not session.venv_path:
+                session.venv_path = str(venv_sess.venv_root)
+
+            if not manifest_captured and venv_sess is not None:
+                manifest_captured = True
+                av, cols, pkgs, tree, reqs = await loop.run_in_executor(
+                    None,
+                    lambda: (
+                        venv_sess.ansible_version,
+                        _classify_collections(
+                            list_installed_collections(venv_sess.venv_root),
+                            specified_fqcns,
+                            learned_fqcns,
+                        ),
+                        list_installed_packages(venv_sess.venv_root),
+                        get_dependency_tree(venv_sess.venv_root),
+                        req_files,
+                    ),
+                )
+                session.ansible_core_version = av
+                session.installed_collections = cols
+                session.installed_packages = pkgs
+                session.dependency_tree = tree
+                session.requirements_files = reqs
+
+            return violations
+
+        return async_scan_fn
 
     async def _session_process(
         self,
@@ -1522,8 +1659,6 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
             EngineServicer._stamp_progress_update(update, session)
             loop.call_soon_threadsafe(progress_queue.put_nowait, update)
 
-        manifest_captured = False
-
         captured_graph: list[object | None] = [None]
 
         registry = build_default_registry()
@@ -1536,81 +1671,20 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
                 await asyncio.sleep(_HEARTBEAT_INTERVAL)
                 progress_queue.put_nowait(ProgressUpdate(message="Processing...", phase="heartbeat", level=1))
 
-        async def async_scan_fn(file_paths: list[str]) -> list[ViolationDict]:
-            nonlocal manifest_captured
-            loop = asyncio.get_running_loop()
-            rel_files = list(
-                await asyncio.gather(
-                    *[loop.run_in_executor(None, _file_proto_from_path, fp, temp_dir) for fp in file_paths]
-                )
-            )
-            supplied_paths = {file.path for file in rel_files}
-            rel_files.extend(file for file in formatted_files if file.path not in supplied_paths)
-            (
-                violations,
-                session_diag,
-                _,
-                validator_logs,
-                _hierarchy_payload,
-                venv_sess,
-                req_files,
-                specified_fqcns,
-                learned_fqcns,
-                graph_obj,
-            ) = await self._scan_pipeline(
-                temp_dir,
-                rel_files,
-                scan_id,
-                dependency_files=session.dependency_files,
-                ansible_context_files=_ansible_context_files(session.working_files),
-                ansible_core_version=ansible_core_version,
-                collection_specs=collection_specs,
-                session_id=fix_session_id,
-                progress_callback=_progress_callback,
-                galaxy_cfg_path=session.galaxy_cfg_path,
-                rule_configs=scan_rule_configs or None,
-                rule_configs_complete=scan_rule_configs_complete,
-                skip_validators=frozenset(skip_validators),
-            )
-
-            # First full-project pass owns the aggregate diagnostics surfaced on
-            # SessionResult / FixCompletedEvent (issue #512); later convergence
-            # passes only re-scan mutated files.
-            if session.scan_diagnostics is None and session_diag is not None:
-                session.scan_diagnostics = session_diag
-
-            for batch in validator_logs:
-                session.progress_logs.extend(batch)
-
-            if graph_obj is not None:
-                captured_graph[0] = graph_obj
-
-            if venv_sess is not None and not session.venv_path:
-                session.venv_path = str(venv_sess.venv_root)
-
-            if not manifest_captured and venv_sess is not None:
-                manifest_captured = True
-                av, cols, pkgs, tree, reqs = await loop.run_in_executor(
-                    None,
-                    lambda: (
-                        venv_sess.ansible_version,
-                        _classify_collections(
-                            list_installed_collections(venv_sess.venv_root),
-                            specified_fqcns,
-                            learned_fqcns,
-                        ),
-                        list_installed_packages(venv_sess.venv_root),
-                        get_dependency_tree(venv_sess.venv_root),
-                        req_files,
-                    ),
-                )
-                session.ansible_core_version = av
-                session.installed_collections = cols
-                session.installed_packages = pkgs
-                session.dependency_tree = tree
-                session.requirements_files = reqs
-
-            return violations
+        async_scan_fn = self._build_async_scan_fn(
+            session=session,
+            temp_dir=temp_dir,
+            formatted_files=formatted_files,
+            scan_id=scan_id,
+            ansible_core_version=ansible_core_version,
+            collection_specs=collection_specs,
+            fix_session_id=fix_session_id,
+            scan_rule_configs=scan_rule_configs,
+            scan_rule_configs_complete=scan_rule_configs_complete,
+            skip_validators=skip_validators,
+            captured_graph=captured_graph,
+            progress_callback=_progress_callback,
+        )
 
         async for event in self._session_graph_remediate(
             session=session,
@@ -1850,6 +1924,265 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
                 session.progress_logs.append(update)
                 yield SessionEvent(progress=update)
 
+    async def _rescan_requests(
+        self,
+        *,
+        g: ContentGraph,
+        dirty_nodes: list[ContentNode],
+        dirty_ids: frozenset[str],
+        opt_in_rules: list[str],
+        scan_id: str,
+        session: SessionState,
+    ) -> tuple[list[Awaitable[_ValidatorResult]], list[str]]:
+        """Build per-validator rescan requests for the dirty node set.
+
+        Args:
+            g: ContentGraph being rescanned.
+            dirty_nodes: Nodes that changed since the last pass.
+            dirty_ids: IDs of the dirty nodes.
+            opt_in_rules: Opt-in graph rule IDs.
+            scan_id: Request identifier for logging.
+            session: Active session state.
+
+        Returns:
+            Coroutines for each configured validator and their names.
+
+        Raises:
+            RequiredValidatorDependencyError: If the OPA validator is not
+                configured for rescan.
+        """
+        from apme_engine.engine.graph_opa_payload import content_nodes_to_opa_dicts
+        from apme_engine.graph.content_graph import EdgeType, NodeType
+
+        ext_coros: list[Awaitable[_ValidatorResult]] = []
+        ext_names: list[str] = []
+
+        # Native: full graph with dirty_node_ids hint (rules traverse full context)
+        native_addr = os.environ.get("NATIVE_GRPC_ADDRESS")
+        if not native_addr:
+            raise RequiredValidatorDependencyError(
+                "Required validator native not configured for rescan (NATIVE_GRPC_ADDRESS unset)"
+            )
+        if native_addr:
+            graph_data = await asyncio.get_event_loop().run_in_executor(
+                None,
+                lambda: engine_scan._serialize_graph_transport(g),
+            )
+            ext_coros.append(
+                engine_scan._call_validator(
+                    native_addr,
+                    ValidateRequest(
+                        request_id=f"{scan_id}-rescan",
+                        content_graph_data=graph_data,
+                        dirty_node_ids=sorted(dirty_ids),
+                        graph_rule_opt_in=opt_in_rules,
+                    ),
+                    stream_large_request=True,
+                    fail_on_infra=True,
+                )
+            )
+            ext_names.append("native")
+
+        # Gitleaks: serialize dirty nodes as content_graph_data
+        gl_addr = os.environ.get("GITLEAKS_GRPC_ADDRESS")
+        if gl_addr:
+            gl_nodes = [(n.node_id, n.yaml_lines) for n in dirty_nodes if n.yaml_lines]
+            if gl_nodes:
+                gl_graph_data = json.dumps(
+                    {
+                        "version": 1,
+                        "nodes": [{"id": nid, "data": {"yaml_lines": yl}} for nid, yl in gl_nodes],
+                        "edges": [],
+                    }
+                ).encode()
+                ext_coros.append(
+                    engine_scan._call_validator(
+                        gl_addr,
+                        ValidateRequest(
+                            request_id=f"{scan_id}-rescan",
+                            content_graph_data=gl_graph_data,
+                        ),
+                    )
+                )
+                ext_names.append("gitleaks")
+
+        # OPA: mini hierarchy from dirty nodes + their parent plays
+        opa_addr = os.environ.get("OPA_GRPC_ADDRESS")
+        if not opa_addr:
+            raise RequiredValidatorDependencyError(
+                "Required validator opa not configured for rescan (OPA_GRPC_ADDRESS unset)"
+            )
+        if opa_addr:
+            opa_node_ids: set[str] = {n.node_id for n in dirty_nodes}
+            for n in dirty_nodes:
+                for src_id, _attrs in g.edges_to(n.node_id, EdgeType.CONTAINS):
+                    parent = g.get_node(src_id)
+                    if parent is not None and parent.node_type == NodeType.PLAY:
+                        opa_node_ids.add(src_id)
+            opa_nodes = [node for nid in sorted(opa_node_ids) if (node := g.get_node(nid)) is not None]
+            opa_dicts = await asyncio.get_event_loop().run_in_executor(
+                None, lambda: content_nodes_to_opa_dicts(opa_nodes, g)
+            )
+            if opa_dicts:
+                opa_payload = {
+                    "scan_id": f"{scan_id}-rescan",
+                    "hierarchy": [
+                        {
+                            "root_key": "rescan",
+                            "root_type": "rescan",
+                            "root_path": "",
+                            "nodes": opa_dicts,
+                        }
+                    ],
+                    "collection_set": [],
+                    "metadata": {},
+                }
+                opa_data = await asyncio.get_event_loop().run_in_executor(
+                    None, engine_scan._bounded_transport_json, opa_payload
+                )
+                ext_coros.append(
+                    engine_scan._call_validator(
+                        opa_addr,
+                        ValidateRequest(
+                            request_id=f"{scan_id}-rescan",
+                            hierarchy_payload=opa_data,
+                        ),
+                    )
+                )
+                ext_names.append("opa")
+
+        # Ansible: dirty task payload plus the same project config/plugins
+        # used in the initial scan. dirty_node_ids skips full syntax checks.
+        ans_addr = os.environ.get("ANSIBLE_GRPC_ADDRESS")
+        if not ans_addr:
+            raise RequiredValidatorDependencyError(
+                "Required validator ansible not configured for rescan (ANSIBLE_GRPC_ADDRESS unset)"
+            )
+        if ans_addr and session.venv_path:
+            task_dicts = [d for d in opa_dicts if d.get("type") == "taskcall" and d.get("key") in dirty_ids]
+            if task_dicts:
+                ans_payload = {
+                    "scan_id": f"{scan_id}-rescan",
+                    "hierarchy": [
+                        {
+                            "root_key": "rescan",
+                            "root_type": "rescan",
+                            "root_path": "",
+                            "nodes": task_dicts,
+                        }
+                    ],
+                    "collection_set": [],
+                    "metadata": {},
+                }
+                ans_opts = session.fix_options or session.scan_options
+                ans_data = await asyncio.get_event_loop().run_in_executor(
+                    None, engine_scan._bounded_transport_json, ans_payload
+                )
+                ext_coros.append(
+                    engine_scan._call_validator(
+                        ans_addr,
+                        ValidateRequest(
+                            request_id=f"{scan_id}-rescan",
+                            hierarchy_payload=ans_data,
+                            files=_ansible_context_files(session.working_files),
+                            dirty_node_ids=sorted(dirty_ids),
+                            venv_path=session.venv_path,
+                            session_id=ans_opts.session_id if ans_opts else "",
+                            ansible_core_version=(ans_opts.ansible_core_version if ans_opts else ""),
+                        ),
+                        stream_large_request=True,
+                    )
+                )
+                ext_names.append("ansible")
+
+        return ext_coros, ext_names
+
+    def _build_rescan_bridge(
+        self,
+        *,
+        opt_in_rules: list[str],
+        scan_id: str,
+        session: SessionState,
+        rule_configs: list[object] | None,
+    ) -> Callable[[ContentGraph, frozenset[str]], Awaitable[RescanResult]]:
+        """Build the dirty-node rescan callback used during graph remediation.
+
+        Args:
+            opt_in_rules: Opt-in graph rule IDs requested from validators.
+            scan_id: Request identifier for logging.
+            session: Active session state.
+            rule_configs: Per-rule overrides applied to rescan results.
+
+        Returns:
+            Async callback that rescans the supplied dirty nodes.
+        """
+
+        async def _rescan_bridge(
+            g: ContentGraph,
+            dirty_ids: frozenset[str],
+        ) -> RescanResult:
+            """Rescan dirty nodes via gRPC to all configured validators.
+
+            Native receives the full (slim) graph with ``dirty_node_ids``
+            so rules can traverse context beyond the dirty set.  OPA,
+            Ansible, and Gitleaks receive node-scoped payloads.  All
+            return violations with ``path`` set to ``node_id``.
+
+            Args:
+                g: ContentGraph (may have been mutated by transforms).
+                dirty_ids: Node IDs that changed since the last pass.
+
+            Returns:
+                Merged findings and independent assessment coverage.
+
+            Raises:
+                RequiredValidatorDependencyError: If a required validator
+                    (native, opa, ansible) is not configured or its RPC fails.
+                GraphTransportError: A validator's complete input cannot be transported.
+            """
+            from apme_engine.argspec_coverage import ARGSPEC_COVERAGE_KEY, decode_argspec_coverage
+
+            all_violations: list[ViolationDict] = []
+            # No response, old validators and malformed metadata cannot prove
+            # argument findings fixed. Only Ansible can establish this coverage.
+            unassessed = decode_argspec_coverage(None)
+
+            dirty_nodes = [node for nid in sorted(dirty_ids) if (node := g.get_node(nid)) is not None]
+            if not dirty_nodes:
+                return RescanResult(violations=all_violations, unassessed=unassessed)
+
+            ext_coros, ext_names = await self._rescan_requests(
+                g=g,
+                dirty_nodes=dirty_nodes,
+                dirty_ids=dirty_ids,
+                opt_in_rules=opt_in_rules,
+                scan_id=scan_id,
+                session=session,
+            )
+            if ext_coros:
+                results = await asyncio.gather(*ext_coros, return_exceptions=True)
+                for name, result in zip(ext_names, results, strict=True):
+                    if isinstance(result, BaseException):
+                        if isinstance(result, GraphTransportError):
+                            raise GraphTransportError(str(result)) from result
+                        if name in REQUIRED_VALIDATORS:
+                            msg = f"Required validator {name} failed during rescan: {result}"
+                            raise RequiredValidatorDependencyError(msg) from result
+                        logger.warning("Rescan: %s failed: %s", name, result)
+                        continue
+                    if name in REQUIRED_VALIDATORS and result.error:
+                        msg = f"Required validator {name} RPC failed during rescan: {result.error}"
+                        raise RequiredValidatorDependencyError(msg)
+                    all_violations.extend(result.violations)
+                    if name == "ansible":
+                        metadata = result.diagnostics.metadata if result.diagnostics is not None else {}
+                        unassessed = decode_argspec_coverage(metadata.get(ARGSPEC_COVERAGE_KEY))
+
+            all_violations = _apply_rule_configs(all_violations, rule_configs or [])
+            return RescanResult(violations=filter_noqa_violations(all_violations, g), unassessed=unassessed)
+
+        return _rescan_bridge
+
     async def _session_graph_remediate(  # type: ignore[explicit-any]  # noqa: PLR0913
         self,
         *,
@@ -1898,15 +2231,13 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
         Yields:
             SessionEvent: Progress, Tier1Summary, and result events.
         """
-        from apme_engine.engine.graph_opa_payload import content_nodes_to_opa_dicts
-        from apme_engine.graph.content_graph import ContentGraph, EdgeType, NodeType
+        from apme_engine.graph.content_graph import ContentGraph
         from apme_engine.graph.scanner import (
             load_graph_rules,
             native_rules_dir,
         )
         from apme_engine.remediation.graph_engine import (
             GraphRemediationEngine,
-            RescanResult,
             splice_modifications,
         )
         from apme_engine.remediation.partition import (
@@ -1963,203 +2294,12 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
             session.progress_logs.append(_opt_in_warn)
             yield SessionEvent(progress=_opt_in_warn)
 
-        async def _rescan_bridge(
-            g: ContentGraph,
-            dirty_ids: frozenset[str],
-        ) -> RescanResult:
-            """Rescan dirty nodes via gRPC to all configured validators.
-
-            Native receives the full (slim) graph with ``dirty_node_ids``
-            so rules can traverse context beyond the dirty set.  OPA,
-            Ansible, and Gitleaks receive node-scoped payloads.  All
-            return violations with ``path`` set to ``node_id``.
-
-            Args:
-                g: ContentGraph (may have been mutated by transforms).
-                dirty_ids: Node IDs that changed since the last pass.
-
-            Returns:
-                Merged findings and independent assessment coverage.
-
-            Raises:
-                RequiredValidatorDependencyError: If a required validator
-                    (native, opa, ansible) is not configured or its RPC fails.
-                GraphTransportError: A validator's complete input cannot be transported.
-            """
-            from apme_engine.argspec_coverage import ARGSPEC_COVERAGE_KEY, decode_argspec_coverage
-
-            all_violations: list[ViolationDict] = []
-            # No response, old validators and malformed metadata cannot prove
-            # argument findings fixed. Only Ansible can establish this coverage.
-            unassessed = decode_argspec_coverage(None)
-
-            dirty_nodes = [node for nid in sorted(dirty_ids) if (node := g.get_node(nid)) is not None]
-            if not dirty_nodes:
-                return RescanResult(violations=all_violations, unassessed=unassessed)
-
-            ext_coros: list[Awaitable[_ValidatorResult]] = []
-            ext_names: list[str] = []
-
-            # Native: full graph with dirty_node_ids hint (rules traverse full context)
-            native_addr = os.environ.get("NATIVE_GRPC_ADDRESS")
-            if not native_addr:
-                raise RequiredValidatorDependencyError(
-                    "Required validator native not configured for rescan (NATIVE_GRPC_ADDRESS unset)"
-                )
-            if native_addr:
-                graph_data = await asyncio.get_event_loop().run_in_executor(
-                    None,
-                    lambda: engine_scan._serialize_graph_transport(g),
-                )
-                ext_coros.append(
-                    engine_scan._call_validator(
-                        native_addr,
-                        ValidateRequest(
-                            request_id=f"{scan_id}-rescan",
-                            content_graph_data=graph_data,
-                            dirty_node_ids=sorted(dirty_ids),
-                            graph_rule_opt_in=opt_in_rules,
-                        ),
-                        stream_large_request=True,
-                        fail_on_infra=True,
-                    )
-                )
-                ext_names.append("native")
-
-            # Gitleaks: serialize dirty nodes as content_graph_data
-            gl_addr = os.environ.get("GITLEAKS_GRPC_ADDRESS")
-            if gl_addr:
-                gl_nodes = [(n.node_id, n.yaml_lines) for n in dirty_nodes if n.yaml_lines]
-                if gl_nodes:
-                    gl_graph_data = json.dumps(
-                        {
-                            "version": 1,
-                            "nodes": [{"id": nid, "data": {"yaml_lines": yl}} for nid, yl in gl_nodes],
-                            "edges": [],
-                        }
-                    ).encode()
-                    ext_coros.append(
-                        engine_scan._call_validator(
-                            gl_addr,
-                            ValidateRequest(
-                                request_id=f"{scan_id}-rescan",
-                                content_graph_data=gl_graph_data,
-                            ),
-                        )
-                    )
-                    ext_names.append("gitleaks")
-
-            # OPA: mini hierarchy from dirty nodes + their parent plays
-            opa_addr = os.environ.get("OPA_GRPC_ADDRESS")
-            if not opa_addr:
-                raise RequiredValidatorDependencyError(
-                    "Required validator opa not configured for rescan (OPA_GRPC_ADDRESS unset)"
-                )
-            if opa_addr:
-                opa_node_ids: set[str] = {n.node_id for n in dirty_nodes}
-                for n in dirty_nodes:
-                    for src_id, _attrs in g.edges_to(n.node_id, EdgeType.CONTAINS):
-                        parent = g.get_node(src_id)
-                        if parent is not None and parent.node_type == NodeType.PLAY:
-                            opa_node_ids.add(src_id)
-                opa_nodes = [node for nid in sorted(opa_node_ids) if (node := g.get_node(nid)) is not None]
-                opa_dicts = await asyncio.get_event_loop().run_in_executor(
-                    None, lambda: content_nodes_to_opa_dicts(opa_nodes, g)
-                )
-                if opa_dicts:
-                    opa_payload = {
-                        "scan_id": f"{scan_id}-rescan",
-                        "hierarchy": [
-                            {
-                                "root_key": "rescan",
-                                "root_type": "rescan",
-                                "root_path": "",
-                                "nodes": opa_dicts,
-                            }
-                        ],
-                        "collection_set": [],
-                        "metadata": {},
-                    }
-                    opa_data = await asyncio.get_event_loop().run_in_executor(
-                        None, engine_scan._bounded_transport_json, opa_payload
-                    )
-                    ext_coros.append(
-                        engine_scan._call_validator(
-                            opa_addr,
-                            ValidateRequest(
-                                request_id=f"{scan_id}-rescan",
-                                hierarchy_payload=opa_data,
-                            ),
-                        )
-                    )
-                    ext_names.append("opa")
-
-            # Ansible: dirty task payload plus the same project config/plugins
-            # used in the initial scan. dirty_node_ids skips full syntax checks.
-            ans_addr = os.environ.get("ANSIBLE_GRPC_ADDRESS")
-            if not ans_addr:
-                raise RequiredValidatorDependencyError(
-                    "Required validator ansible not configured for rescan (ANSIBLE_GRPC_ADDRESS unset)"
-                )
-            if ans_addr and session.venv_path:
-                task_dicts = [d for d in opa_dicts if d.get("type") == "taskcall" and d.get("key") in dirty_ids]
-                if task_dicts:
-                    ans_payload = {
-                        "scan_id": f"{scan_id}-rescan",
-                        "hierarchy": [
-                            {
-                                "root_key": "rescan",
-                                "root_type": "rescan",
-                                "root_path": "",
-                                "nodes": task_dicts,
-                            }
-                        ],
-                        "collection_set": [],
-                        "metadata": {},
-                    }
-                    ans_opts = session.fix_options or session.scan_options
-                    ans_data = await asyncio.get_event_loop().run_in_executor(
-                        None, engine_scan._bounded_transport_json, ans_payload
-                    )
-                    ext_coros.append(
-                        engine_scan._call_validator(
-                            ans_addr,
-                            ValidateRequest(
-                                request_id=f"{scan_id}-rescan",
-                                hierarchy_payload=ans_data,
-                                files=_ansible_context_files(session.working_files),
-                                dirty_node_ids=sorted(dirty_ids),
-                                venv_path=session.venv_path,
-                                session_id=ans_opts.session_id if ans_opts else "",
-                                ansible_core_version=(ans_opts.ansible_core_version if ans_opts else ""),
-                            ),
-                            stream_large_request=True,
-                        )
-                    )
-                    ext_names.append("ansible")
-
-            if ext_coros:
-                results = await asyncio.gather(*ext_coros, return_exceptions=True)
-                for name, result in zip(ext_names, results, strict=True):
-                    if isinstance(result, BaseException):
-                        if isinstance(result, GraphTransportError):
-                            raise GraphTransportError(str(result)) from result
-                        if name in REQUIRED_VALIDATORS:
-                            msg = f"Required validator {name} failed during rescan: {result}"
-                            raise RequiredValidatorDependencyError(msg) from result
-                        logger.warning("Rescan: %s failed: %s", name, result)
-                        continue
-                    if name in REQUIRED_VALIDATORS and result.error:
-                        msg = f"Required validator {name} RPC failed during rescan: {result.error}"
-                        raise RequiredValidatorDependencyError(msg)
-                    all_violations.extend(result.violations)
-                    if name == "ansible":
-                        metadata = result.diagnostics.metadata if result.diagnostics is not None else {}
-                        unassessed = decode_argspec_coverage(metadata.get(ARGSPEC_COVERAGE_KEY))
-
-            all_violations = _apply_rule_configs(all_violations, rule_configs or [])
-            return RescanResult(violations=filter_noqa_violations(all_violations, g), unassessed=unassessed)
-
+        _rescan_bridge = self._build_rescan_bridge(
+            opt_in_rules=opt_in_rules,
+            scan_id=scan_id,
+            session=session,
+            rule_configs=rule_configs,
+        )
         ai_provider = self._resolve_ai_provider(session.fix_options)
         assess_pause = bool(session.fix_options and session.fix_options.assess_pause)
         # interactive controls Gate 1 after BeginRemediate; assess_pause only
@@ -2827,10 +2967,6 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
         """
         from apme_engine.graph.content_graph import ContentGraph  # noqa: PLC0415
         from apme_engine.remediation.graph_engine import GraphRemediationEngine  # noqa: PLC0415
-        from apme_engine.remediation.partition import (  # noqa: PLC0415
-            add_classification_to_violations,
-            count_by_remediation_class,
-        )
 
         graph = session.content_graph
         engine = session.graph_engine
@@ -2952,6 +3088,53 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
                 with contextlib.suppress(asyncio.CancelledError):
                     await remediate_task
 
+        remaining = self._finalize_ai_gate_report(session, graph, graph_report)
+
+        proposed_proposals, declined_proposals, all_proposals = self._build_ai_gate_proposals(graph_report, remaining)
+
+        if all_proposals:
+            # Do NOT splice into working_files until Gate 2 approve/decline.
+            for p in proposed_proposals:
+                session.proposals[p.id] = p
+            session.review_declined_proposals = {p.id: p for p in declined_proposals}
+            session.ai_proposals = list(graph_report.ai_proposals) if graph_report.ai_proposals else []
+            session.tier1_proposals = list(getattr(graph_report, "tier1_proposals", None) or [])
+            session.status = AWAITING_APPROVAL
+            yield SessionEvent(
+                proposals=ProposalsReady(
+                    approval_token=_current_approval_token(session),
+                    proposals=all_proposals,
+                    tier=2,
+                    status=session.status,
+                ),
+            )
+        else:
+            # No AI proposals to review — drop any staged unapproved AI/det
+            # progression, then sync working_files from approved snapshots only.
+            async for event in self._finalize_ai_gate_without_proposals(session, graph):
+                yield event
+
+    def _finalize_ai_gate_report(
+        self,
+        session: SessionState,
+        graph: ContentGraph,
+        graph_report: GraphFixReport,
+    ) -> list[ViolationDict]:
+        """Assemble the Gate 2 FixReport from the remediation result and open graph.
+
+        Args:
+            session: Active session state.
+            graph: Remediated content graph.
+            graph_report: Graph remediation convergence result.
+
+        Returns:
+            Remaining (unfixed) violations after classification and enrichment.
+        """
+        from apme_engine.remediation.partition import (  # noqa: PLC0415
+            add_classification_to_violations,
+            count_by_remediation_class,
+        )
+
         remaining = [dict(v) for v in graph_report.remaining_violations]
         remaining.extend(session.dep_health_violations)
         remaining.extend(dict(v) for v in session.file_violations)
@@ -2977,14 +3160,29 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
         )
         session.remaining_ai = [v for v in remaining if not _is_file_finding(v)]
         session.remaining_manual = [v for v in remaining if _is_file_finding(v)]
+        return remaining
 
-        proposed_proposals: list[Proposal] = []
+    def _build_ai_gate_proposals(
+        self,
+        graph_report: GraphFixReport,
+        remaining: Sequence[Mapping[str, object]],
+    ) -> tuple[list[Proposal], list[Proposal], list[Proposal]]:
+        """Build Gate 2 AI/Tier-1 proposals plus declined AI-candidate stand-ins.
+
+        Args:
+            graph_report: Graph remediation convergence result.
+            remaining: Violations still open after remediation.
+
+        Returns:
+            Proposed, declined, and combined proposal lists.
+        """
         ai_built: list[Proposal] = []
         if graph_report.ai_proposals:
             ai_built = self._build_graph_proposals(graph_report.ai_proposals)
         gate2_t1_built: list[Proposal] = []
-        if getattr(graph_report, "tier1_proposals", None):
-            gate2_t1_raw = self._build_tier1_proposals(graph_report.tier1_proposals)
+        tier1_proposals = getattr(graph_report, "tier1_proposals", None)
+        if tier1_proposals:
+            gate2_t1_raw = self._build_tier1_proposals(tier1_proposals)
             for offset, proposal in enumerate(gate2_t1_raw):
                 proposal.id = f"g2-t1-{offset:04d}"
                 proposal.tier = 2
@@ -3001,45 +3199,40 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
             proposed_rule_files,
             start_idx=len(proposed_proposals),
         )
-        all_proposals = proposed_proposals + declined_proposals
+        return proposed_proposals, declined_proposals, proposed_proposals + declined_proposals
 
-        if all_proposals:
-            # Do NOT splice into working_files until Gate 2 approve/decline.
-            for p in proposed_proposals:
-                session.proposals[p.id] = p
-            session.review_declined_proposals = {p.id: p for p in declined_proposals}
-            session.ai_proposals = list(graph_report.ai_proposals) if graph_report.ai_proposals else []
-            session.tier1_proposals = list(getattr(graph_report, "tier1_proposals", None) or [])
-            session.status = AWAITING_APPROVAL
-            yield SessionEvent(
-                proposals=ProposalsReady(
-                    approval_token=_current_approval_token(session),
-                    proposals=all_proposals,
-                    tier=2,
-                    status=session.status,
-                ),
-            )
-        else:
-            # No AI proposals to review — drop any staged unapproved AI/det
-            # progression, then sync working_files from approved snapshots only.
-            _reject_unapproved_graph_progress(graph)
-            originals = session.graph_originals or {}
-            from apme_engine.remediation.graph_engine import splice_modifications  # noqa: PLC0415
+    async def _finalize_ai_gate_without_proposals(
+        self,
+        session: SessionState,
+        graph: ContentGraph,
+    ) -> AsyncIterator[SessionEvent]:
+        """Finish Gate 2 with no proposals, syncing working files from approved snapshots.
 
-            try:
-                patches = splice_modifications(graph, originals)
-            except SpliceConflictError as exc:
-                yield SessionEvent(error=SessionError(code="remediation_failed", message=str(exc)))
-                return
-            _format_spliced_patches(patches, originals, session.temp_dir)
-            _write_patches_to_session(session, patches)
-            if patches:
-                session.pending_file_reassessment = "complete"
-                session.pending_file_patches = list(patches)
-                await _finish_pending_file_reassessment(session)
-            session.status = COMPLETE
-            async for event in self._session_build_result(session):
-                yield event
+        Args:
+            session: Active session state.
+            graph: Remediated content graph.
+
+        Yields:
+            SessionEvent: Session events for the Gate 2 finish.
+        """
+        _reject_unapproved_graph_progress(graph)
+        originals = session.graph_originals or {}
+        from apme_engine.remediation.graph_engine import splice_modifications  # noqa: PLC0415
+
+        try:
+            patches = splice_modifications(graph, originals)
+        except SpliceConflictError as exc:
+            yield SessionEvent(error=SessionError(code="remediation_failed", message=str(exc)))
+            return
+        _format_spliced_patches(patches, originals, session.temp_dir)
+        _write_patches_to_session(session, patches)
+        if patches:
+            session.pending_file_reassessment = "complete"
+            session.pending_file_patches = list(patches)
+            await _finish_pending_file_reassessment(session)
+        session.status = COMPLETE
+        async for event in self._session_build_result(session):
+            yield event
 
     @staticmethod
     def _build_declined_proposals(

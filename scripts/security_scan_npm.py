@@ -320,15 +320,7 @@ def _npm_range_may_resolve_to_vulnerable(range_str: str) -> bool:
         return _npm_wildcard_x_range_may_be_vulnerable(spec)
 
     if " - " in spec:
-        lower_str, upper_str = (part.strip() for part in spec.split(" - ", 1))
-        try:
-            lower = Version(lower_str)
-            upper = Version(upper_str)
-        except InvalidVersion:
-            return False
-        if lower.major > 8 or (lower.major == 8 and lower >= UNDICI_VULN_MAX_EXCLUSIVE):
-            return False
-        return lower < UNDICI_VULN_MAX_EXCLUSIVE and upper >= UNDICI_VULN_MIN
+        return _hyphen_range_may_be_vulnerable(spec)
 
     if spec[0].isdigit():
         try:
@@ -341,75 +333,151 @@ def _npm_range_may_resolve_to_vulnerable(range_str: str) -> bool:
         return compound
 
     if spec.startswith("<"):
-        inclusive = spec.startswith("<=")
-        bound = spec[1 + (1 if inclusive else 0) :].strip()
-        try:
-            upper = Version(bound)
-        except InvalidVersion:
-            return False
-        if inclusive:
-            return upper >= UNDICI_VULN_MIN and UNDICI_VULN_MIN < UNDICI_VULN_MAX_EXCLUSIVE
-        return upper > UNDICI_VULN_MIN
-
+        return _less_than_range_may_be_vulnerable(spec)
     if spec.startswith(">") and not spec.startswith(">="):
-        parts = spec.split()
-        try:
-            lower = Version(parts[0][1:].strip())
-        except InvalidVersion:
-            return False
-        if lower.major > 8 or (lower.major == 8 and lower >= UNDICI_VULN_MAX_EXCLUSIVE):
-            return False
-        if len(parts) >= 2 and parts[1].startswith("<"):
-            upper_inclusive = parts[1].startswith("<=")
-            upper_bound = parts[1][1 + (1 if upper_inclusive else 0) :].strip()
-            try:
-                upper = Version(upper_bound)
-            except InvalidVersion:
-                return False
-            if upper_inclusive:
-                return lower < UNDICI_VULN_MAX_EXCLUSIVE and upper >= UNDICI_VULN_MIN
-            return lower < UNDICI_VULN_MAX_EXCLUSIVE and upper > UNDICI_VULN_MIN
-        return lower < UNDICI_VULN_MAX_EXCLUSIVE
-
+        return _greater_than_range_may_be_vulnerable(spec)
     if spec.startswith("^"):
-        try:
-            base = Version(spec[1:])
-        except InvalidVersion:
-            return False
-        if base.major != 8:
-            return False
-        return base < UNDICI_VULN_MAX_EXCLUSIVE
-
+        return _caret_range_may_be_vulnerable(spec)
     if spec.startswith("~"):
-        try:
-            base = Version(spec[1:])
-        except InvalidVersion:
-            return False
-        if base.major != 8:
-            return False
-        return base < UNDICI_VULN_MAX_EXCLUSIVE
-
+        return _tilde_range_may_be_vulnerable(spec)
     if spec.startswith(">="):
-        parts = spec.split()
+        return _at_least_range_may_be_vulnerable(spec)
+    return False
+
+
+def _hyphen_range_may_be_vulnerable(spec: str) -> bool:
+    """Evaluate a hyphen range (``a - b``) against the vulnerable window.
+
+    Args:
+        spec: Range specifier to evaluate.
+
+    Returns:
+        True if the range can resolve to a vulnerable version.
+    """
+    lower_str, upper_str = (part.strip() for part in spec.split(" - ", 1))
+    try:
+        lower = Version(lower_str)
+        upper = Version(upper_str)
+    except InvalidVersion:
+        return False
+    if lower.major > 8 or (lower.major == 8 and lower >= UNDICI_VULN_MAX_EXCLUSIVE):
+        return False
+    return lower < UNDICI_VULN_MAX_EXCLUSIVE and upper >= UNDICI_VULN_MIN
+
+
+def _less_than_range_may_be_vulnerable(spec: str) -> bool:
+    """Evaluate an upper-bound range (``<x`` / ``<=x``).
+
+    Args:
+        spec: Range specifier to evaluate.
+
+    Returns:
+        True if the range can resolve to a vulnerable version.
+    """
+    inclusive = spec.startswith("<=")
+    bound = spec[1 + (1 if inclusive else 0) :].strip()
+    try:
+        upper = Version(bound)
+    except InvalidVersion:
+        return False
+    if inclusive:
+        return upper >= UNDICI_VULN_MIN and UNDICI_VULN_MIN < UNDICI_VULN_MAX_EXCLUSIVE
+    return upper > UNDICI_VULN_MIN
+
+
+def _lower_with_optional_upper(lower: Version, parts: list[str]) -> bool:
+    """Apply the shared lower-bound plus optional upper-bound comparison.
+
+    Args:
+        lower: Parsed lower-bound version.
+        parts: Whitespace-split range parts; parts[1] may carry an upper bound.
+
+    Returns:
+        True if the bounded window overlaps the vulnerable range.
+    """
+    if lower.major > 8 or (lower.major == 8 and lower >= UNDICI_VULN_MAX_EXCLUSIVE):
+        return False
+    if len(parts) >= 2 and parts[1].startswith("<"):
+        upper_inclusive = parts[1].startswith("<=")
+        upper_bound = parts[1][1 + (1 if upper_inclusive else 0) :].strip()
         try:
-            lower = Version(parts[0][2:])
+            upper = Version(upper_bound)
         except InvalidVersion:
             return False
-        if lower.major > 8 or (lower.major == 8 and lower >= UNDICI_VULN_MAX_EXCLUSIVE):
-            return False
-        if len(parts) >= 2 and parts[1].startswith("<"):
-            upper_inclusive = parts[1].startswith("<=")
-            upper_bound = parts[1][1 + (1 if upper_inclusive else 0) :].strip()
-            try:
-                upper = Version(upper_bound)
-            except InvalidVersion:
-                return False
-            if upper_inclusive:
-                return lower < UNDICI_VULN_MAX_EXCLUSIVE and upper >= UNDICI_VULN_MIN
-            return lower < UNDICI_VULN_MAX_EXCLUSIVE and upper > UNDICI_VULN_MIN
-        return lower < UNDICI_VULN_MAX_EXCLUSIVE
+        if upper_inclusive:
+            return lower < UNDICI_VULN_MAX_EXCLUSIVE and upper >= UNDICI_VULN_MIN
+        return lower < UNDICI_VULN_MAX_EXCLUSIVE and upper > UNDICI_VULN_MIN
+    return lower < UNDICI_VULN_MAX_EXCLUSIVE
 
-    return False
+
+def _greater_than_range_may_be_vulnerable(spec: str) -> bool:
+    """Evaluate an exclusive lower-bound range (``>x`` with optional upper bound).
+
+    Args:
+        spec: Range specifier to evaluate.
+
+    Returns:
+        True if the range can resolve to a vulnerable version.
+    """
+    parts = spec.split()
+    try:
+        lower = Version(parts[0][1:].strip())
+    except InvalidVersion:
+        return False
+    return _lower_with_optional_upper(lower, parts)
+
+
+def _caret_range_may_be_vulnerable(spec: str) -> bool:
+    """Evaluate a caret range (``^x``).
+
+    Args:
+        spec: Range specifier to evaluate.
+
+    Returns:
+        True if the range can resolve to a vulnerable version.
+    """
+    try:
+        base = Version(spec[1:])
+    except InvalidVersion:
+        return False
+    if base.major != 8:
+        return False
+    return base < UNDICI_VULN_MAX_EXCLUSIVE
+
+
+def _tilde_range_may_be_vulnerable(spec: str) -> bool:
+    """Evaluate a tilde range (``~x``).
+
+    Args:
+        spec: Range specifier to evaluate.
+
+    Returns:
+        True if the range can resolve to a vulnerable version.
+    """
+    try:
+        base = Version(spec[1:])
+    except InvalidVersion:
+        return False
+    if base.major != 8:
+        return False
+    return base < UNDICI_VULN_MAX_EXCLUSIVE
+
+
+def _at_least_range_may_be_vulnerable(spec: str) -> bool:
+    """Evaluate an inclusive lower-bound range (``>=x`` with optional upper bound).
+
+    Args:
+        spec: Range specifier to evaluate.
+
+    Returns:
+        True if the range can resolve to a vulnerable version.
+    """
+    parts = spec.split()
+    try:
+        lower = Version(parts[0][2:])
+    except InvalidVersion:
+        return False
+    return _lower_with_optional_upper(lower, parts)
 
 
 def _append_undici_finding(
