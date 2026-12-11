@@ -10,7 +10,10 @@ Assess project health through the APME MCP server. Keep this workflow read-only.
 
 ## Workflow
 
-1. Call `list_projects`.
+1. Call `list_projects`, paging with increasing `offset` until the target
+   project appears or every page has been returned — registration beyond the
+   first page (50 records by default) is still registered. Only conclude the
+   project is not registered after exhausting all pages.
 2. If the target project is not registered, ask for its repository URL and name. Call `create_project` only after the user explicitly requests project setup. Never invent repository credentials.
 3. Call `start_project_scan` for the selected project.
 4. Call `wait_for_operation` until the scan reaches `completed`, `failed`, `cancelled`, `expired`, or `pr_submitted`, or the wait limit is reached. If it times out, report the operation ID and continue with `get_operation`.
