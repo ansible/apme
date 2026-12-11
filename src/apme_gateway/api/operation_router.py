@@ -421,7 +421,10 @@ async def approve_proposals(project_id: str, body: ApproveRequest) -> dict[str, 
         Confirmation message.
 
     Raises:
-        HTTPException: 404 if no operation, 409 if not in awaiting_approval.
+        HTTPException: 404 if no operation, 409 if not in awaiting_approval,
+            if the decision was already submitted, or if the approval
+            references a superseded proposal round (stale gate id, or every
+            named proposal id is from another round).
     """
     registry = get_operation_registry()
     state = registry.get_by_project(project_id)
@@ -470,6 +473,14 @@ async def approve_proposals(project_id: str, body: ApproveRequest) -> dict[str, 
             )
         # Preserve offered order; only ids that were actually presented this round.
         approved = [pid for pid in offered if pid in approved_set]
+        if approved_set and not approved:
+            # Every named id belongs to a different round: the caller is acting
+            # on a superseded proposal set. Without the gate id they omitted,
+            # this would silently decline the currently-open round.
+            raise HTTPException(
+                status_code=409,
+                detail="Approval superseded by newer proposals",
+            )
 
         async with get_session() as db:
             await commit_gate_decisions(
