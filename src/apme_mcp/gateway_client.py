@@ -13,8 +13,10 @@ import httpx
 _SECRET_FIELDS = frozenset({"token", "scm_token", "requirements_token", "password", "secret", "api_key"})
 # Matches a scheme://...@ userinfo prefix up to the final ``@`` before the host,
 # so passwords containing ``@`` are redacted whole (a first-``@`` match would
-# leak the password tail). The lookahead stops at the host boundary.
-_EMBEDDED_CREDENTIALS = re.compile(r"(?<=://)[^/\s\"']*@(?=[^/@\s\"']*(?:/|$))")
+# leak the password tail). The lookahead stops at the host boundary, which
+# ends at a path slash, a closing quote (Gateway validation messages quote
+# URLs with ``!r``), or the end of the string.
+_EMBEDDED_CREDENTIALS = re.compile(r"(?<=://)[^/\s\"']*@(?=[^/@\s\"']*(?:[\"'/]|$))")
 
 
 def strip_url_credentials(url: str) -> str:

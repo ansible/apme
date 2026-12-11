@@ -126,6 +126,48 @@ async def test_client_scrubs_password_with_at_sign_in_embedded_url() -> None:
     assert "[REDACTED]@galaxy.example.com" in str(error.value)
 
 
+@pytest.mark.asyncio
+async def test_client_scrubs_quoted_url_without_path() -> None:
+    # The Gateway quotes URLs with ``!r`` in validation messages, so a URL
+    # with no path ends at the closing quote; that quote must bound the host
+    # or the userinfo escapes redaction. Passwords containing ``@`` must
+    # still be redacted whole in the same position.
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            422,
+            json={
+                "detail": [
+                    {
+                        "loc": ["body", "url"],
+                        "type": "value_error",
+                        "msg": "Galaxy server URL must not embed userinfo credentials: "
+                        "'https://ci:hunter2@galaxy.example.com'",
+                    },
+                    {
+                        "loc": ["body", "url"],
+                        "type": "value_error",
+                        "msg": "Galaxy server URL must not embed userinfo credentials: "
+                        "'https://user:p@ss@galaxy.example.com'",
+                    },
+                ]
+            },
+            request=request,
+        )
+
+    async with GatewayClient(
+        "http://127.0.0.1", httpx.AsyncClient(base_url="http://127.0.0.1", transport=httpx.MockTransport(handler))
+    ) as client:
+        with pytest.raises(GatewayError) as error:
+            await client.post("/api/v1/settings/galaxy-servers", {"url": "https://galaxy.example.com"})
+    messages = [entry["msg"] for entry in error.value.detail["detail"]]
+    assert "hunter2" not in str(error.value)
+    assert "p@ss" not in str(error.value)
+    assert "ss@" not in str(error.value)
+    assert "[REDACTED]@galaxy.example.com" in messages[0]
+    assert "[REDACTED]@galaxy.example.com" in messages[1]
+
+
 @pytest.mark.parametrize(
     ("url", "expected"),
     [
