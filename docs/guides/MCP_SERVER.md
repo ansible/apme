@@ -183,19 +183,37 @@ the first page of registrations.
    discarding an existing draft). The server always forces
    `assess_pause=true` and `interactive=true`, so every proposal round pauses
    at an approval gate instead of auto-applying deterministic Tier 1 fixes.
-2. `begin_remediate`
-3. `get_proposals` (waits for `ProposalsReady`; returns `proposals_pending=true` if timeout expires)
-4. `update_draft_proposals` for working-set changes
-5. `approve_proposals` with explicit proposal IDs and any required approval gate
-6. `escalate_ai` with explicit paths and rule IDs when needed. If escalation
-   produces proposals, Engine pauses at a new approval gate: repeat
-   `get_proposals`, review the new proposals, and `approve_proposals` for that
-   gate. Do not call `wait_for_operation` while an approval gate is open —
-   `wait_for_operation` only returns on terminal statuses, and the Gateway
-   approval timeout eventually declines unreviewed proposals. Proceed to
-   waiting only when no further approval is required.
-7. `wait_for_operation`
-8. `submit_remediation` with `create_pr=true` only when pull-request creation is
+2. Poll `get_operation` until the operation reports `status=assessed` before
+   calling `begin_remediate` — the assessment phase keeps running in the
+   background after `start_remediation` returns, and `begin_remediate`
+   rejects with 409 while the status is still `running`. Poll with a short
+   interval under an overall deadline, and stop early if the operation
+   reaches a terminal status (`failed`, `cancelled`, `expired`) — report the
+   error details from the snapshot instead of continuing. Do not use
+   `wait_for_operation` for this wait: it only returns on terminal statuses
+   and would miss the `assessed` pause entirely.
+3. `begin_remediate`
+4. `get_proposals` (waits for `ProposalsReady`; returns `proposals_pending=true` if timeout expires)
+5. `update_draft_proposals` for working-set changes
+6. `approve_proposals` with explicit proposal IDs and the current
+   `approval_gate_id` from `get_proposals`, so a decision scoped to a
+   superseded round is rejected with 409 instead of declining the open one
+7. `escalate_ai` with explicit paths and rule IDs when needed. When AI
+   remediation is enabled and candidates remain after the Tier 1 approval,
+   the operation pauses in `status=awaiting_ai_triage` and waits for this
+   call — poll `get_operation` for that status, then send the explicit
+   selections (each target is a `path` plus its `rule_ids`), or an empty
+   `targets` list to skip AI triage for this round. Do not let the pause sit
+   until the Gateway's escalate timeout: when it expires the Gateway
+   escalates **all** remaining candidates without the host's selections. If
+   escalation produces proposals, Engine pauses at a new approval gate:
+   repeat `get_proposals`, review the new proposals, and `approve_proposals`
+   for that gate. Do not call `wait_for_operation` while an approval gate is
+   open — `wait_for_operation` only returns on terminal statuses, and the
+   Gateway approval timeout eventually declines unreviewed proposals.
+   Proceed to waiting only when no further approval is required.
+8. `wait_for_operation`
+9. `submit_remediation` with `create_pr=true` only when pull-request creation is
    explicitly intended
 
 The adapter never infers approval, silently approves omitted proposals, or

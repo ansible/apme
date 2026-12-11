@@ -178,6 +178,68 @@ async def test_approve_rejects_second_submit_after_first_succeeds(client: AsyncC
     assert gate.future.result() == ["t1-aaa"]
 
 
+async def test_approve_rejects_fully_stale_decision_set(client: AsyncClient) -> None:
+    """Approving only foreign ids cannot decline the currently-open round.
+
+    A request whose named ids intersect the offered set keeps the legacy
+    ignore-unknown behavior (ADR-060), but a decision set from a superseded
+    round must 409 instead of silently declining every live proposal.
+
+    Args:
+        client: Async HTTPX test client.
+    """
+    project_id = "proj-lifecycle-stale-set"
+    state = await _setup_awaiting_approval(
+        project_id=project_id,
+        scan_id="scan-stale-set",
+        operation_id="op-stale-set",
+    )
+    gate = state.approval_gate
+    assert gate is not None
+
+    stale = await client.post(
+        _operation_url(project_id, "/approve"),
+        json={"approved_ids": ["t0-gone"]},
+    )
+    assert stale.status_code == 409
+    assert stale.json()["detail"] == "Approval superseded by newer proposals"
+    assert not gate.future.done()
+
+
+async def test_operation_snapshot_separates_round_identity_from_openness(client: AsyncClient) -> None:
+    """Snapshots keep the gate id after resolution and report openness separately.
+
+    ``approval_gate_id`` identifies the approval round even once ``POST
+    /approve`` has resolved it, so clients can scope decisions (and stale
+    submissions still 409); ``approval_gate_open`` is the readiness signal.
+
+    Args:
+        client: Async HTTPX test client.
+    """
+    project_id = "proj-lifecycle-snapshot-identity"
+    state = await _setup_awaiting_approval(
+        project_id=project_id,
+        scan_id="scan-snapshot-identity",
+        operation_id="op-snapshot-identity",
+    )
+    gate = state.approval_gate
+    assert gate is not None
+
+    before = state.to_snapshot()
+    assert before["approval_gate_id"] == gate.gate_id
+    assert before["approval_gate_open"] is True
+
+    resp = await client.post(
+        _operation_url(project_id, "/approve"),
+        json={"approved_ids": ["t1-aaa"], "approval_gate_id": gate.gate_id},
+    )
+    assert resp.status_code == 200
+
+    after = state.to_snapshot()
+    assert after["approval_gate_id"] == gate.gate_id
+    assert after["approval_gate_open"] is False
+
+
 async def test_set_proposals_retires_pending_gate() -> None:
     """A superseding proposals event resolves the previous gate with []."""
     registry = get_operation_registry()
@@ -803,3 +865,30 @@ async def test_finding_events_match_shared_ui_contract() -> None:
     snapshot = state.to_snapshot()
     assert snapshot["findings"] == expected[0]["data"]["findings"]
     assert snapshot["ai_triage_candidates"] == expected[1]["data"]["candidates"]
+
+
+async def test_proposals_event_carries_gate_open_marker() -> None:
+    """The proposals SSE event reports the approval round id and its openness."""
+    registry = get_operation_registry()
+    state = registry.create(
+        operation_id="op-gate-open",
+        project_id="proj-gate-open",
+        scan_id="scan-gate-open",
+        scan_type="remediate",
+    )
+    events = registry.subscribe(state.operation_id)
+    assert events is not None
+    await registry.set_proposals(
+        state.operation_id,
+        [Proposal(id="t1-aaa", rule_id="L001", file="a.yml")],
+    )
+    gate = state.approval_gate
+    assert gate is not None
+    payload = None
+    while not events.empty():
+        event = events.get_nowait()
+        if event["event"] == "proposals":
+            payload = event["data"]
+    assert payload is not None
+    assert payload["approval_gate_id"] == gate.gate_id
+    assert payload["approval_gate_open"] is True

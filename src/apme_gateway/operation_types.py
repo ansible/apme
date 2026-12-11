@@ -356,11 +356,13 @@ class OperationState:
             data["operation_budget_seconds"] = self.operation_budget_seconds
         if self.clone_commit:
             data["clone_commit"] = self.clone_commit
-        if self.approval_gate is not None and not self.approval_gate.future.done():
-            # Report the gate only while it can still be approved: ``POST /approve``
-            # resolves the future before ``approval_ack`` transitions the status,
-            # and a resolved gate must not read as an open approval round.
+        if self.approval_gate is not None:
+            # The gate id identifies the approval round even after ``POST /approve``
+            # resolves it (Engine acknowledges asynchronously), so clients can
+            # scope their decisions and a stale submission still 409s. Readiness
+            # is reported separately by ``approval_gate_open``.
             data["approval_gate_id"] = self.approval_gate.gate_id
+            data["approval_gate_open"] = not self.approval_gate.future.done()
         return data
 
 

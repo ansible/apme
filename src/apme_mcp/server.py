@@ -130,12 +130,14 @@ def _proposals_ready(snapshot: dict[str, Any]) -> bool:
     """Return whether the snapshot state ends the proposal wait.
 
     A round is ready when the operation pauses at an open approval gate
-    (``approval_gate_id`` present) or reaches a terminal status. The status
+    (``approval_gate_open`` true) or reaches a terminal status. The status
     alone is not sufficient: after ``POST /approve`` resolves the gate the
     operation stays ``awaiting_approval`` until Engine acknowledges, and a
     non-empty proposal list can also outlive its round while the Gateway
     applies an approved one — reporting either as ready would hand the
-    caller a stale or already-approved round.
+    caller a stale or already-approved round. ``approval_gate_id`` carries
+    only the round identity (it survives resolution so approvals can be
+    scoped), so it must not be used as the readiness signal.
 
     Args:
         snapshot: Operation snapshot or event payload.
@@ -146,7 +148,7 @@ def _proposals_ready(snapshot: dict[str, Any]) -> bool:
     status = snapshot.get("status")
     if status in _TERMINAL_STATUSES:
         return True
-    return snapshot.get("approval_gate_id") is not None
+    return bool(snapshot.get("approval_gate_open"))
 
 
 def _sanitize_project(record: Any) -> Any:
@@ -167,6 +169,30 @@ def _sanitize_project(record: Any) -> Any:
     if isinstance(repo_url, str):
         return {**record, "repo_url": strip_url_credentials(repo_url)}
     return record
+
+
+def _sanitize_galaxy_servers(payload: Any) -> Any:
+    """Return Galaxy server records with credentials stripped from ``auth_url``.
+
+    The Gateway validates ``url`` against embedded userinfo but stores
+    ``auth_url`` exactly as submitted, and OIDC token endpoints frequently
+    embed ``client_id:client_secret`` — those must not reach the MCP host.
+
+    Args:
+        payload: Decoded list of Galaxy server records, a single record, or
+            any other JSON value.
+
+    Returns:
+        The records with sanitized ``auth_url`` values; other values unchanged.
+    """
+    if isinstance(payload, list):
+        return [_sanitize_galaxy_servers(item) for item in payload]
+    if not isinstance(payload, dict):
+        return payload
+    auth_url = payload.get("auth_url")
+    if isinstance(auth_url, str) and auth_url:
+        return {**payload, "auth_url": strip_url_credentials(auth_url)}
+    return payload
 
 
 @mcp.tool()
@@ -247,9 +273,10 @@ async def list_galaxy_servers() -> Any:
     """List configured Galaxy servers.
 
     Returns:
-        Gateway Galaxy server settings.
+        Gateway Galaxy server settings with credentials stripped from
+        ``auth_url``.
     """
-    return await _call("GET", "/api/v1/settings/galaxy-servers")
+    return _sanitize_galaxy_servers(await _call("GET", "/api/v1/settings/galaxy-servers"))
 
 
 @mcp.tool()
@@ -270,12 +297,13 @@ async def create_galaxy_server(
         validate_certs: Optional TLS certificate validation override.
 
     Returns:
-        The created Galaxy server settings.
+        The created Galaxy server settings with credentials stripped from
+        ``auth_url``.
     """
     payload: dict[str, Any] = {"name": name, "url": url, "token": token, "auth_url": auth_url}
     if validate_certs is not None:
         payload["validate_certs"] = validate_certs
-    return await _call("POST", "/api/v1/settings/galaxy-servers", payload)
+    return _sanitize_galaxy_servers(await _call("POST", "/api/v1/settings/galaxy-servers", payload))
 
 
 @mcp.tool()
@@ -551,6 +579,7 @@ async def get_proposals(project_id: str, timeout_seconds: int = 30) -> Any:
             "status": snapshot.get("status"),
             "proposals": proposals,
             "approval_gate_id": snapshot.get("approval_gate_id"),
+            "approval_gate_open": snapshot.get("approval_gate_open"),
             "proposals_pending": pending,
         }
 
@@ -632,7 +661,10 @@ async def approve_proposals(project_id: str, approved_ids: list[str], approval_g
     Args:
         project_id: Project identifier.
         approved_ids: Proposal IDs to approve.
-        approval_gate_id: Optional approval gate identifier.
+        approval_gate_id: Optional approval gate identifier. Pass the
+            ``approval_gate_id`` from the current ``get_proposals`` result to
+            scope the decision to that round; the Gateway then rejects
+            superseded rounds with 409 instead of declining the open one.
 
     Returns:
         Gateway operation metadata.

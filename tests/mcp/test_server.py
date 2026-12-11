@@ -49,6 +49,7 @@ async def test_tools_cover_project_and_remediation_routes(monkeypatch: pytest.Mo
         "status": "completed",
         "proposals": [{"id": "p-1"}],
         "approval_gate_id": None,
+        "approval_gate_open": None,
         "proposals_pending": False,
     }
     await server.begin_remediate("project-1")
@@ -565,6 +566,7 @@ async def test_get_proposals_reports_pending_when_gateway_unreachable(
         "status": "assessed",
         "proposals": [],
         "approval_gate_id": None,
+        "approval_gate_open": None,
         "proposals_pending": True,
     }
 
@@ -613,6 +615,7 @@ async def test_get_proposals_handles_stream_error_status(monkeypatch: pytest.Mon
         "status": "assessed",
         "proposals": [],
         "approval_gate_id": None,
+        "approval_gate_open": None,
         "proposals_pending": True,
     }
 
@@ -631,7 +634,8 @@ async def test_get_proposals_waits_for_proposals_ready(monkeypatch: pytest.Monke
         async def aiter_lines(self) -> Any:
             for line in (
                 "event: proposals",
-                'data: {"status":"awaiting_approval","proposals":[{"id":"p-1"}],"approval_gate_id":"g-1"}',
+                'data: {"status":"awaiting_approval","proposals":[{"id":"p-1"}],'
+                '"approval_gate_id":"g-1","approval_gate_open":true}',
                 "",
             ):
                 yield line
@@ -661,6 +665,7 @@ async def test_get_proposals_waits_for_proposals_ready(monkeypatch: pytest.Monke
         "status": "awaiting_approval",
         "proposals": [{"id": "p-1"}],
         "approval_gate_id": "g-1",
+        "approval_gate_open": True,
         "proposals_pending": False,
     }
 
@@ -671,16 +676,17 @@ async def test_get_proposals_not_ready_after_approval_submitted(
 ) -> None:
     # A resolved gate with lingering ``awaiting_approval`` status stays pending:
     # ``POST /approve`` resolves the gate before Engine's ``approval_ack`` moves
-    # the operation to ``applying``; the snapshot omits ``approval_gate_id``
-    # once the gate is resolved, so the already-approved round must not read
-    # as ready.
+    # the operation to ``applying``. The snapshot keeps the round's
+    # ``approval_gate_id`` (identity) but reports ``approval_gate_open=false``,
+    # so the already-approved round must not read as ready.
 
     async def fake_call(method: str, path: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
         return {
             "operation_id": "op-1",
             "status": "awaiting_approval",
             "proposals": [{"id": "approved-1"}],
-            "approval_gate_id": None,
+            "approval_gate_id": "g-1",
+            "approval_gate_open": False,
         }
 
     class FakeResponse:
@@ -721,7 +727,8 @@ async def test_get_proposals_not_ready_after_approval_submitted(
         "operation_id": "op-1",
         "status": "awaiting_approval",
         "proposals": [{"id": "approved-1"}],
-        "approval_gate_id": None,
+        "approval_gate_id": "g-1",
+        "approval_gate_open": False,
         "proposals_pending": True,
     }
 
@@ -841,6 +848,7 @@ async def test_get_proposals_not_ready_while_applying_previous_round(
             "status": "applying",
             "proposals": [{"id": "stale-1"}],
             "approval_gate_id": None,
+            "approval_gate_open": None,
         }
 
     class FakeResponse:
@@ -882,6 +890,7 @@ async def test_get_proposals_not_ready_while_applying_previous_round(
         "status": "applying",
         "proposals": [{"id": "stale-1"}],
         "approval_gate_id": None,
+        "approval_gate_open": None,
         "proposals_pending": True,
     }
 
@@ -906,7 +915,7 @@ async def test_get_proposals_ready_from_opening_stream_snapshot(
             for line in (
                 "event: snapshot",
                 'data: {"operation_id":"op-1","status":"awaiting_approval",'
-                '"proposals":[{"id":"p-1"}],"approval_gate_id":"g-1"}',
+                '"proposals":[{"id":"p-1"}],"approval_gate_id":"g-1","approval_gate_open":true}',
                 "",
             ):
                 yield line
@@ -937,6 +946,7 @@ async def test_get_proposals_ready_from_opening_stream_snapshot(
         "status": "awaiting_approval",
         "proposals": [{"id": "p-1"}],
         "approval_gate_id": "g-1",
+        "approval_gate_open": True,
         "proposals_pending": False,
     }
 
@@ -963,7 +973,7 @@ async def test_get_proposals_stream_rebinds_to_current_operation(
                 'data: {"operation_id":"op-b","status":"assessed","proposals":[]}',
                 "",
                 "event: proposals",
-                'data: {"proposals":[{"id":"p-b"}],"approval_gate_id":"g-b"}',
+                'data: {"proposals":[{"id":"p-b"}],"approval_gate_id":"g-b","approval_gate_open":true}',
                 "",
             ):
                 yield line
@@ -993,6 +1003,7 @@ async def test_get_proposals_stream_rebinds_to_current_operation(
     assert result["operation_id"] == "op-b"
     assert result["proposals"] == [{"id": "p-b"}]
     assert result["approval_gate_id"] == "g-b"
+    assert result["approval_gate_open"] is True
     assert result["proposals_pending"] is False
 
 
@@ -1009,6 +1020,7 @@ async def test_get_proposals_initial_read_bounded_by_deadline(monkeypatch: pytes
         "status": None,
         "proposals": [],
         "approval_gate_id": None,
+        "approval_gate_open": None,
         "proposals_pending": True,
     }
 
@@ -1104,3 +1116,57 @@ async def test_start_remediation_forces_assess_pause_and_interactive(
         assert payload is not None
         assert payload["options"]["assess_pause"] is True
         assert payload["options"]["interactive"] is True
+
+
+@pytest.mark.asyncio
+async def test_list_galaxy_servers_strips_auth_url_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def fake_call(method: str, path: str, payload: dict[str, Any] | None = None) -> Any:
+        return [
+            {
+                "id": "gs-1",
+                "name": "community",
+                "url": "https://galaxy.example/api/",
+                "auth_url": "https://client:secret@sso.example/oauth2/token",
+                "has_token": True,
+                "validate_certs": True,
+            },
+            {
+                "id": "gs-2",
+                "name": "bare",
+                "url": "https://galaxy2.example/api/",
+                "auth_url": "",
+            },
+        ]
+
+    monkeypatch.setattr(server, "_call", fake_call)
+
+    servers = await server.list_galaxy_servers()
+    assert servers[0]["auth_url"] == "https://sso.example/oauth2/token"
+    assert servers[1]["auth_url"] == ""
+    assert "client:secret" not in str(servers)
+
+
+@pytest.mark.asyncio
+async def test_create_galaxy_server_strips_auth_url_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
+    captured: list[dict[str, Any] | None] = []
+
+    async def fake_call(method: str, path: str, payload: dict[str, Any] | None = None) -> Any:
+        captured.append(payload)
+        return {
+            "id": "gs-3",
+            "name": "private",
+            "url": "https://galaxy.internal/api/",
+            "auth_url": "https://id:secret@idp.internal/token",
+        }
+
+    monkeypatch.setattr(server, "_call", fake_call)
+
+    created = await server.create_galaxy_server(
+        "private",
+        "https://galaxy.internal/api/",
+        auth_url="https://id:secret@idp.internal/token",
+    )
+    # The setup route still receives the credential; the host does not.
+    assert captured[0] is not None
+    assert captured[0]["auth_url"] == "https://id:secret@idp.internal/token"
+    assert created["auth_url"] == "https://idp.internal/token"

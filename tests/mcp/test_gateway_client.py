@@ -137,7 +137,25 @@ async def test_client_scrubs_password_with_at_sign_in_embedded_url() -> None:
         ("https://user:p%40ss@example.com/repo.git", "https://example.com/repo.git"),
         ("https://user:p@ss@example.com/org/repo.git", "https://example.com/org/repo.git"),
         ("https://user:p@ss@example.com:8443/org/repo.git", "https://example.com:8443/org/repo.git"),
+        # Malformed URLs (unterminated IPv6 literal) cannot be parsed safely;
+        # the stored value may embed credentials, so it is replaced whole.
+        ("https://user:pass@[::1/repo.git", "[REDACTED]"),
+        ("https://user:pass@bad@example.com:8443/x", "https://example.com:8443/x"),
     ],
 )
 def test_strip_url_credentials(url: str, expected: str) -> None:
     assert strip_url_credentials(url) == expected
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://[::1/repo.git",
+        "http://[fe80::1%zone/path",
+    ],
+)
+def test_strip_url_credentials_malformed_url_returns_placeholder(url: str) -> None:
+    # urlsplit raises ValueError for these; the placeholder must be returned
+    # even when no credentials are visible, since the raw value cannot be
+    # inspected safely.
+    assert strip_url_credentials(url) == "[REDACTED]"

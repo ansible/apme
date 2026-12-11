@@ -23,14 +23,25 @@ def strip_url_credentials(url: str) -> str:
     Credential-free URLs are returned unchanged, including ports and IPv6
     hosts. Credentials are removed by splitting the netloc at its final
     ``@``, so URLs whose userinfo itself contains ``@`` are still handled.
+    URLs that fail RFC 3986 parsing entirely (for example unterminated
+    IPv6 literals) cannot be inspected safely — the stored value may still
+    embed credentials — so a fixed placeholder is returned instead of the
+    original.
 
     Args:
         url: Absolute URL that may embed ``user:pass@`` userinfo.
 
     Returns:
-        The URL with any userinfo prefix removed from the netloc.
+        The URL with any userinfo prefix removed from the netloc, or
+        ``[REDACTED]`` when the URL is too malformed to parse.
     """
-    parts = urlsplit(url)
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        # urlsplit raises ValueError for malformed netlocs (invalid IPv6
+        # literals, NFKC-normalizable characters, ...). Never echo the
+        # original: it may contain credentials.
+        return "[REDACTED]"
     if "@" not in parts.netloc:
         return url
     return urlunsplit((parts.scheme, parts.netloc.rpartition("@")[2], parts.path, parts.query, parts.fragment))
