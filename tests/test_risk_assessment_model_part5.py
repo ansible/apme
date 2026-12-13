@@ -9,19 +9,13 @@ from unittest.mock import patch
 
 import pytest
 
-from apme_engine.engine.findings import Findings
 from apme_engine.engine.models import (
-    Collection,
     ExecutableType,
     Module,
     ObjectList,
-    Role,
-    Task,
-    TaskFile,
     YAMLDict,
 )
 from apme_engine.engine.risk_assessment_model import (
-    RAMClient,
     _path_to_collection_name,
     _path_to_reversed_version_num,
     _version_to_num,
@@ -30,134 +24,12 @@ from apme_engine.engine.risk_assessment_model import (
     role_index_name,
     taskfile_index_name,
 )
-
-
-def _make_module(
-    name: str = "mymod",
-    fqcn: str = "ns.coll.mymod",
-    defined_in: str = "lib/mymod.py",
-    collection: str = "ns.coll",
-) -> Module:
-    """Build a minimal Module for registrar and search tests.
-
-    Args:
-        name: Short module name.
-        fqcn: Fully qualified module name.
-        defined_in: Path where the module is defined.
-        collection: Collection the module belongs to.
-
-    Returns:
-        Configured Module instance.
-    """
-    mod = Module(name=name, fqcn=fqcn, collection=collection, defined_in=defined_in)
-    mod.key = "module collection:" + collection + "#module:" + fqcn
-    return mod
-
-
-def _make_role(
-    name: str = "myrole",
-    fqcn: str = "ns.coll.myrole",
-    defined_in: str = "roles/myrole",
-    collection: str = "ns.coll",
-) -> Role:
-    """Build a minimal Role for registrar and search tests.
-
-    Args:
-        name: Role name.
-        fqcn: Fully qualified role name.
-        defined_in: Path where the role is defined.
-        collection: Collection the role belongs to.
-
-    Returns:
-        Configured Role instance.
-    """
-    role = Role(name=name, fqcn=fqcn, defined_in=defined_in, collection=collection)
-    role.key = "role collection:" + collection + "#role:" + fqcn
-    return role
-
-
-def _make_taskfile(taskfile_key: str = "taskfile collection:ns.coll#taskfile:tasks/main.yml") -> TaskFile:
-    """Build a minimal TaskFile with the given key.
-
-    Args:
-        taskfile_key: Full taskfile key string.
-
-    Returns:
-        Configured TaskFile instance.
-    """
-    taskfile = TaskFile(name="main.yml", defined_in="tasks/main.yml", key=taskfile_key)
-    return taskfile
-
-
-def _make_task(
-    task_key: str = "task collection:ns.coll#task:[0]",
-    task_name: str = "do thing",
-    executable: str = "ns.coll.mymod",
-    executable_type: str = "Module",
-    defined_in: str = "tasks/main.yml",
-) -> Task:
-    """Build a minimal Task for search tests.
-
-    Args:
-        task_key: Full task key string.
-        task_name: Human-readable task name.
-        executable: Executable reference (module/role/taskfile).
-        executable_type: One of Module, Role, TaskFile, or unknown.
-        defined_in: Path where the task is defined.
-
-    Returns:
-        Configured Task instance.
-    """
-    task = Task(name=task_name, executable=executable, executable_type=executable_type, defined_in=defined_in)
-    task.key = task_key
-    return task
-
-
-def _make_collection(collection_name: str = "ns.coll") -> Collection:
-    """Build a minimal Collection with the given name.
-
-    Args:
-        collection_name: Collection name.
-
-    Returns:
-        Configured Collection instance.
-    """
-    coll = Collection(name=collection_name)
-    coll.key = "collection collection:" + collection_name
-    return coll
-
-
-def _make_findings(
-    type_name: str = "collection",
-    target_name: str = "ns.coll",
-    version: str = "1.0.0",
-    hash_value: str = "abc123",
-) -> Findings:
-    """Build Findings with standard metadata and empty definitions.
-
-    Args:
-        type_name: Load type string.
-        target_name: Target name string.
-        version: Target version string.
-        hash_value: Target content hash string.
-
-    Returns:
-        Findings instance with metadata set.
-    """
-    meta: YAMLDict = {"type": type_name, "name": target_name, "version": version, "hash": hash_value}
-    return Findings(metadata=meta, root_definitions=cast(YAMLDict, {"definitions": {}, "mappings": {}}))
-
-
-def _make_client(root: Path) -> RAMClient:
-    """Build a RAMClient rooted at the given directory.
-
-    Args:
-        root: Root directory for RAM data files.
-
-    Returns:
-        RAMClient with empty indices.
-    """
-    return RAMClient(root_dir=str(root))
+from tests.support.risk_assessment_builders import (
+    build_client,
+    build_findings,
+    build_module,
+    build_task,
+)
 
 
 def test_search_task_empty_name_never_fuzzy_matches(tmp_path: Path) -> None:
@@ -166,11 +38,11 @@ def test_search_task_empty_name_never_fuzzy_matches(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
+    client = build_client(tmp_path)
     info = cast(YAMLDict, {"type": "collection", "name": "ns.coll", "version": "1", "hash": "h"})
-    task = _make_task(task_key="k6", task_name="", executable_type="")
+    task = build_task(task_key="k6", task_name="", executable_type="")
     task.name = ""
-    findings = _make_findings()
+    findings = build_findings()
     findings.root_definitions = cast(YAMLDict, {"definitions": cast(YAMLDict, {"tasks": [task]})})
     with (
         patch("apme_engine.engine.risk_assessment_model.os.path.exists") as mock_exists,
@@ -188,9 +60,9 @@ def test_search_task_findings_cache_and_skips(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
+    client = build_client(tmp_path)
     info = cast(YAMLDict, {"type": "collection", "name": "ns.coll", "version": "1", "hash": "h"})
-    task = _make_task(task_key="k7", executable_type="")
+    task = build_task(task_key="k7", executable_type="")
     findings_path = os.path.join(str(tmp_path), "collections", "findings", "ns.coll", "1", "h", "findings.json")
     client.findings_cache[findings_path] = cast(object, {"tasks": ["junk", task]})  # type: ignore[assignment]
     with patch("apme_engine.engine.risk_assessment_model.os.path.exists") as mock_exists:
@@ -199,7 +71,7 @@ def test_search_task_findings_cache_and_skips(tmp_path: Path) -> None:
             result = client.search_task("k7", is_key=True, content_info=info)
     assert mock_load.call_count == 0
     assert len(result) == 1
-    client2 = _make_client(tmp_path)
+    client2 = build_client(tmp_path)
     client2.findings_cache[findings_path] = client.findings_cache[findings_path]
     with (
         patch("apme_engine.engine.risk_assessment_model.os.path.exists") as mock_exists2,
@@ -216,11 +88,11 @@ def test_search_task_max_match_and_falsy_child(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
+    client = build_client(tmp_path)
     info = cast(YAMLDict, {"type": "collection", "name": "ns.coll", "version": "1", "hash": "h"})
-    task_one = _make_task(task_key="dup", task_name="n", executable_type="")
-    task_two = _make_task(task_key="dup", task_name="n", executable_type="")
-    findings = _make_findings()
+    task_one = build_task(task_key="dup", task_name="n", executable_type="")
+    task_two = build_task(task_key="dup", task_name="n", executable_type="")
+    findings = build_findings()
     findings.root_definitions = cast(YAMLDict, {"definitions": cast(YAMLDict, {"tasks": [task_one, task_two]})})
     with (
         patch("apme_engine.engine.risk_assessment_model.os.path.exists") as mock_exists,
@@ -230,9 +102,9 @@ def test_search_task_max_match_and_falsy_child(tmp_path: Path) -> None:
         mock_load.return_value = findings
         result = client.search_task("dup", is_key=True, content_info=info, max_match=1)
     assert len(result) == 1
-    client2 = _make_client(tmp_path)
-    task_three = _make_task(task_key="k8", executable="m", executable_type=ExecutableType.MODULE_TYPE)
-    findings2 = _make_findings()
+    client2 = build_client(tmp_path)
+    task_three = build_task(task_key="k8", executable="m", executable_type=ExecutableType.MODULE_TYPE)
+    findings2 = build_findings()
     findings2.root_definitions = cast(YAMLDict, {"definitions": cast(YAMLDict, {"tasks": [task_three]})})
     with (
         patch("apme_engine.engine.risk_assessment_model.os.path.exists") as mock_exists2,
@@ -253,7 +125,7 @@ def test_search_action_group_max_zero(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
+    client = build_client(tmp_path)
     assert client.search_action_group("group/aws", max_match=0) == []
 
 
@@ -263,7 +135,7 @@ def test_search_action_group_miss(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
+    client = build_client(tmp_path)
     assert client.search_action_group("group/missing") == []
 
 
@@ -273,7 +145,7 @@ def test_search_action_group_hit(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
+    client = build_client(tmp_path)
     entry = cast(YAMLDict, {"group_name": "group/aws"})
     client.action_group_index = cast(YAMLDict, {"group/aws": [entry]})
     assert client.search_action_group("group/aws") == [entry]
@@ -285,7 +157,7 @@ def test_search_action_group_max_match_slice(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
+    client = build_client(tmp_path)
     one = cast(YAMLDict, {"group_name": "a"})
     two = cast(YAMLDict, {"group_name": "b"})
     three = cast(YAMLDict, {"group_name": "c"})
@@ -300,8 +172,8 @@ def test_get_object_by_key_hit(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
-    mod = _make_module()
+    client = build_client(tmp_path)
+    mod = build_module()
     obj_list = ObjectList(items=[mod])
     obj_list.update_dict()
     coll_path = os.path.join(str(tmp_path), "collections", "findings", "ns.coll", "1.0", "h", "root", "modules.json")
@@ -323,8 +195,8 @@ def test_get_object_by_key_miss(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
-    mod = _make_module()
+    client = build_client(tmp_path)
+    mod = build_module()
     with (
         patch("apme_engine.engine.risk_assessment_model.safe_glob") as mock_glob,
         patch("apme_engine.engine.risk_assessment_model.ObjectList.from_json") as mock_from,
@@ -340,8 +212,8 @@ def test_get_object_by_key_role_path(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
-    mod = _make_module()
+    client = build_client(tmp_path)
+    mod = build_module()
     obj_list = ObjectList(items=[mod])
     obj_list.update_dict()
     role_path = os.path.join(str(tmp_path), "roles", "findings", "myrole", "1.0", "h", "root", "modules.json")
@@ -361,9 +233,9 @@ def test_get_object_by_key_find_miss_in_file(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
-    mod = _make_module()
-    other = _make_module(name="other", fqcn="ns.coll.other")
+    client = build_client(tmp_path)
+    mod = build_module()
+    other = build_module(name="other", fqcn="ns.coll.other")
     obj_list = ObjectList(items=[other])
     obj_list.update_dict()
     coll_path = os.path.join(str(tmp_path), "collections", "findings", "ns.coll", "1.0", "h", "root", "modules.json")
@@ -382,7 +254,7 @@ def test_init_findings_json_list_cache(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
+    client = build_client(tmp_path)
     coll = os.path.join(str(tmp_path), "collections", "findings", "a", "1", "h", "findings.json")
     role = os.path.join(str(tmp_path), "roles", "findings", "b", "1", "h", "findings.json")
     with patch("apme_engine.engine.risk_assessment_model.safe_glob") as mock_glob:
@@ -397,7 +269,7 @@ def test_search_findings_empty_name_raises(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
+    client = build_client(tmp_path)
     client._findings_json_list_cache = ["x"]
     with pytest.raises(ValueError):
         client._search_findings("", "1.0")
@@ -409,10 +281,10 @@ def test_search_findings_cache_hit(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
+    client = build_client(tmp_path)
     import json as _json
 
-    findings = _make_findings()
+    findings = build_findings()
     args_str = _json.dumps(["ns.coll", "1.0", None])
     client._findings_json_list_cache = ["x"]
     client._findings_search_cache[args_str] = cast(object, findings)  # type: ignore[assignment]
@@ -425,11 +297,11 @@ def test_search_findings_single_match(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
+    client = build_client(tmp_path)
     path = os.path.join(str(tmp_path), "collections", "findings", "ns.coll", "1.0", "h", "findings.json")
     other = os.path.join(str(tmp_path), "collections", "findings", "other", "2.0", "h", "findings.json")
     client._findings_json_list_cache = [path, other]
-    findings = _make_findings()
+    findings = build_findings()
     with (
         patch("apme_engine.engine.risk_assessment_model.os.path.exists") as mock_exists,
         patch("apme_engine.engine.risk_assessment_model.RAMClient._load_findings") as mock_load,
@@ -446,7 +318,7 @@ def test_search_findings_version_filter_skips(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
+    client = build_client(tmp_path)
     path = os.path.join(str(tmp_path), "collections", "findings", "ns.coll", "9.9", "h", "findings.json")
     client._findings_json_list_cache = [path]
     with (
@@ -465,7 +337,7 @@ def test_search_findings_type_filter(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
+    client = build_client(tmp_path)
     path = os.path.join(str(tmp_path), "collections", "findings", "ns.coll", "1.0", "h", "findings.json")
     client._findings_json_list_cache = [path]
     with (
@@ -484,10 +356,10 @@ def test_search_findings_empty_version_defaults_star(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
+    client = build_client(tmp_path)
     path = os.path.join(str(tmp_path), "collections", "findings", "ns.coll", "1.0", "h", "findings.json")
     client._findings_json_list_cache = [path]
-    findings = _make_findings()
+    findings = build_findings()
     with (
         patch("apme_engine.engine.risk_assessment_model.os.path.exists") as mock_exists,
         patch("apme_engine.engine.risk_assessment_model.RAMClient._load_findings") as mock_load,
@@ -503,11 +375,11 @@ def test_search_findings_multiple_picks_newest(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
+    client = build_client(tmp_path)
     old = os.path.join(str(tmp_path), "collections", "findings", "ns.coll", "1.0", "h", "findings.json")
     new = os.path.join(str(tmp_path), "collections", "findings", "ns.coll", "1.0", "h2", "findings.json")
     client._findings_json_list_cache = [old, new]
-    findings = _make_findings()
+    findings = build_findings()
     with (
         patch("apme_engine.engine.risk_assessment_model.os.path.getmtime") as mock_mtime,
         patch("apme_engine.engine.risk_assessment_model.os.path.exists") as mock_exists,
@@ -527,11 +399,11 @@ def test_search_findings_multiple_first_newest(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
+    client = build_client(tmp_path)
     first = os.path.join(str(tmp_path), "collections", "findings", "ns.coll", "1.0", "h", "findings.json")
     second = os.path.join(str(tmp_path), "collections", "findings", "ns.coll", "1.0", "h2", "findings.json")
     client._findings_json_list_cache = [first, second]
-    findings = _make_findings()
+    findings = build_findings()
     with (
         patch("apme_engine.engine.risk_assessment_model.os.path.getmtime") as mock_mtime,
         patch("apme_engine.engine.risk_assessment_model.os.path.exists") as mock_exists,
@@ -551,10 +423,10 @@ def test_search_findings_inits_cache_when_empty(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
+    client = build_client(tmp_path)
     assert client._findings_json_list_cache == []
     path = os.path.join(str(tmp_path), "collections", "findings", "ns.coll", "1.0", "h", "findings.json")
-    findings = _make_findings()
+    findings = build_findings()
     with (
         patch("apme_engine.engine.risk_assessment_model.safe_glob") as mock_glob,
         patch("apme_engine.engine.risk_assessment_model.os.path.exists") as mock_exists,
@@ -573,8 +445,8 @@ def test_load_findings_from_file(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
-    findings = _make_findings()
+    client = build_client(tmp_path)
+    findings = build_findings()
     target = tmp_path / "out" / "findings.json"
     with patch("apme_engine.engine.risk_assessment_model.Findings.load") as mock_load:
         mock_load.return_value = findings
@@ -588,8 +460,8 @@ def test_load_findings_from_dir(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
-    findings = _make_findings()
+    client = build_client(tmp_path)
+    findings = build_findings()
     target = tmp_path / "outdir"
     with patch("apme_engine.engine.risk_assessment_model.Findings.load") as mock_load:
         mock_load.return_value = findings
@@ -603,9 +475,9 @@ def test_save_findings_empty_dir_raises(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
+    client = build_client(tmp_path)
     with pytest.raises(ValueError):
-        client.save_findings(_make_findings(), "")
+        client.save_findings(build_findings(), "")
 
 
 def test_save_findings_creates_dir(tmp_path: Path) -> None:
@@ -614,9 +486,9 @@ def test_save_findings_creates_dir(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
+    client = build_client(tmp_path)
     out_dir = str(tmp_path / "newdir" / "nested")
-    findings = _make_findings()
+    findings = build_findings()
     findings.root_definitions = cast(YAMLDict, {"definitions": {}, "mappings": {}})
     client.save_findings(findings, out_dir)
     assert os.path.exists(os.path.join(out_dir, "findings.json"))
@@ -628,10 +500,10 @@ def test_save_findings_existing_dir(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
+    client = build_client(tmp_path)
     out_dir = str(tmp_path / "exists")
     os.makedirs(out_dir)
-    client.save_findings(_make_findings(), out_dir)
+    client.save_findings(build_findings(), out_dir)
     assert os.path.exists(os.path.join(out_dir, "findings.json"))
 
 
@@ -641,7 +513,7 @@ def test_save_index_roundtrip(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
+    client = build_client(tmp_path)
     client.save_index(cast(YAMLDict, {"k": "v"}), module_index_name)
     assert client.load_index(module_index_name) == {"k": "v"}
     client.save_index(cast(YAMLDict, {"k2": "v2"}), module_index_name)
@@ -654,7 +526,7 @@ def test_load_index_missing_returns_empty(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
+    client = build_client(tmp_path)
     assert client.load_index("does-not-exist.json") == {}
 
 
@@ -664,7 +536,7 @@ def test_index_wrapper_delegation(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
+    client = build_client(tmp_path)
     payload = cast(YAMLDict, {"x": "y"})
     with patch("apme_engine.engine.risk_assessment_model.RAMClient.save_index") as mock_save:
         client.save_module_index(payload)
@@ -690,7 +562,7 @@ def test_save_error_empty_dir_raises(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
+    client = build_client(tmp_path)
     with pytest.raises(ValueError):
         client.save_error("boom", "")
 
@@ -701,7 +573,7 @@ def test_save_error_writes_file(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
+    client = build_client(tmp_path)
     out_dir = str(tmp_path / "errdir")
     client.save_error("boom", out_dir)
     assert (Path(out_dir) / "error.log").read_text() == "boom"
@@ -713,7 +585,7 @@ def test_save_error_existing_dir(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
+    client = build_client(tmp_path)
     out_dir = str(tmp_path / "errexists")
     os.makedirs(out_dir)
     client.save_error("again", out_dir)
