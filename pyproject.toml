@@ -151,6 +151,8 @@ module = [
     "ruamel.*",
     "ansible.*",
     "jsonpickle",
+    "mcp",
+    "mcp.*",
     "filelock",
     "rapidfuzz.*",
     "httpx",
@@ -178,10 +180,18 @@ module = [
     "starlette",
     "starlette.*",
 ]
+ignore_missing_imports = true
 
 # MCP SDK decorators and transport types are intentionally dynamic at adapter boundary.
 [[tool.mypy.overrides]]
 module = ["apme_mcp", "apme_mcp.*"]
+disallow_any_explicit = false
+disallow_untyped_decorators = false
+ignore_missing_imports = true
+
+# MCP test doubles use explicit Any for JSON payload shapes.
+[[tool.mypy.overrides]]
+module = ["tests.mcp", "tests.mcp.*"]
 disallow_any_explicit = false
 disallow_untyped_decorators = false
 ignore_missing_imports = true

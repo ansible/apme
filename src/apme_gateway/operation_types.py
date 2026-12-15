@@ -357,7 +357,12 @@ class OperationState:
         if self.clone_commit:
             data["clone_commit"] = self.clone_commit
         if self.approval_gate is not None:
+            # The gate id identifies the approval round even after ``POST /approve``
+            # resolves it (Engine acknowledges asynchronously), so clients can
+            # scope their decisions and a stale submission still 409s. Readiness
+            # is reported separately by ``approval_gate_open``.
             data["approval_gate_id"] = self.approval_gate.gate_id
+            data["approval_gate_open"] = not self.approval_gate.future.done()
         return data
 
 

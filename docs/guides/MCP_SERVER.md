@@ -68,19 +68,32 @@ uv run --extra mcp apme-mcp
 `apme-mcp` uses stdio transport. Configure it in an MCP client as a local
 command. Keep logs on stderr; stdout is reserved for MCP protocol traffic.
 
-Example local agent configuration:
+Example local agent configuration, matching the shipped `plugins/apme/mcp.json`
+(the `apme-mcp` entry point must be on the host `PATH`):
+
+```json
+{
+  "mcpServers": {
+    "apme": {
+      "command": "apme-mcp",
+      "env": {
+        "APME_GATEWAY_URL": "http://127.0.0.1:8080",
+        "APME_MCP_LOG_LEVEL": "WARNING"
+      }
+    }
+  }
+}
+```
+
+To run from a source checkout instead of an installed entry point, wrap the
+command with uv and an absolute checkout path:
 
 ```json
 {
   "mcpServers": {
     "apme": {
       "command": "uv",
-      "args": [
-        "run",
-        "--directory",
-        "/path/to/apme",
-        "apme-mcp"
-      ],
+      "args": ["run", "--directory", "/absolute/path/to/apme", "--extra", "mcp", "apme-mcp"],
       "env": {
         "APME_GATEWAY_URL": "http://127.0.0.1:8080",
         "APME_MCP_LOG_LEVEL": "WARNING"
@@ -155,23 +168,50 @@ requests.
 `wait_for_operation` listens to Gateway operation SSE and returns when Gateway
 reports `completed`, `failed`, `cancelled`, `expired`, or `pr_submitted`.
 Terminal status events are reconciled with the Gateway snapshot so result and
-error details are not lost. Timeout returns the current snapshot and never
-cancels the operation.
+error details are not lost. Timeout returns the last observed state —
+nonterminal status changes seen on the stream update the recorded state — and
+never cancels the operation.
 
 `get_project_violations` accepts `limit` (1-500, default 50) and `offset`
 (default 0) for paging large result sets. Repeat calls with increasing offsets
-to retrieve all findings.
+to retrieve all findings. `list_projects` accepts `limit` (1-200, default 50)
+and `offset` (default 0) the same way, so project discovery is not limited to
+the first page of registrations.
 
 ## Remediation workflow
 
 1. `start_remediation` (set `abandon_working_set=true` only when intentionally
-   discarding an existing draft)
-2. `begin_remediate`
-3. `get_proposals` (waits for `ProposalsReady`; returns `proposals_pending=true` if timeout expires)
-4. `update_draft_proposals` for working-set changes
-5. `approve_proposals` with explicit proposal IDs and any required approval gate
-6. `escalate_ai` with explicit paths and rule IDs when needed
-7. `wait_for_operation`
+   discarding an existing draft). The server always forces
+   `assess_pause=true` and `interactive=true`, so every proposal round pauses
+   at an approval gate instead of auto-applying deterministic Tier 1 fixes.
+2. Poll `get_operation` until the operation reports `status=assessed` before
+   calling `begin_remediate` — the assessment phase keeps running in the
+   background after `start_remediation` returns, and `begin_remediate`
+   rejects with 409 while the status is still `running`. Poll with a short
+   interval under an overall deadline, and stop early if the operation
+   reaches a terminal status (`failed`, `cancelled`, `expired`) — report the
+   error details from the snapshot instead of continuing. Do not use
+   `wait_for_operation` for this wait: it only returns on terminal statuses
+   and would miss the `assessed` pause entirely.
+3. `begin_remediate`
+4. `get_proposals` (waits for an open approval gate, the AI-triage pause
+   `status=awaiting_ai_triage`, or a terminal status; returns
+   `proposals_pending=true` if timeout expires)
+5. If `get_proposals` returned an open approval gate:
+   - `update_draft_proposals` for working-set changes.
+   - `approve_proposals` with explicit proposal IDs and the current
+     `approval_gate_id`; a stale/superseded round is rejected with 409.
+   - If AI remediation is enabled and candidates remain after Tier 1 approval,
+     call `get_proposals` again to reach the `awaiting_ai_triage` pause.
+6. If the status is `awaiting_ai_triage` (including an AI-only run with no
+   Tier 1 approval gate), call `escalate_ai` with explicit `path`/`rule_ids`
+   targets, or `targets=[]` to skip AI triage. Do not let the pause sit until
+   the Gateway's escalate timeout: it escalates **all** candidates when it
+   expires. If escalation produces proposals, repeat `get_proposals`, review,
+   and `approve_proposals` for the new gate.
+7. Call `wait_for_operation` only when no approval gate or AI-triage pause is
+   open — it returns on terminal statuses, and the Gateway approval timeout
+   eventually declines unreviewed proposals.
 8. `submit_remediation` with `create_pr=true` only when pull-request creation is
    explicitly intended
 

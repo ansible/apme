@@ -172,10 +172,15 @@ class ApproveRequest(BaseModel):  # type: ignore[misc]
     Attributes:
         approved_ids: List of proposal IDs the user accepted.
         approval_gate_id: Gate identifier from the proposals snapshot/SSE event.
+        strict_unknown_ids: Opt in to stale-selection protection: reject with
+            409 when every named id is unknown to the current round. Defaults
+            to False, preserving the v1 contract (ADR-060) where unknown ids
+            are ignored and a fully-unknown decision set commits decline-all.
     """
 
     approved_ids: list[str] = Field(default_factory=list)
     approval_gate_id: str | None = None
+    strict_unknown_ids: bool = False
 
 
 class DraftProposalUpdate(BaseModel):  # type: ignore[misc]
@@ -421,7 +426,11 @@ async def approve_proposals(project_id: str, body: ApproveRequest) -> dict[str, 
         Confirmation message.
 
     Raises:
-        HTTPException: 404 if no operation, 409 if not in awaiting_approval.
+        HTTPException: 404 if no operation, 409 if not in awaiting_approval,
+            if the decision was already submitted, or if the approval
+            references a superseded proposal round (stale gate id, or —
+            only when ``strict_unknown_ids`` is set — every named
+            proposal id is from another round).
     """
     registry = get_operation_registry()
     state = registry.get_by_project(project_id)
@@ -470,6 +479,16 @@ async def approve_proposals(project_id: str, body: ApproveRequest) -> dict[str, 
             )
         # Preserve offered order; only ids that were actually presented this round.
         approved = [pid for pid in offered if pid in approved_set]
+        if approved_set and not approved and body.strict_unknown_ids:
+            # Opt-in stale-selection protection (the MCP client sets it): a
+            # fully-unknown decision set is acting on a superseded round and
+            # would otherwise silently decline the currently-open one. v1
+            # callers keep the legacy contract — unknown ids are ignored and
+            # decline-all commits (ADR-060 forbids changing that 200 to a 409).
+            raise HTTPException(
+                status_code=409,
+                detail="Approval superseded by newer proposals",
+            )
 
         async with get_session() as db:
             await commit_gate_decisions(
