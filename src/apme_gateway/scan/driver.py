@@ -337,22 +337,31 @@ def _strip_url_userinfo(repo_url: str) -> str:
     Token auth travels via the per-origin ``http.extraHeader`` env entry
     instead, so the userinfo component is always safe to drop.
 
+    Unparseable URLs and URLs whose userinfo has no host to anchor a clean
+    netloc are replaced with ``[REDACTED]``: the stored value may embed
+    credentials, and downstream argv, logs, and diagnostics must never echo
+    it verbatim (the MCP operation error surface exposes this text).
+
     Args:
         repo_url: Raw clone URL, possibly with embedded userinfo.
 
     Returns:
-        URL with the userinfo component removed; unchanged when none present.
+        URL with the userinfo component removed; unchanged when none is
+        present; ``[REDACTED]`` when the value cannot be safely inspected.
     """
     try:
         parsed = urlparse(repo_url)
     except ValueError:
-        return repo_url
+        # Unterminated IPv6 literals and similar malformed input keep the
+        # credential-bearing original; never return it verbatim.
+        return "[REDACTED]"
     netloc = parsed.netloc
     if "@" not in netloc:
         return repo_url
     host = parsed.hostname or ""
     if not host:
-        return repo_url
+        # Userinfo without a host cannot be stripped to a clean netloc.
+        return "[REDACTED]"
     logger.warning("Stripping embedded credentials from repo URL for host %s", host)
     return urlunparse(parsed._replace(netloc=netloc.rsplit("@", 1)[-1]))
 
@@ -651,7 +660,10 @@ async def clone_repo(
     url_userpass = _url_embedded_userpass(repo_url) if not scm_token else None
     repo_url = _strip_url_userinfo(repo_url)
     if not any(repo_url.startswith(scheme) for scheme in _ALLOWED_SCHEMES):
-        msg = f"Only https:// clone URLs are allowed, got: {repo_url[:60]}"
+        # The rejected value cannot be safely inspected (an authority-less
+        # string can hide credentials after a line break, where userinfo
+        # patterns cannot match), so the diagnostic never echoes it.
+        msg = "Only https:// clone URLs are allowed."
         raise ValueError(msg)
 
     if not isinstance(branch, str):
@@ -678,7 +690,10 @@ async def clone_repo(
             scm_provider=scm_provider,
         )
     except ValueError as exc:
-        msg = f"Invalid repository URL for authentication: {repo_url[:60]}"
+        # Fixed diagnostic: the caller submitted the URL and already holds
+        # it, so echoing any form of it back (even stripped) only risks
+        # credential exposure through the operation error surface.
+        msg = "Invalid repository URL for authentication"
         raise ValueError(msg) from exc
     cmd = [
         "git",

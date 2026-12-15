@@ -434,7 +434,11 @@ class OperationRegistry:
                 prompt_generation=prompt_generation,
             )
         self.transition(operation_id, OperationStatus.AWAITING_APPROVAL)
-        gate_id = op.approval_gate.gate_id if op.approval_gate is not None else None
+        gate = op.approval_gate
+        gate_id = gate.gate_id if gate is not None else None
+        # Compute openness at broadcast time: /approve can resolve the fresh
+        # gate between lock release and this broadcast.
+        gate_open = gate is not None and not gate.future.done()
         self._broadcast(
             op,
             SSEEventType.PROPOSALS,
@@ -460,7 +464,7 @@ class OperationRegistry:
                     }
                     for p in proposals
                 ],
-                **({"approval_gate_id": gate_id} if gate_id is not None else {}),
+                **({"approval_gate_id": gate_id, "approval_gate_open": gate_open} if gate_id is not None else {}),
             },
         )
 

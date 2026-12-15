@@ -170,6 +170,11 @@ def _require_https_galaxy_url(url: str) -> str:
     rejected at the row that caused it instead of failing the entire
     pushed server list at sync time. Existing ``http://`` rows should
     be updated to ``https://`` or deleted; they can no longer be created.
+    Rejection messages deliberately omit the raw URL: a rejected URL may
+    embed userinfo credentials (including characters no downstream
+    scrubber can reliably match, such as whitespace), and validation
+    errors flow into Gateway and MCP diagnostics where an echoed URL
+    would expose them.
 
     Args:
         url: Galaxy server base API URL.
@@ -179,17 +184,26 @@ def _require_https_galaxy_url(url: str) -> str:
 
     Raises:
         ValueError: If the URL is not ``https://`` with a host, embeds
-            userinfo, or targets a local/link-local literal address.
+            userinfo, targets a local/link-local literal address, or
+            cannot be parsed as a URL at all.
     """
-    parsed = urlsplit((url or "").strip())
+    try:
+        parsed = urlsplit((url or "").strip())
+    except ValueError:
+        # urlsplit raises ValueError for netlocs it cannot normalize
+        # (NFKC-normalizable characters such as a fullwidth colon, invalid
+        # IPv6 literals, ...), and its message echoes the raw netloc —
+        # userinfo included — into validation diagnostics. Report a fixed
+        # message instead; the caller already holds the URL it submitted.
+        raise ValueError("Galaxy server URL could not be parsed as a URL.") from None
     if parsed.scheme != "https" or not parsed.hostname:
-        raise ValueError(f"Galaxy server URL must use https with a host: {url!r}")
+        raise ValueError("Galaxy server URL must use https with a host.")
     if parsed.username or parsed.password:
-        raise ValueError(f"Galaxy server URL must not embed userinfo credentials: {url!r}")
+        raise ValueError("Galaxy server URL must not embed userinfo credentials.")
     host = parsed.hostname
     bare_host = host.rstrip(".")
     if bare_host == "localhost" or bare_host.endswith(".localhost"):
-        raise ValueError(f"Galaxy server URL must not target a local/link-local address: {url!r}")
+        raise ValueError("Galaxy server URL must not target a local/link-local address.")
     try:
         ip = ipaddress.ip_address(host)
     except ValueError:
@@ -197,11 +211,11 @@ def _require_https_galaxy_url(url: str) -> str:
             socket.inet_aton(host)
         except OSError:
             return url  # Hostname: cannot judge without DNS; allowed.
-        raise ValueError(f"Galaxy server URL must not target a local/link-local address: {url!r}") from None
+        raise ValueError("Galaxy server URL must not target a local/link-local address.") from None
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
         ip = ip.ipv4_mapped
     if ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_unspecified or ip.is_reserved:
-        raise ValueError(f"Galaxy server URL must not target a local/link-local address: {url!r}")
+        raise ValueError("Galaxy server URL must not target a local/link-local address.")
     return url
 
 

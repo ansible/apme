@@ -13,6 +13,7 @@ import pytest
 from apme_gateway.scan.driver import (
     _REMOTE_HEAD_CACHE,
     _REMOTE_HEAD_NEG_CACHE,
+    _strip_url_userinfo,
     clone_repo,
     fetch_remote_head,
 )
@@ -212,3 +213,44 @@ async def test_clone_repo_rejects_none_branch() -> None:
         await clone_repo("https://github.com/o/r.git", None, td + "/repo")  # type: ignore[arg-type]
     with tempfile.TemporaryDirectory() as td, pytest.raises(ValueError, match="Invalid branch name"):
         await clone_repo("https://github.com/o/r.git", 123, td + "/repo")  # type: ignore[arg-type]
+
+
+def test_strip_url_userinfo_redacts_unsafe_urls() -> None:
+    """Unparseable and hostless userinfo URLs never round-trip verbatim."""
+    assert _strip_url_userinfo("https://user:pass@[::1/repo.git") == "[REDACTED]"
+    assert _strip_url_userinfo("https://user:pass@/repo.git") == "[REDACTED]"
+    assert _strip_url_userinfo("https://user:pass@git.example/repo.git") == "https://git.example/repo.git"
+    assert _strip_url_userinfo("https://git.example/repo.git") == "https://git.example/repo.git"
+
+
+@pytest.mark.asyncio  # type: ignore[untyped-decorator]
+async def test_clone_repo_rejects_malformed_url_without_echoing_credentials() -> None:
+    """Malformed credential URLs fail at the scheme gate without echoing the value."""
+    with tempfile.TemporaryDirectory() as td, pytest.raises(ValueError) as exc_info:
+        await clone_repo("https://user:hunter2!@[::1/repo.git", "main", td + "/repo", "token")
+    message = str(exc_info.value)
+    assert "Only https:// clone URLs are allowed" in message
+    assert "hunter2" not in message
+    assert "[::1" not in message
+
+
+@pytest.mark.asyncio  # type: ignore[untyped-decorator]
+async def test_clone_repo_scheme_rejection_omits_multiline_credential_url() -> None:
+    """Authority-less URLs with embedded line breaks never reach the diagnostic."""
+    with tempfile.TemporaryDirectory() as td, pytest.raises(ValueError) as exc_info:
+        await clone_repo("x\nuser:pass@host", "main", td + "/repo", None)
+    message = str(exc_info.value)
+    assert message == "Only https:// clone URLs are allowed."
+    assert "pass@host" not in message
+
+
+@pytest.mark.asyncio  # type: ignore[untyped-decorator]
+async def test_clone_repo_auth_failure_diagnostic_omits_url() -> None:
+    """Auth-env failures report a fixed diagnostic without echoing the URL."""
+    with (
+        patch("apme_gateway.scan.driver._apply_git_auth_env", side_effect=ValueError("bad port")),
+        tempfile.TemporaryDirectory() as td,
+        pytest.raises(ValueError) as exc_info,
+    ):
+        await clone_repo("https://user:hunter2@git.example/repo.git", "main", td + "/repo", "token")
+    assert str(exc_info.value) == "Invalid repository URL for authentication"
