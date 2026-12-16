@@ -1491,6 +1491,40 @@ def _version_to_num(ver: str) -> float:
     return num
 
 
+def _findings_relative_parts(path: str) -> tuple[str, ...]:
+    """Return path components after the RAM findings directory marker.
+
+    Both POSIX and Windows separators are accepted. The marker is validated
+    against RAM layouts ``{name}/{version}/{hash}/root/{file}``,
+    ``{name}/{version}/{hash}/{file}``, or ``{name}/{version}/{hash}``.
+
+    Args:
+        path: Path like .../findings/{name}/{version}/{hash}/...
+
+    Returns:
+        Components following the findings marker, or an empty tuple when no
+        usable marker is present.
+    """
+    parts = _findings_path_parts(path)
+    root_candidates: list[int] = []
+    file_candidates: list[int] = []
+    dir_candidates: list[int] = []
+    for index, part in enumerate(parts):
+        if part != "findings":
+            continue
+        remainder = parts[index + 1 :]
+        if len(remainder) == 5 and remainder[3] == "root":
+            root_candidates.append(index)
+        elif len(remainder) == 4:
+            file_candidates.append(index)
+        elif len(remainder) == 3:
+            dir_candidates.append(index)
+    candidates = root_candidates or file_candidates or dir_candidates
+    if not candidates:
+        return ()
+    return parts[candidates[-1] + 1 :]
+
+
 def _path_to_reversed_version_num(path: str) -> float:
     """Extract version from path and return negated version number for sort order.
 
@@ -1498,9 +1532,11 @@ def _path_to_reversed_version_num(path: str) -> float:
         path: Path like .../findings/{name}/{version}/{hash}/...
 
     Returns:
-        Negated version number (higher versions sort first).
+        Negated version number (higher versions sort first); 0.0 when the
+        findings marker is absent or incomplete.
     """
-    version = path.split("/findings/")[-1].split("/")[1]
+    parts = _findings_relative_parts(path)
+    version = parts[1] if len(parts) > 1 else ""
     return float(-1 * _version_to_num(version))
 
 
@@ -1511,9 +1547,11 @@ def _path_to_collection_name(path: str) -> str:
         path: Path like .../findings/{name}/{version}/{hash}/...
 
     Returns:
-        Name (first path segment after findings/).
+        Name (first path segment after findings/), or an empty string when
+        the findings marker is absent or incomplete.
     """
-    return path.split("/findings/")[-1].split("/")[0]
+    parts = _findings_relative_parts(path)
+    return parts[0] if parts else ""
 
 
 def sort_by_version(path_list: list[str]) -> list[str]:
