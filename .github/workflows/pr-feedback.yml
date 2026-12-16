@@ -30,6 +30,15 @@ jobs:
   check-failures:
     if: github.event_name == 'workflow_run'
     runs-on: ubuntu-24.04
+    # The success path reads check runs to decide whether checks-failing
+    # can come off, and discovery needs pulls.list/pulls.get; label and
+    # comment writes go through the issues API. Workflow-level grants are
+    # overridden per job, so everything used here is restated (read-only
+    # where possible).
+    permissions:
+      issues: write
+      pull-requests: read
+      checks: read
     steps:
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         with:
@@ -37,13 +46,29 @@ jobs:
             const LABEL = "checks-failing";
             const run = context.payload.workflow_run;
 
-            // Only care about PRs
-            if (!run.pull_requests || run.pull_requests.length === 0) {
+            // Only care about PRs. workflow_run.pull_requests is frequently
+            // empty — fork PRs by documentation, same-repo
+            // pull_request-triggered runs in practice — so fall back to a
+            // head-branch lookup when it is, qualified by the head
+            // repository's owner so fork PRs resolve too.
+            let prs = run.pull_requests || [];
+            if (prs.length === 0 && run.head_branch) {
+              const { data: byHead } = await github.rest.pulls.list({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                state: "open",
+                head: `${run.head_repository.owner.login}:${run.head_branch}`,
+              });
+              prs = byHead
+                .filter((p) => p.head.sha === run.head_sha)
+                .map((p) => ({ number: p.number }));
+            }
+            if (prs.length === 0) {
               console.log("No associated PRs, skipping.");
               return;
             }
 
-            for (const pr of run.pull_requests) {
+            for (const pr of prs) {
               const { data: pull } = await github.rest.pulls.get({
                 owner: context.repo.owner,
                 repo: context.repo.repo,
@@ -53,6 +78,26 @@ jobs:
               // Skip bot-authored PRs
               if (pull.user.type === "Bot") {
                 console.log(`PR #${pr.number} is bot-authored, skipping.`);
+                continue;
+              }
+
+              // The run only speaks for the exact head it executed on; the
+              // PR may have advanced since the event was delivered. Never
+              // let a stale run's conclusion touch a newer head.
+              if (pull.head.sha !== run.head_sha) {
+                console.log(
+                  `PR #${pr.number} head moved on since the run, skipping.`,
+                );
+                continue;
+              }
+
+              // This workflow and the labels it manages are scoped to PRs
+              // targeting main: a branch can carry open PRs against other
+              // bases whose CI context differs from this run's.
+              if (pull.base.ref !== "main") {
+                console.log(
+                  `PR #${pr.number} targets ${pull.base.ref}, skipping.`,
+                );
                 continue;
               }
 
@@ -325,11 +370,31 @@ jobs:
               prNumbers = [context.payload.pull_request.number];
             } else if (event === "workflow_run") {
               // prek/test just finished on these PRs: re-evaluate so CI state
-              // is fresh. workflow_run.pull_requests is empty for fork PRs
-              // (known GitHub limitation); the scheduled sweep covers those.
+              // is fresh. workflow_run.pull_requests is frequently empty —
+              // the documented fork-PR case, and in practice same-repo
+              // pull_request-triggered runs too — so fall back to a
+              // head-branch lookup when it is, qualified by the head
+              // repository's owner so fork PRs resolve too (fork-PR
+              // pull_request/pull_request_review runs get a read-only
+              // token; these workflow_run runs carry write access, so they
+              // are what keeps fork PRs' labels fresh between sweeps).
+              // The scheduled sweep remains the backstop for anything the
+              // fallback still misses.
               prNumbers = (context.payload.workflow_run.pull_requests || []).map(
                 (p) => p.number,
               );
+              if (prNumbers.length === 0) {
+                const run = context.payload.workflow_run;
+                const { data: byHead } = await github.rest.pulls.list({
+                  owner,
+                  repo,
+                  state: "open",
+                  head: `${run.head_repository.owner.login}:${run.head_branch}`,
+                });
+                prNumbers = byHead
+                  .filter((p) => p.head.sha === run.head_sha)
+                  .map((p) => p.number);
+              }
             } else {
               // Push to main or schedule: sweep all open PRs targeting main.
               for (let page = 1; ; page++) {
