@@ -278,7 +278,8 @@ jobs:
     # scheduled sweep, which runs with write access, re-syncs them.
     # A workflow_run evaluation whose only pending checks are external
     # (no workflow_run event will follow them) waits for those checks
-    # instead of freezing the verdict — see the straggler wait in gate 2.
+    # instead of freezing the verdict — see the straggler wait before
+    # gate 1 in the merge-readiness script.
     if: >-
       github.event_name == 'schedule' ||
       github.event_name == 'push' ||
@@ -286,9 +287,9 @@ jobs:
       github.event_name == 'pull_request_review' ||
       (github.event_name == 'pull_request' && github.event.action != 'closed')
     runs-on: ubuntu-24.04
-    # 70 covers the gate-2 straggler wait (polling external checks for up
-    # to 60 minutes); every other path still finishes in seconds — the
-    # timeout is a ceiling, not a duration.
+    # 70 covers the straggler wait before gate 1 (polling external checks
+    # for up to 60 minutes); every other path still finishes in seconds —
+    # the timeout is a ceiling, not a duration.
     timeout-minutes: 70
     # Job-level because the workflow-level permissions omit checks: read,
     # which checks.listForRef needs.
@@ -302,10 +303,10 @@ jobs:
     # so the freshest verdict wins). Runs with no PR context (scheduled
     # sweeps, pushes to main) share one group. Nothing is cancelled
     # mid-write — a cancelled run could leave a partially-applied label set,
-    # and each run costs only seconds. A straggler-waiting run (gate 2) may
-    # hold its per-head slot for up to an hour; that is fine, as runs
-    # queued behind it would only re-derive the same verdict once it
-    # lands.
+    # and each run costs only seconds. A straggler-waiting run (before
+    # gate 1) may hold its per-head slot for up to an hour; that is fine,
+    # as runs queued behind it would only re-derive the same verdict once
+    # it lands.
     concurrency:
       group: >-
         merge-readiness-${{
@@ -560,10 +561,10 @@ jobs:
                 const gate = (key, name, ok, text, hold = false) =>
                   gates.push({ key, name, ok: Boolean(ok), text, hold });
 
-                // Check listing for gate 2, fetched before the gates
-                // (rather than inside gate 2) so the bounded straggler
-                // wait that follows it can refresh the PR snapshot
-                // before any gate reads it.
+                // CI check listing (used by gate 2), fetched before
+                // gate 1 — rather than inside gate 2 — so the bounded
+                // straggler wait that follows it can refresh the PR
+                // snapshot before any gate reads it.
 
                 let runs = (
                   await paginate(github.rest.checks.listForRef, {
@@ -583,8 +584,9 @@ jobs:
                 // So a workflow_run evaluation whose only pending checks
                 // are external waits for them, bounded: poll the check
                 // listing every 5 minutes for up to an hour, re-checking
-                // the PR each round so a head that moved or a PR that
-                // closed mid-wait is abandoned instead of written. Sweeps,
+                // the PR each round so a head that moved, a PR that
+                // closed, or a draft conversion mid-wait is abandoned
+                // instead of written. Sweeps,
                 // pushes, and pull_request* runs stay snapshots — they
                 // never wait; the sweep remains the backstop. Anything
                 // already failing skips the wait (the verdict is red
@@ -631,7 +633,11 @@ jobs:
                       pull_number: number,
                     });
                     currentPull = p;
-                    if (p.state === "closed" || p.head.sha !== pull.head.sha) {
+                    if (
+                      p.draft ||
+                      p.state === "closed" ||
+                      p.head.sha !== pull.head.sha
+                    ) {
                       stale = true;
                       break;
                     }
@@ -642,24 +648,32 @@ jobs:
                         ref: pull.head.sha,
                       })
                     ).filter((cr) => cr.name !== "merge-readiness");
-                    if (externalPending(runs).length === 0) break;
+                    // Conclusion is not the only reason to stop waiting:
+                    // a check that already failed settles the verdict red
+                    // now, so publish it instead of withholding it while
+                    // other externals finish.
+                    if (
+                      externalPending(runs).length === 0 ||
+                      runs.some(
+                        (cr) =>
+                          cr.status === "completed" &&
+                          NOT_PASSING.includes(cr.conclusion),
+                      )
+                    ) {
+                      break;
+                    }
                     if (Date.now() >= deadline) {
                       expired = true;
                       break;
                     }
                   }
                   if (stale) {
+                    // Includes draft conversion: the evaluation queued
+                    // behind this run for that event clears the PR's
+                    // managed labels, so this run just gets out of its
+                    // way instead of waiting out the hour.
                     console.log(
-                      `PR #${number}: head moved or PR closed while waiting; dropping stale evaluation.`,
-                    );
-                    continue;
-                  }
-                  if (expired) {
-                    // Loud on purpose: an external check still pending an
-                    // hour in is stuck, and only the next sweep can
-                    // publish a verdict. Labels stay as-is meanwhile.
-                    core.setFailed(
-                      `PR #${number}: external check(s) still pending after 60 minutes: ${names}`,
+                      `PR #${number}: head moved, PR closed or drafted while waiting; dropping stale evaluation.`,
                     );
                     continue;
                   }
@@ -667,9 +681,20 @@ jobs:
                   // PR snapshot for the gates below; a null mergeable just
                   // holds the conflicts gate (gate 1) rather than guessing.
                   Object.assign(pull, currentPull);
-                  console.log(
-                    `PR #${number}: external check(s) ${names} concluded.`,
-                  );
+                  if (expired) {
+                    // Fail-closed AND loud: publish the pending-state
+                    // verdict (not-ready-ci) so a stuck external check can
+                    // never leave a stale ready label behind, and fail the
+                    // run to flag that the check is stuck — only the next
+                    // sweep can publish the final verdict.
+                    core.setFailed(
+                      `PR #${number}: external check(s) still pending after 60 minutes: ${names}`,
+                    );
+                  } else {
+                    console.log(
+                      `PR #${number}: external check(s) ${names} concluded.`,
+                    );
+                  }
                 }
 
                 // 1) Merge conflicts. GitHub computes mergeability
