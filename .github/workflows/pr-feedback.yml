@@ -245,6 +245,21 @@ jobs:
       issues: write
       pull-requests: write
       checks: read
+    # Evaluations of the same PR head serialize here: a push, its review
+    # events, and the workflow completions for that head queue behind each
+    # other instead of racing to write labels (the newest event runs last,
+    # so the freshest verdict wins). Runs with no PR context (scheduled
+    # sweeps, pushes to main) share one group. Nothing is cancelled
+    # mid-write — a cancelled run could leave a partially-applied label set,
+    # and each run costs only seconds.
+    concurrency:
+      group: >-
+        merge-readiness-${{
+          github.event.pull_request.head.sha ||
+          github.event.workflow_run.head_sha ||
+          'sweep'
+        }}
+      cancel-in-progress: false
     steps:
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         with:
@@ -447,13 +462,21 @@ jobs:
                 }
 
                 const gates = [];
-                const gate = (key, name, ok, text) =>
-                  gates.push({ key, name, ok: Boolean(ok), text });
+                // `hold` marks a gate whose state GitHub has not determined
+                // yet: it keeps the PR from being ready but neither adds nor
+                // removes its reason label, so the previous verdict for that
+                // gate stays in place instead of flashing a false failure.
+                const gate = (key, name, ok, text, hold = false) =>
+                  gates.push({ key, name, ok: Boolean(ok), text, hold });
 
-                // 1) Merge conflicts (GitHub computes mergeable
-                // asynchronously; null means not ready yet).
-                if (pull.mergeable === null) {
-                  await new Promise((r) => setTimeout(r, 3000));
+                // 1) Merge conflicts. GitHub computes mergeability
+                // asynchronously — right after a push it answers null for a
+                // while — so poll briefly with backoff (bounded: ~14s worst
+                // case, a handful of API calls) before treating the state as
+                // unknown.
+                for (const delay of [2000, 4000, 8000]) {
+                  if (pull.mergeable !== null) break;
+                  await new Promise((r) => setTimeout(r, delay));
                   const { data: retry } = await github.rest.pulls.get({
                     owner,
                     repo,
@@ -464,14 +487,14 @@ jobs:
                 }
                 const conflicted =
                   pull.mergeable === false || pull.mergeable_state === "dirty";
-                const mergeabilityUnknown = pull.mergeable === null;
                 gate(
                   "conflicts",
                   "No merge conflicts with `main`",
-                  !conflicted && !mergeabilityUnknown,
-                  mergeabilityUnknown
-                    ? "mergeability unknown (GitHub still computing)"
-                    : "needs a rebase onto `main`",
+                  !conflicted && pull.mergeable !== null,
+                  conflicted
+                    ? "needs a rebase onto `main`"
+                    : "mergeability unknown (GitHub still computing)",
+                  !conflicted && pull.mergeable === null,
                 );
 
                 // 2) CI on the current head sha. Computed directly rather
@@ -593,7 +616,12 @@ jobs:
                 );
 
                 const ready = gates.every((g) => g.ok);
-                const blockers = gates.filter((g) => !g.ok);
+                const blockers = gates.filter((g) => !g.ok && !g.hold);
+                // A held gate's label is neither added nor removed below, so
+                // its previous verdict stays in place.
+                const held = new Set(
+                  gates.filter((g) => g.hold).map((g) => REASON_LABELS[g.key]),
+                );
 
                 // Desired label set: green alone when ready; red plus one
                 // amber reason label per failing gate when not.
@@ -602,16 +630,14 @@ jobs:
                     ? [LABEL_READY]
                     : [LABEL_NOT_READY, ...blockers.map((g) => REASON_LABELS[g.key])],
                 );
-                const current = pull.labels.map((l) => l.name);
-                const toAdd = [...desired].filter((l) => !current.includes(l));
-                const toRemove = current.filter(
-                  (l) => MANAGED_LABELS.has(l) && !desired.has(l),
-                );
 
                 // Re-check the PR immediately before writing: if it went to
                 // draft or its head moved mid-evaluation, this snapshot is
                 // stale — skip all writes and let the run for the newer
                 // event publish the verdict (the 6h sweep is the backstop).
+                // Label writes are diffed against this re-fetched snapshot
+                // rather than the pre-evaluation one, so labels applied by a
+                // concurrent run are never clobbered by a stale diff.
                 const { data: fresh } = await github.rest.pulls.get({
                   owner,
                   repo,
@@ -625,6 +651,12 @@ jobs:
                   );
                   continue;
                 }
+                const current = fresh.labels.map((l) => l.name);
+                const toAdd = [...desired].filter((l) => !current.includes(l));
+                const toRemove = current.filter(
+                  (l) =>
+                    MANAGED_LABELS.has(l) && !desired.has(l) && !held.has(l),
+                );
 
                 if (toAdd.length > 0) {
                   // createLabel first so labels get real colors; 422 just
@@ -676,12 +708,18 @@ jobs:
                   "",
                   ready
                     ? "🟢 **Ready to merge** — all gates pass."
-                    : `🔴 **Not ready to merge** — ${blockers.length} blocking ${
-                        blockers.length === 1 ? "issue" : "issues"
-                      }.`,
+                    : blockers.length
+                      ? `🔴 **Not ready to merge** — ${blockers.length} blocking ${
+                          blockers.length === 1 ? "issue" : "issues"
+                        }.`
+                      : "🔴 **Not ready to merge** — a gate is still being determined.",
                   "",
                   ...gates.map((g) =>
-                    g.ok ? `- ✅ ${g.name}` : `- ❌ ${g.name} — ${g.text}`,
+                    g.hold
+                      ? `- ⚠️ ${g.name} — ${g.text}`
+                      : g.ok
+                        ? `- ✅ ${g.name}`
+                        : `- ❌ ${g.name} — ${g.text}`,
                   ),
                   "",
                   `Labels: ${[...desired].map((l) => "`" + l + "`").join(", ")}`,
