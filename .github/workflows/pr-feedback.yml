@@ -220,9 +220,11 @@ jobs:
             }
 
   merge-readiness:
-    # One green/red verdict per PR: applies `ready-to-merge` when all gates
-    # pass, otherwise removes it and lists the blockers in a single sticky
-    # comment (comment edits do not notify, so no spam). Draft PRs are not
+    # One green/red verdict per PR: applies `ready-to-merge` (green) when
+    # all gates pass, otherwise `not-ready` (red) plus one amber
+    # `not-ready-<reason>` label per failing gate so the PR list is
+    # scannable without opening PRs, and lists the blockers in a single
+    # sticky comment (comment edits do not notify, so no spam). Draft PRs are not
     # worth evaluating until they come off draft (ready_for_review); bot PRs
     # and non-main bases are skipped to match the other jobs here. API-only
     # (no checkout), so a run costs seconds of runner time. Fork-opened PRs
@@ -247,7 +249,43 @@ jobs:
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         with:
           script: |
-            const LABEL = "ready-to-merge";
+            // State labels: green when ready, red + one amber reason label
+            // per failing gate when not. All are managed solely by this job;
+            // stale ones are removed on every evaluation.
+            const LABEL_READY = "ready-to-merge";
+            const LABEL_NOT_READY = "not-ready";
+            const REASON_LABELS = {
+              conflicts: "not-ready-conflicts",
+              ci: "not-ready-ci",
+              changes: "not-ready-needs-changes",
+              review: "not-ready-needs-review",
+              threads: "not-ready-unresolved",
+              unsigned: "not-ready-unsigned",
+            };
+            const LABEL_STYLES = {
+              [LABEL_READY]: {
+                color: "0e8a16",
+                description: "All merge-readiness gates pass",
+              },
+              [LABEL_NOT_READY]: {
+                color: "d73a4a",
+                description: "Blocked from merging — see the amber reason labels",
+              },
+              ...Object.fromEntries(
+                Object.values(REASON_LABELS).map((name) => [
+                  name,
+                  {
+                    color: "fbca04",
+                    description: "Merge blocked by this gate (merge-readiness job)",
+                  },
+                ]),
+              ),
+            };
+            const MANAGED_LABELS = new Set([
+              LABEL_READY,
+              LABEL_NOT_READY,
+              ...Object.values(REASON_LABELS),
+            ]);
             const MARKER = "<!-- merge-readiness -->";
             const owner = context.repo.owner;
             const repo = context.repo.repo;
@@ -340,16 +378,22 @@ jobs:
                   pull_number: number,
                 });
 
-                // Drafts: skip evaluation, but strip a stale label so a
-                // back-to-draft PR never shows as ready.
+                // Drafts: skip evaluation, but strip stale managed labels so
+                // a back-to-draft PR never shows as ready (or blocked).
                 if (pull.draft) {
-                  if (pull.labels.some((l) => l.name === LABEL)) {
-                    await github.rest.issues.removeLabel({
-                      owner,
-                      repo,
-                      issue_number: number,
-                      name: LABEL,
-                    });
+                  for (const name of pull.labels
+                    .map((l) => l.name)
+                    .filter((n) => MANAGED_LABELS.has(n))) {
+                    try {
+                      await github.rest.issues.removeLabel({
+                        owner,
+                        repo,
+                        issue_number: number,
+                        name,
+                      });
+                    } catch (e) {
+                      console.log(`PR #${number}: ${name} already gone.`);
+                    }
                   }
                   console.log(`PR #${number}: draft, skipped.`);
                   continue;
@@ -363,8 +407,8 @@ jobs:
                 }
 
                 const gates = [];
-                const gate = (name, ok, text) =>
-                  gates.push({ name, ok: Boolean(ok), text });
+                const gate = (key, name, ok, text) =>
+                  gates.push({ key, name, ok: Boolean(ok), text });
 
                 // 1) Merge conflicts (GitHub computes mergeable
                 // asynchronously; null means not ready yet).
@@ -381,6 +425,7 @@ jobs:
                 const conflicted =
                   pull.mergeable === false || pull.mergeable_state === "dirty";
                 gate(
+                  "conflicts",
                   "No merge conflicts with `main`",
                   !conflicted,
                   "needs a rebase onto `main`",
@@ -409,6 +454,7 @@ jobs:
                 const ciPending =
                   runs.length === 0 || runs.some((cr) => cr.status !== "completed");
                 gate(
+                  "ci",
                   "CI checks passing on the current head",
                   !ciPending && failing.length === 0,
                   ciPending ? "checks still running" : `${failing.length} failing`,
@@ -434,6 +480,7 @@ jobs:
                   .filter(([, state]) => state === "CHANGES_REQUESTED")
                   .map(([login]) => `@${login}`);
                 gate(
+                  "changes",
                   "No changes requested",
                   changeBlockers.length === 0,
                   `changes requested by ${changeBlockers.join(", ")}`,
@@ -446,6 +493,7 @@ jobs:
                   ...(pull.requested_teams || []).map((t) => `team \`${t.slug}\``),
                 ];
                 gate(
+                  "review",
                   "No outstanding review requests",
                   waiting.length === 0,
                   `awaiting ${waiting.join(", ")}`,
@@ -455,6 +503,7 @@ jobs:
                 // a reply; disputed threads stay unresolved for escalation).
                 const unresolved = await countUnresolvedThreads(number);
                 gate(
+                  "threads",
                   "All review threads resolved",
                   unresolved === 0,
                   `${unresolved} unresolved`,
@@ -474,6 +523,7 @@ jobs:
                     !(c.commit.verification && c.commit.verification.verified),
                 );
                 gate(
+                  "unsigned",
                   "All commits signed",
                   unsigned.length === 0,
                   `${unsigned.length} unsigned (${unsigned
@@ -484,36 +534,54 @@ jobs:
                 const ready = gates.every((g) => g.ok);
                 const blockers = gates.filter((g) => !g.ok);
 
-                const hasLabel = pull.labels.some((l) => l.name === LABEL);
-                if (ready && !hasLabel) {
-                  // createLabel first so the label gets a real color;
-                  // 422 just means it already exists.
-                  try {
-                    await github.rest.issues.createLabel({
-                      owner,
-                      repo,
-                      name: LABEL,
-                      color: "0e8a16",
-                      description: "All merge-readiness gates pass",
-                    });
-                  } catch (e) {
-                    console.log(
-                      `Label exists or not creatable (${e.status}); continuing.`,
-                    );
+                // Desired label set: green alone when ready; red plus one
+                // amber reason label per failing gate when not.
+                const desired = new Set(
+                  ready
+                    ? [LABEL_READY]
+                    : [LABEL_NOT_READY, ...blockers.map((g) => REASON_LABELS[g.key])],
+                );
+                const current = pull.labels.map((l) => l.name);
+                const toAdd = [...desired].filter((l) => !current.includes(l));
+                const toRemove = current.filter(
+                  (l) => MANAGED_LABELS.has(l) && !desired.has(l),
+                );
+
+                if (toAdd.length > 0) {
+                  // createLabel first so labels get real colors; 422 just
+                  // means they already exist.
+                  for (const name of toAdd) {
+                    try {
+                      await github.rest.issues.createLabel({
+                        owner,
+                        repo,
+                        name,
+                        ...LABEL_STYLES[name],
+                      });
+                    } catch (e) {
+                      console.log(
+                        `Label ${name} exists or not creatable (${e.status}); continuing.`,
+                      );
+                    }
                   }
                   await github.rest.issues.addLabels({
                     owner,
                     repo,
                     issue_number: number,
-                    labels: [LABEL],
+                    labels: toAdd,
                   });
-                } else if (!ready && hasLabel) {
-                  await github.rest.issues.removeLabel({
-                    owner,
-                    repo,
-                    issue_number: number,
-                    name: LABEL,
-                  });
+                }
+                for (const name of toRemove) {
+                  try {
+                    await github.rest.issues.removeLabel({
+                      owner,
+                      repo,
+                      issue_number: number,
+                      name,
+                    });
+                  } catch (e) {
+                    console.log(`PR #${number}: ${name} already gone.`);
+                  }
                 }
 
                 const body = [
@@ -529,6 +597,8 @@ jobs:
                   ...gates.map((g) =>
                     g.ok ? `- ✅ ${g.name}` : `- ❌ ${g.name} — ${g.text}`,
                   ),
+                  "",
+                  `Labels: ${[...desired].map((l) => "`" + l + "`").join(", ")}`,
                   "",
                   "<sub>Maintained by the `merge-readiness` job in `pr-feedback.yml`; refreshed on pushes, reviews, and every 6h sweep.</sub>",
                 ].join("\n");
@@ -553,7 +623,7 @@ jobs:
                 }
 
                 console.log(
-                  `PR #${number}: ${ready ? "READY" : "NOT READY"}${
+                  `PR #${number}: ${ready ? "READY" : "NOT READY"} [${[...desired].join(", ")}]${
                     blockers.length
                       ? " — " + blockers.map((g) => g.text).join("; ")
                       : ""
