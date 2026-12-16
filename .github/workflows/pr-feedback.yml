@@ -586,7 +586,11 @@ jobs:
                 // listing every 5 minutes for up to an hour, re-checking
                 // the PR each round so a head that moved, a PR that
                 // closed, or a draft conversion mid-wait is abandoned
-                // instead of written. Sweeps,
+                // instead of written. Poll requests ride out transient
+                // API failures with bounded retries; if they persist the
+                // run fails closed and loud rather than silently
+                // abandoning the evaluation — no event follows an
+                // external check to re-trigger it. Sweeps,
                 // pushes, and pull_request* runs stay snapshots — they
                 // never wait; the sweep remains the backstop. Anything
                 // already failing skips the wait (the verdict is red
@@ -623,31 +627,66 @@ jobs:
                   let currentPull = null;
                   let stale = false;
                   let expired = false;
+                  let pollError = null;
+                  // The outer per-PR handler would only warn on an error
+                  // here, leaving the run green and the evaluation
+                  // abandoned — with no workflow_run event to re-run it
+                  // and a possibly stale ready label left behind. So the
+                  // wait owns its failures: bounded retries, then a loud
+                  // fail-closed outcome below.
+                  const withRetries = async (fn) => {
+                    for (let attempt = 1; ; attempt++) {
+                      try {
+                        return await fn();
+                      } catch (err) {
+                        if (attempt >= 3) throw err;
+                        console.log(
+                          `PR #${number}: poll request failed (attempt ${attempt}/3): ${err.message}; retrying in 30s`,
+                        );
+                        await new Promise((resolve) =>
+                          setTimeout(resolve, 30 * 1000),
+                        );
+                      }
+                    }
+                  };
                   while (true) {
                     await new Promise((resolve) =>
                       setTimeout(resolve, 5 * 60 * 1000),
                     );
-                    const { data: p } = await github.rest.pulls.get({
-                      owner,
-                      repo,
-                      pull_number: number,
-                    });
-                    currentPull = p;
-                    if (
-                      p.draft ||
-                      p.state === "closed" ||
-                      p.head.sha !== pull.head.sha
-                    ) {
-                      stale = true;
+                    try {
+                      const { data: p } = await withRetries(() =>
+                        github.rest.pulls.get({
+                          owner,
+                          repo,
+                          pull_number: number,
+                        }),
+                      );
+                      currentPull = p;
+                      if (
+                        p.draft ||
+                        p.state === "closed" ||
+                        p.head.sha !== pull.head.sha
+                      ) {
+                        stale = true;
+                        break;
+                      }
+                      runs = (
+                        await withRetries(() =>
+                          paginate(github.rest.checks.listForRef, {
+                            owner,
+                            repo,
+                            ref: pull.head.sha,
+                          }),
+                        )
+                      ).filter((cr) => cr.name !== "merge-readiness");
+                    } catch (err) {
+                      // Retries exhausted: fail closed and loud below.
+                      // The verdict published from the last-known state is
+                      // still freshness-gated by the pre-write re-fetch,
+                      // so a stale PR is never written.
+                      pollError = err;
                       break;
                     }
-                    runs = (
-                      await paginate(github.rest.checks.listForRef, {
-                        owner,
-                        repo,
-                        ref: pull.head.sha,
-                      })
-                    ).filter((cr) => cr.name !== "merge-readiness");
                     // Conclusion is not the only reason to stop waiting:
                     // a check that already failed settles the verdict red
                     // now, so publish it instead of withholding it while
@@ -677,10 +716,11 @@ jobs:
                     );
                     continue;
                   }
-                  // The wait can span base-branch movement, so refresh the
-                  // PR snapshot for the gates below; a null mergeable just
-                  // holds the conflicts gate (gate 1) rather than guessing.
-                  Object.assign(pull, currentPull);
+                  // The wait can span base-branch movement, so refresh
+                  // the PR snapshot for the gates below when the last
+                  // round got that far; a null mergeable just holds the
+                  // conflicts gate (gate 1) rather than guessing.
+                  if (currentPull) Object.assign(pull, currentPull);
                   if (expired) {
                     // Fail-closed AND loud: publish the pending-state
                     // verdict (not-ready-ci) so a stuck external check can
@@ -689,6 +729,15 @@ jobs:
                     // sweep can publish the final verdict.
                     core.setFailed(
                       `PR #${number}: external check(s) still pending after 60 minutes: ${names}`,
+                    );
+                  } else if (pollError) {
+                    // Same fail-closed-and-loud contract for a polling
+                    // failure: publish the pending-state verdict from the
+                    // last-known state (the pre-write freshness re-fetch
+                    // still gates the writes) and fail the run so the
+                    // abandoned wait is visible to operators.
+                    core.setFailed(
+                      `PR #${number}: polling for external check(s) ${names} failed after 3 attempts: ${pollError.message}`,
                     );
                   } else {
                     console.log(
