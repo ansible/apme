@@ -370,6 +370,17 @@ jobs:
               }
             }
 
+            // Collect every page of a paginated list endpoint.
+            async function paginate(fn, params) {
+              const out = [];
+              for (let page = 1; ; page++) {
+                const { data } = await fn({ ...params, per_page: 100, page });
+                out.push(...data);
+                if (data.length < 100) break;
+              }
+              return out;
+            }
+
             for (const number of prNumbers) {
               try {
                 const { data: pull } = await github.rest.pulls.get({
@@ -424,23 +435,30 @@ jobs:
                 }
                 const conflicted =
                   pull.mergeable === false || pull.mergeable_state === "dirty";
+                const mergeabilityUnknown = pull.mergeable === null;
                 gate(
                   "conflicts",
                   "No merge conflicts with `main`",
-                  !conflicted,
-                  "needs a rebase onto `main`",
+                  !conflicted && !mergeabilityUnknown,
+                  mergeabilityUnknown
+                    ? "mergeability unknown (GitHub still computing)"
+                    : "needs a rebase onto `main`",
                 );
 
                 // 2) CI on the current head sha. Computed directly rather
                 // than reading the `checks-failing` label so a fresh push
-                // reads as pending instead of stale-green.
+                // reads as pending instead of stale-green. This job's own
+                // check run is excluded so an event-triggered run never
+                // waits on itself; a cancelled check counts as not passing.
                 const { data: checkRuns } = await github.rest.checks.listForRef({
                   owner,
                   repo,
                   ref: pull.head.sha,
                   per_page: 100,
                 });
-                const runs = checkRuns.check_runs;
+                const runs = checkRuns.check_runs.filter(
+                  (cr) => cr.name !== "merge-readiness",
+                );
                 const failing = runs.filter(
                   (cr) =>
                     cr.status === "completed" &&
@@ -449,6 +467,7 @@ jobs:
                       "timed_out",
                       "action_required",
                       "startup_failure",
+                      "cancelled",
                     ].includes(cr.conclusion),
                 );
                 const ciPending =
@@ -463,12 +482,12 @@ jobs:
                 // 3) Changes requested: latest stateful review per reviewer;
                 // COMMENTED reviews and dismissals never block (mirrors the
                 // merge box). Bot reviews (e.g. CodeRabbit) are COMMENTED and
-                // so never block either.
-                const { data: reviews } = await github.rest.pulls.listReviews({
+                // so never block either. Reviews are paginated: bot-heavy
+                // PRs routinely exceed one page.
+                const reviews = await paginate(github.rest.pulls.listReviews, {
                   owner,
                   repo,
                   pull_number: number,
-                  per_page: 100,
                 });
                 const latestStateful = new Map();
                 for (const review of [...reviews].sort((a, b) => a.id - b.id)) {
@@ -510,13 +529,12 @@ jobs:
                 );
 
                 // 6) Signed commits (signature verification; the DCO
-                // `Signed-off-by:` trailer is a separate convention). Capped
-                // at the first 100 commits like the other paginators.
-                const { data: commits } = await github.rest.pulls.listCommits({
+                // `Signed-off-by:` trailer is a separate convention).
+                // Paginated: long-lived PRs can exceed 100 commits.
+                const commits = await paginate(github.rest.pulls.listCommits, {
                   owner,
                   repo,
                   pull_number: number,
-                  per_page: 100,
                 });
                 const unsigned = commits.filter(
                   (c) =>
