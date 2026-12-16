@@ -351,6 +351,13 @@ jobs:
               return;
             }
 
+            // Whole-run budget for mergeability polling (see gate 1): a
+            // sweep over many just-pushed PRs stays inside
+            // timeout-minutes instead of spending ~14s per null-mergeable
+            // PR; once spent, remaining unknowns are held without polling
+            // and the next event re-evaluates them.
+            let mergeabilityBudgetMs = 60000;
+
             // Review-thread resolution state only exists in the GraphQL API.
             async function countUnresolvedThreads(number) {
               let unresolved = 0;
@@ -472,11 +479,13 @@ jobs:
                 // 1) Merge conflicts. GitHub computes mergeability
                 // asynchronously — right after a push it answers null for a
                 // while — so poll briefly with backoff (bounded: ~14s worst
-                // case, a handful of API calls) before treating the state as
-                // unknown.
+                // case, a handful of API calls) before treating the state
+                // as unknown.
                 for (const delay of [2000, 4000, 8000]) {
-                  if (pull.mergeable !== null) break;
+                  if (pull.mergeable !== null || mergeabilityBudgetMs <= 0)
+                    break;
                   await new Promise((r) => setTimeout(r, delay));
+                  mergeabilityBudgetMs -= delay;
                   const { data: retry } = await github.rest.pulls.get({
                     owner,
                     repo,
@@ -509,6 +518,19 @@ jobs:
                     ref: pull.head.sha,
                   })
                 ).filter((cr) => cr.name !== "merge-readiness");
+                // checks.listForRef only reports runs from the 1,000 most
+                // recent check suites on a ref; a ref beyond that cannot be
+                // verified from the listing, so fail closed rather than
+                // trust it (a required check dropped by truncation also
+                // fails via `missing` above).
+                const { data: suites } =
+                  await github.rest.checks.listSuitesForRef({
+                    owner,
+                    repo,
+                    ref: pull.head.sha,
+                    per_page: 1,
+                  });
+                const listingTruncated = suites.total_count > 1000;
                 const failing = runs.filter(
                   (cr) =>
                     cr.status === "completed" &&
@@ -530,8 +552,10 @@ jobs:
                 gate(
                   "ci",
                   "CI checks passing on the current head",
-                  !ciPending && failing.length === 0,
-                  missing.length > 0
+                  !ciPending && !listingTruncated && failing.length === 0,
+                  listingTruncated
+                    ? "check listing truncated (>1000 check suites); CI state unverifiable"
+                    : missing.length > 0
                     ? `required check${missing.length === 1 ? "" : "s"} ${missing
                         .map((m) => "`" + m + "`")
                         .join(", ")} not reported yet`
