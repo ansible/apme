@@ -286,6 +286,18 @@ jobs:
               LABEL_NOT_READY,
               ...Object.values(REASON_LABELS),
             ]);
+            // Checks the main-branch ruleset requires on PR heads
+            // (required_status_checks: prek, test, test-ai-extra,
+            // integration — fan-in job names, kept stable by test.yml).
+            // The CI gate fails closed while any of these is missing from
+            // the head sha, so one fast unrelated check passing can never
+            // satisfy the gate on its own. Keep in sync with the ruleset.
+            const REQUIRED_CHECKS = [
+              "prek",
+              "test",
+              "test-ai-extra",
+              "integration",
+            ];
             const MARKER = "<!-- merge-readiness -->";
             const owner = context.repo.owner;
             const repo = context.repo.repo;
@@ -352,7 +364,10 @@ jobs:
             }
 
             // Find the existing sticky comment, newest page first, so the
-            // checklist is updated in place instead of reposted.
+            // checklist is updated in place instead of reposted. Only
+            // comments authored by this job's bot identity match: a
+            // participant who posts the marker never has their comment
+            // overwritten (GITHUB_TOKEN always acts as github-actions[bot]).
             async function findStickyComment(number) {
               for (let page = 1; ; page++) {
                 const { data: comments } = await github.rest.issues.listComments({
@@ -364,19 +379,27 @@ jobs:
                 });
                 const hit = [...comments]
                   .reverse()
-                  .find((c) => c.body && c.body.includes(MARKER));
+                  .find(
+                    (c) =>
+                      c.user &&
+                      c.user.login === "github-actions[bot]" &&
+                      c.body &&
+                      c.body.includes(MARKER),
+                  );
                 if (hit) return hit;
                 if (comments.length < 100) return null;
               }
             }
 
-            // Collect every page of a paginated list endpoint.
+            // Collect every page of a paginated list endpoint. Handles both
+            // array responses and the checks endpoints' {check_runs} shape.
             async function paginate(fn, params) {
               const out = [];
               for (let page = 1; ; page++) {
                 const { data } = await fn({ ...params, per_page: 100, page });
-                out.push(...data);
-                if (data.length < 100) break;
+                const items = Array.isArray(data) ? data : data.check_runs;
+                out.push(...items);
+                if (items.length < 100) break;
               }
               return out;
             }
@@ -403,7 +426,13 @@ jobs:
                         name,
                       });
                     } catch (e) {
-                      console.log(`PR #${number}: ${name} already gone.`);
+                      // 404 = already removed by a concurrent run; anything
+                      // else is a real failure the per-PR handler records.
+                      if (e.status === 404) {
+                        console.log(`PR #${number}: ${name} already gone.`);
+                      } else {
+                        throw e;
+                      }
                     }
                   }
                   console.log(`PR #${number}: draft, skipped.`);
@@ -450,15 +479,13 @@ jobs:
                 // reads as pending instead of stale-green. This job's own
                 // check run is excluded so an event-triggered run never
                 // waits on itself; a cancelled check counts as not passing.
-                const { data: checkRuns } = await github.rest.checks.listForRef({
-                  owner,
-                  repo,
-                  ref: pull.head.sha,
-                  per_page: 100,
-                });
-                const runs = checkRuns.check_runs.filter(
-                  (cr) => cr.name !== "merge-readiness",
-                );
+                const runs = (
+                  await paginate(github.rest.checks.listForRef, {
+                    owner,
+                    repo,
+                    ref: pull.head.sha,
+                  })
+                ).filter((cr) => cr.name !== "merge-readiness");
                 const failing = runs.filter(
                   (cr) =>
                     cr.status === "completed" &&
@@ -470,13 +497,24 @@ jobs:
                       "cancelled",
                     ].includes(cr.conclusion),
                 );
+                const missing = REQUIRED_CHECKS.filter(
+                  (name) => !runs.some((cr) => cr.name === name),
+                );
                 const ciPending =
-                  runs.length === 0 || runs.some((cr) => cr.status !== "completed");
+                  runs.length === 0 ||
+                  missing.length > 0 ||
+                  runs.some((cr) => cr.status !== "completed");
                 gate(
                   "ci",
                   "CI checks passing on the current head",
                   !ciPending && failing.length === 0,
-                  ciPending ? "checks still running" : `${failing.length} failing`,
+                  missing.length > 0
+                    ? `required check${missing.length === 1 ? "" : "s"} ${missing
+                        .map((m) => "`" + m + "`")
+                        .join(", ")} not reported yet`
+                    : ciPending
+                      ? "checks still running"
+                      : `${failing.length} failing`,
                 );
 
                 // 3) Changes requested: latest stateful review per reviewer;
@@ -536,6 +574,9 @@ jobs:
                   repo,
                   pull_number: number,
                 });
+                // pulls.listCommits returns at most 250 commits however
+                // deep the pagination goes; fail closed beyond that.
+                const incomplete = commits.length < pull.commits;
                 const unsigned = commits.filter(
                   (c) =>
                     !(c.commit.verification && c.commit.verification.verified),
@@ -543,10 +584,12 @@ jobs:
                 gate(
                   "unsigned",
                   "All commits signed",
-                  unsigned.length === 0,
-                  `${unsigned.length} unsigned (${unsigned
-                    .map((c) => c.sha.slice(0, 7))
-                    .join(", ")})`,
+                  !incomplete && unsigned.length === 0,
+                  incomplete
+                    ? `${pull.commits} commits, only ${commits.length} verifiable via the API`
+                    : `${unsigned.length} unsigned (${unsigned
+                        .map((c) => c.sha.slice(0, 7))
+                        .join(", ")})`,
                 );
 
                 const ready = gates.every((g) => g.ok);
@@ -564,6 +607,24 @@ jobs:
                 const toRemove = current.filter(
                   (l) => MANAGED_LABELS.has(l) && !desired.has(l),
                 );
+
+                // Re-check the PR immediately before writing: if it went to
+                // draft or its head moved mid-evaluation, this snapshot is
+                // stale — skip all writes and let the run for the newer
+                // event publish the verdict (the 6h sweep is the backstop).
+                const { data: fresh } = await github.rest.pulls.get({
+                  owner,
+                  repo,
+                  pull_number: number,
+                });
+                if (fresh.draft || fresh.head.sha !== pull.head.sha) {
+                  console.log(
+                    `PR #${number}: ${
+                      fresh.draft ? "converted to draft" : "head moved"
+                    } mid-run; writes skipped.`,
+                  );
+                  continue;
+                }
 
                 if (toAdd.length > 0) {
                   // createLabel first so labels get real colors; 422 just
@@ -598,7 +659,14 @@ jobs:
                       name,
                     });
                   } catch (e) {
-                    console.log(`PR #${number}: ${name} already gone.`);
+                    // 404 = already removed by a concurrent run; anything
+                    // else is a real failure the per-PR handler records so
+                    // a later run retries instead of silently diverging.
+                    if (e.status === 404) {
+                      console.log(`PR #${number}: ${name} already gone.`);
+                    } else {
+                      throw e;
+                    }
                   }
                 }
 
