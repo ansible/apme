@@ -8,7 +8,17 @@ on:
   push:
     branches: [main]
   pull_request:
-    types: [closed]
+    types:
+      - closed # close-dependabot-duplicates only
+      - opened
+      - synchronize
+      - reopened
+      - ready_for_review
+      - converted_to_draft
+      - review_requested
+      - review_request_removed
+  pull_request_review:
+    types: [submitted, dismissed]
   schedule:
     - cron: "0 */6 * * *"
 
@@ -206,6 +216,352 @@ jobs:
                     `@${pull.user.login} — conflicts resolved, branch is up to date with \`main\`. :white_check_mark:`,
                   ].join("\n"),
                 });
+              }
+            }
+
+  merge-readiness:
+    # One green/red verdict per PR: applies `ready-to-merge` when all gates
+    # pass, otherwise removes it and lists the blockers in a single sticky
+    # comment (comment edits do not notify, so no spam). Draft PRs are not
+    # worth evaluating until they come off draft (ready_for_review); bot PRs
+    # and non-main bases are skipped to match the other jobs here. API-only
+    # (no checkout), so a run costs seconds of runner time. Fork-opened PRs
+    # get a read-only token from the pull_request/pull_request_review
+    # triggers; writes for those fail harmlessly (per-PR try/catch) and the
+    # scheduled sweep, which runs with write access, re-syncs them.
+    if: >-
+      github.event_name == 'schedule' ||
+      github.event_name == 'push' ||
+      github.event_name == 'workflow_run' ||
+      github.event_name == 'pull_request_review' ||
+      (github.event_name == 'pull_request' && github.event.action != 'closed')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    # Job-level because the workflow-level permissions omit checks: read,
+    # which checks.listForRef needs.
+    permissions:
+      issues: write
+      pull-requests: write
+      checks: read
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
+        with:
+          script: |
+            const LABEL = "ready-to-merge";
+            const MARKER = "<!-- merge-readiness -->";
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+
+            // Which PRs to evaluate.
+            const event = context.eventName;
+            let prNumbers = [];
+
+            if (event === "pull_request" || event === "pull_request_review") {
+              prNumbers = [context.payload.pull_request.number];
+            } else if (event === "workflow_run") {
+              // prek/test just finished on these PRs: re-evaluate so CI state
+              // is fresh. workflow_run.pull_requests is empty for fork PRs
+              // (known GitHub limitation); the scheduled sweep covers those.
+              prNumbers = (context.payload.workflow_run.pull_requests || []).map(
+                (p) => p.number,
+              );
+            } else {
+              // Push to main or schedule: sweep all open PRs targeting main.
+              for (let page = 1; ; page++) {
+                const { data: pulls } = await github.rest.pulls.list({
+                  owner,
+                  repo,
+                  state: "open",
+                  base: "main",
+                  per_page: 100,
+                  page,
+                });
+                prNumbers.push(...pulls.map((p) => p.number));
+                if (pulls.length < 100) break;
+              }
+            }
+
+            if (prNumbers.length === 0) {
+              console.log("No PRs to evaluate.");
+              return;
+            }
+
+            // Review-thread resolution state only exists in the GraphQL API.
+            async function countUnresolvedThreads(number) {
+              let unresolved = 0;
+              let cursor = null;
+              do {
+                const result = await github.graphql(
+                  `query($owner: String!, $repo: String!, $number: Int!, $cursor: String) {
+                    repository(owner: $owner, name: $repo) {
+                      pullRequest(number: $number) {
+                        reviewThreads(first: 100, after: $cursor) {
+                          pageInfo { hasNextPage endCursor }
+                          nodes { isResolved }
+                        }
+                      }
+                    }
+                  }`,
+                  { owner, repo, number, cursor },
+                );
+                const threads = result.repository.pullRequest.reviewThreads;
+                unresolved += threads.nodes.filter((t) => !t.isResolved).length;
+                cursor = threads.pageInfo.hasNextPage
+                  ? threads.pageInfo.endCursor
+                  : null;
+              } while (cursor);
+              return unresolved;
+            }
+
+            // Find the existing sticky comment, newest page first, so the
+            // checklist is updated in place instead of reposted.
+            async function findStickyComment(number) {
+              for (let page = 1; ; page++) {
+                const { data: comments } = await github.rest.issues.listComments({
+                  owner,
+                  repo,
+                  issue_number: number,
+                  per_page: 100,
+                  page,
+                });
+                const hit = [...comments]
+                  .reverse()
+                  .find((c) => c.body && c.body.includes(MARKER));
+                if (hit) return hit;
+                if (comments.length < 100) return null;
+              }
+            }
+
+            for (const number of prNumbers) {
+              try {
+                const { data: pull } = await github.rest.pulls.get({
+                  owner,
+                  repo,
+                  pull_number: number,
+                });
+
+                // Drafts: skip evaluation, but strip a stale label so a
+                // back-to-draft PR never shows as ready.
+                if (pull.draft) {
+                  if (pull.labels.some((l) => l.name === LABEL)) {
+                    await github.rest.issues.removeLabel({
+                      owner,
+                      repo,
+                      issue_number: number,
+                      name: LABEL,
+                    });
+                  }
+                  console.log(`PR #${number}: draft, skipped.`);
+                  continue;
+                }
+
+                if (pull.user.type === "Bot" || pull.base.ref !== "main") {
+                  console.log(
+                    `PR #${number}: bot-authored or non-main base, skipped.`,
+                  );
+                  continue;
+                }
+
+                const gates = [];
+                const gate = (name, ok, text) =>
+                  gates.push({ name, ok: Boolean(ok), text });
+
+                // 1) Merge conflicts (GitHub computes mergeable
+                // asynchronously; null means not ready yet).
+                if (pull.mergeable === null) {
+                  await new Promise((r) => setTimeout(r, 3000));
+                  const { data: retry } = await github.rest.pulls.get({
+                    owner,
+                    repo,
+                    pull_number: number,
+                  });
+                  pull.mergeable = retry.mergeable;
+                  pull.mergeable_state = retry.mergeable_state;
+                }
+                const conflicted =
+                  pull.mergeable === false || pull.mergeable_state === "dirty";
+                gate(
+                  "No merge conflicts with `main`",
+                  !conflicted,
+                  "needs a rebase onto `main`",
+                );
+
+                // 2) CI on the current head sha. Computed directly rather
+                // than reading the `checks-failing` label so a fresh push
+                // reads as pending instead of stale-green.
+                const { data: checkRuns } = await github.rest.checks.listForRef({
+                  owner,
+                  repo,
+                  ref: pull.head.sha,
+                  per_page: 100,
+                });
+                const runs = checkRuns.check_runs;
+                const failing = runs.filter(
+                  (cr) =>
+                    cr.status === "completed" &&
+                    [
+                      "failure",
+                      "timed_out",
+                      "action_required",
+                      "startup_failure",
+                    ].includes(cr.conclusion),
+                );
+                const ciPending =
+                  runs.length === 0 || runs.some((cr) => cr.status !== "completed");
+                gate(
+                  "CI checks passing on the current head",
+                  !ciPending && failing.length === 0,
+                  ciPending ? "checks still running" : `${failing.length} failing`,
+                );
+
+                // 3) Changes requested: latest stateful review per reviewer;
+                // COMMENTED reviews and dismissals never block (mirrors the
+                // merge box). Bot reviews (e.g. CodeRabbit) are COMMENTED and
+                // so never block either.
+                const { data: reviews } = await github.rest.pulls.listReviews({
+                  owner,
+                  repo,
+                  pull_number: number,
+                  per_page: 100,
+                });
+                const latestStateful = new Map();
+                for (const review of [...reviews].sort((a, b) => a.id - b.id)) {
+                  if (review.state === "COMMENTED" || review.state === "PENDING")
+                    continue;
+                  latestStateful.set(review.user.login, review.state);
+                }
+                const changeBlockers = [...latestStateful.entries()]
+                  .filter(([, state]) => state === "CHANGES_REQUESTED")
+                  .map(([login]) => `@${login}`);
+                gate(
+                  "No changes requested",
+                  changeBlockers.length === 0,
+                  `changes requested by ${changeBlockers.join(", ")}`,
+                );
+
+                // 4) Outstanding review requests (GitHub drops people from
+                // this list once they submit a review).
+                const waiting = [
+                  ...pull.requested_reviewers.map((u) => `@${u.login}`),
+                  ...(pull.requested_teams || []).map((t) => `team \`${t.slug}\``),
+                ];
+                gate(
+                  "No outstanding review requests",
+                  waiting.length === 0,
+                  `awaiting ${waiting.join(", ")}`,
+                );
+
+                // 5) Unresolved review threads (SOP: every comment requires
+                // a reply; disputed threads stay unresolved for escalation).
+                const unresolved = await countUnresolvedThreads(number);
+                gate(
+                  "All review threads resolved",
+                  unresolved === 0,
+                  `${unresolved} unresolved`,
+                );
+
+                // 6) Signed commits (signature verification; the DCO
+                // `Signed-off-by:` trailer is a separate convention). Capped
+                // at the first 100 commits like the other paginators.
+                const { data: commits } = await github.rest.pulls.listCommits({
+                  owner,
+                  repo,
+                  pull_number: number,
+                  per_page: 100,
+                });
+                const unsigned = commits.filter(
+                  (c) =>
+                    !(c.commit.verification && c.commit.verification.verified),
+                );
+                gate(
+                  "All commits signed",
+                  unsigned.length === 0,
+                  `${unsigned.length} unsigned (${unsigned
+                    .map((c) => c.sha.slice(0, 7))
+                    .join(", ")})`,
+                );
+
+                const ready = gates.every((g) => g.ok);
+                const blockers = gates.filter((g) => !g.ok);
+
+                const hasLabel = pull.labels.some((l) => l.name === LABEL);
+                if (ready && !hasLabel) {
+                  // createLabel first so the label gets a real color;
+                  // 422 just means it already exists.
+                  try {
+                    await github.rest.issues.createLabel({
+                      owner,
+                      repo,
+                      name: LABEL,
+                      color: "0e8a16",
+                      description: "All merge-readiness gates pass",
+                    });
+                  } catch (e) {
+                    console.log(
+                      `Label exists or not creatable (${e.status}); continuing.`,
+                    );
+                  }
+                  await github.rest.issues.addLabels({
+                    owner,
+                    repo,
+                    issue_number: number,
+                    labels: [LABEL],
+                  });
+                } else if (!ready && hasLabel) {
+                  await github.rest.issues.removeLabel({
+                    owner,
+                    repo,
+                    issue_number: number,
+                    name: LABEL,
+                  });
+                }
+
+                const body = [
+                  MARKER,
+                  "## Merge readiness",
+                  "",
+                  ready
+                    ? "🟢 **Ready to merge** — all gates pass."
+                    : `🔴 **Not ready to merge** — ${blockers.length} blocking ${
+                        blockers.length === 1 ? "issue" : "issues"
+                      }.`,
+                  "",
+                  ...gates.map((g) =>
+                    g.ok ? `- ✅ ${g.name}` : `- ❌ ${g.name} — ${g.text}`,
+                  ),
+                  "",
+                  "<sub>Maintained by the `merge-readiness` job in `pr-feedback.yml`; refreshed on pushes, reviews, and every 6h sweep.</sub>",
+                ].join("\n");
+
+                const existing = await findStickyComment(number);
+                if (existing) {
+                  if (existing.body !== body) {
+                    await github.rest.issues.updateComment({
+                      owner,
+                      repo,
+                      comment_id: existing.id,
+                      body,
+                    });
+                  }
+                } else {
+                  await github.rest.issues.createComment({
+                    owner,
+                    repo,
+                    issue_number: number,
+                    body,
+                  });
+                }
+
+                console.log(
+                  `PR #${number}: ${ready ? "READY" : "NOT READY"}${
+                    blockers.length
+                      ? " — " + blockers.map((g) => g.text).join("; ")
+                      : ""
+                  }`,
+                );
+              } catch (error) {
+                // A single bad PR must not abort the whole sweep.
+                core.warning(`PR #${number}: ${error.message}`);
               }
             }
 
