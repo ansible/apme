@@ -1,0 +1,40 @@
+# Copies the pinned OPA container image (see OPA_IMAGE in
+# src/apme_engine/opa_client.py) from the mirror.gcr.io pull-through mirror
+# into this repository's GitHub Container Registry namespace,
+# ghcr.io/ansible/apme/opa, so CI can pull OPA from a registry this project
+# controls instead of depending on Docker Hub pull quotas or a third-party
+# mirror.
+#
+# Run it manually (workflow_dispatch) whenever the pinned OPA version is
+# bumped; it is idempotent. The package is created private by default -- if
+# CI should pull it without authentication, flip it to public in the package
+# settings and point the OPA_IMAGE env in test.yml at the ghcr.io copy.
+name: mirror-opa
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "OPA version to mirror (keep in sync with OPA_IMAGE)"
+        required: true
+        default: "1.17.1"
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  mirror:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Copy image into ghcr.io/ansible/apme
+        env:
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GHCR_TOKEN" | skopeo login ghcr.io -u "$GHCR_USER" --password-stdin
+          skopeo copy --all \
+            "docker://mirror.gcr.io/openpolicyagent/opa:$VERSION" \
+            "docker://ghcr.io/ansible/apme/opa:$VERSION"
