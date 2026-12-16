@@ -13,12 +13,20 @@ import { InputError, NotAllowedError } from "@backstage/errors";
 import { AuthorizeResult } from "@backstage/plugin-permission-common";
 import { createRouter } from "./router";
 import { ApmePortalSettingsStore } from "./apmePortalSettingsStore";
-import { assertUserScmReadAccess } from "./scmReadAccess";
+import { ScmClientFactory } from "@ansible/portal-plugin-node";
 
 jest.mock("node:dns/promises", () => ({ lookup: jest.fn() }));
-jest.mock("./scmReadAccess", () => ({
-  assertUserScmReadAccess: jest.fn(),
+jest.mock("@ansible/portal-plugin-node", () => ({
+  ...jest.requireActual("@ansible/portal-plugin-node"),
+  ScmClientFactory: jest.fn(),
 }));
+
+const MockScmClientFactory = ScmClientFactory as jest.MockedClass<
+  typeof ScmClientFactory
+>;
+const ActualPortalPluginNode = jest.requireActual<
+  typeof import("@ansible/portal-plugin-node")
+>("@ansible/portal-plugin-node");
 
 const mockDnsLookup = lookup as jest.MockedFunction<typeof lookup>;
 
@@ -77,6 +85,8 @@ describe("catalog-backend-module-apme router" + " (part 4)", () => {
   };
   const authorizeProjectOperation = jest.fn();
   const authorizeRepositoryOperation = jest.fn();
+  const repositoryExists = jest.fn();
+  const createScmClient = jest.fn();
 
   let app: express.Express;
   let settingsPath: string;
@@ -96,10 +106,32 @@ describe("catalog-backend-module-apme router" + " (part 4)", () => {
       .mockReset()
       .mockImplementation((projectId) => mockApmeService.getProject(projectId));
     authorizeRepositoryOperation.mockReset().mockResolvedValue(undefined);
-    jest
-      .mocked(assertUserScmReadAccess)
-      .mockReset()
-      .mockResolvedValue(undefined);
+    const rootConfig = new ConfigReader({
+      ansible: { apme: { enabled: true, baseUrl: "http://localhost:8080" } },
+      integrations: {
+        github: [{ host: "github.com", token: "test-token" }],
+        gitlab: [
+          {
+            host: "gitlab.example.com",
+            apiBaseUrl: "https://gitlab.example.com/api/v4",
+            token: "gitlab-test-token",
+          },
+        ],
+      },
+    });
+    repositoryExists.mockResolvedValue(true);
+    createScmClient.mockResolvedValue({ repositoryExists });
+    MockScmClientFactory.mockImplementation(() => {
+      const integrationFactory = new ActualPortalPluginNode.ScmClientFactory({
+        rootConfig,
+        logger: logger as never,
+      });
+      return {
+        integrations: integrationFactory.integrations,
+        githubCredentialsProvider: integrationFactory.githubCredentialsProvider,
+        createClient: createScmClient,
+      } as never;
+    });
     mockApmeService.getProject.mockResolvedValue({
       id: "proj-1",
       name: "terrible-playbook",
@@ -124,19 +156,7 @@ describe("catalog-backend-module-apme router" + " (part 4)", () => {
       httpAuth: {
         credentials: mockHttpAuthCredentials,
       } as never,
-      rootConfig: new ConfigReader({
-        ansible: { apme: { enabled: true, baseUrl: "http://localhost:8080" } },
-        integrations: {
-          github: [{ host: "github.com", token: "test-token" }],
-          gitlab: [
-            {
-              host: "gitlab.example.com",
-              apiBaseUrl: "https://gitlab.example.com/api/v4",
-              token: "gitlab-test-token",
-            },
-          ],
-        },
-      }),
+      rootConfig,
       portalSettingsStore,
       permissions: mockPermissions as never,
       authorizeProjectOperation,
@@ -486,9 +506,7 @@ describe("catalog-backend-module-apme router" + " (part 4)", () => {
       has_scm_token: false,
       manual: true,
     });
-    jest
-      .mocked(assertUserScmReadAccess)
-      .mockRejectedValueOnce(new NotAllowedError("SCM access denied"));
+    repositoryExists.mockResolvedValueOnce(false);
     jest.mocked(global.fetch).mockReset();
 
     const response = await request(app)
@@ -497,9 +515,13 @@ describe("catalog-backend-module-apme router" + " (part 4)", () => {
       .send({ action: "check" });
 
     expect(response.status).toBe(403);
-    expect(assertUserScmReadAccess).toHaveBeenCalledWith(
+    expect(response.body.error).toBe(
+      "Current user cannot read this repository in SCM",
+    );
+    expect(createScmClient).toHaveBeenCalledWith(
       expect.objectContaining({
-        repoUrl: "https://github.com/acme/terrible-playbook",
+        organization: "acme",
+        repository: "terrible-playbook",
         token: "user-token",
       }),
     );
@@ -512,7 +534,6 @@ describe("catalog-backend-module-apme router" + " (part 4)", () => {
       has_scm_token: false,
       manual: true,
     });
-    jest.mocked(assertUserScmReadAccess).mockResolvedValueOnce(undefined);
     const fetchMock = jest.mocked(global.fetch);
     fetchMock.mockReset().mockResolvedValueOnce(
       new Response(JSON.stringify({ operation_id: "scan-1" }), {
@@ -526,13 +547,44 @@ describe("catalog-backend-module-apme router" + " (part 4)", () => {
       .send({ action: "check" })
       .expect(201);
 
-    expect(assertUserScmReadAccess).toHaveBeenCalledWith(
+    expect(createScmClient).toHaveBeenCalledWith(
       expect.objectContaining({
-        repoUrl: "https://github.com/acme/terrible-playbook",
+        organization: "acme",
+        repository: "terrible-playbook",
         token: "user-proof-token",
       }),
     );
     expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({
+      action: "check",
+      scm_token: "test-token",
+      scm_token_repo_url: "https://github.com/acme/terrible-playbook",
+      scm_token_fallback: true,
+    });
+  });
+
+  it("strips a body read-proof token before forwarding the operation", async () => {
+    authorizeProjectOperation.mockResolvedValueOnce({
+      repo_url: "https://github.com/acme/terrible-playbook",
+      has_scm_token: false,
+      manual: true,
+    });
+    const fetchMock = jest.mocked(global.fetch);
+    fetchMock.mockReset().mockResolvedValueOnce(
+      new Response(JSON.stringify({ operation_id: "scan-1" }), {
+        status: 201,
+      }),
+    );
+
+    await request(app)
+      .post("/apme/projects/proj-1/operation")
+      .send({ action: "check", scm_read_token: "user-proof-token" })
+      .expect(201);
+
+    expect(createScmClient).toHaveBeenCalledWith(
+      expect.objectContaining({ token: "user-proof-token" }),
+    );
+    const forwarded = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+    expect(forwarded).toEqual({
       action: "check",
       scm_token: "test-token",
       scm_token_repo_url: "https://github.com/acme/terrible-playbook",

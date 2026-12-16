@@ -101,10 +101,13 @@ describe("assertUserScmReadAccess", () => {
         token: "user-token",
       }),
     ).rejects.toThrow("cannot read this repository in SCM");
+    expect(logger.debug).toHaveBeenCalledWith(
+      "SCM read access denied for github.com/acme/repo",
+    );
   });
 
-  it("treats SCM client failures as denied access", async () => {
-    repositoryExists.mockRejectedValue(new Error("network"));
+  it("fails closed and logs details for SCM client failures", async () => {
+    repositoryExists.mockRejectedValue(new Error("network down"));
     await expect(
       assertUserScmReadAccess({
         rootConfig,
@@ -112,6 +115,12 @@ describe("assertUserScmReadAccess", () => {
         repoUrl: "https://github.com/acme/repo",
         token: "user-token",
       }),
-    ).rejects.toThrow("cannot read this repository in SCM");
+    ).rejects.toThrow("could not be verified");
+    expect(logger.warn).toHaveBeenCalledWith(
+      "SCM read access verification failed for github.com/acme/repo: network down",
+    );
+    expect(logger.warn).not.toHaveBeenCalledWith(
+      expect.stringContaining("user-token"),
+    );
   });
 });

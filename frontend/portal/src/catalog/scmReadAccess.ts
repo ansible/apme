@@ -30,29 +30,39 @@ export async function assertUserScmReadAccess(options: {
   let coordinates: ReturnType<typeof parseGitRepoUrl>;
   try {
     coordinates = parseGitRepoUrl(options.repoUrl, options.rootConfig);
-  } catch {
+  } catch (error) {
+    options.logger.warn(
+      `SCM read access verification failed: repository URL could not be parsed (${errorDetail(error)})`,
+    );
     throw new NotAllowedError(
       "SCM read access could not be verified for this repository",
     );
   }
 
-  const accessible = await (async () => {
-    try {
-      const client = await new ScmClientFactory({
-        rootConfig: options.rootConfig,
-        logger: options.logger,
-      }).createClient({
-        scmProvider: coordinates.provider,
-        host: coordinates.host,
-        organization: coordinates.owner,
-        repository: coordinates.repo,
-        token,
-      });
-      return await client.repositoryExists(coordinates.owner, coordinates.repo);
-    } catch {
-      return false;
-    }
-  })();
+  let accessible: boolean;
+  try {
+    const client = await new ScmClientFactory({
+      rootConfig: options.rootConfig,
+      logger: options.logger,
+    }).createClient({
+      scmProvider: coordinates.provider,
+      host: coordinates.host,
+      organization: coordinates.owner,
+      repository: coordinates.repo,
+      token,
+    });
+    accessible = await client.repositoryExists(
+      coordinates.owner,
+      coordinates.repo,
+    );
+  } catch (error) {
+    options.logger.warn(
+      `SCM read access verification failed for ${coordinates.host}/${coordinates.owner}/${coordinates.repo}: ${errorDetail(error)}`,
+    );
+    throw new NotAllowedError(
+      "SCM read access could not be verified for this repository",
+    );
+  }
 
   if (!accessible) {
     options.logger.debug(
@@ -62,4 +72,8 @@ export async function assertUserScmReadAccess(options: {
       "Current user cannot read this repository in SCM",
     );
   }
+}
+
+function errorDetail(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
