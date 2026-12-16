@@ -111,7 +111,19 @@ Portal forwards SCM credentials only to the Gateway URL in deployment
 configuration. Request credentials for scan starts use the clone URL from the
 same project snapshot Portal authorized. The Gateway compares that scope to its
 current project. Automatic Portal credentials leave any stored project token
-in charge of scans and publishing. Scans and publishing at a Gateway override
+in charge of scans and publishing. For manually registered repositories that
+need an integration fallback, Portal verifies that the signed-in user can read
+that repository in SCM with a caller-supplied token before using integration
+credentials. The Quality workflow acquires the caller token through Backstage
+SCM auth and sends it as `X-SCM-Token`; the resolver verifies manual read
+access and forwards that caller token as the scan credential without an
+integration fallback. The repository scan action opens an APME workflow page
+that acquires the caller token and passes it to `apme.quality.scan` as a
+one-time `scmToken` input, which the operation uses as read proof before
+forwarding an integration credential when the project has no stored token.
+Gateway proxy routes also accept a separate read-proof token
+(`X-SCM-Read-Token`, or `scm_read_token` in the request body) when an
+integration fallback is selected. Scans and publishing at a Gateway override
 can use the destination Gateway's own credentials. Git requirements use the
 separate configured credential policy in [ADR-078](ADR-078-git-requirements.md).
 
@@ -197,6 +209,7 @@ The temporary native workspace/lockfile remains until replacement acceptance.
 | 2026-12-07 | Codex | Omitted automatic clone credentials for Gateway overrides and bounded operation recovery using a start correlation ID. |
 | 2026-12-07 | Codex | Applied the Gateway override credential rule to publishing and required a known baseline for recovery on older Gateways. |
 | 2026-12-07 | Codex | Checked the full release asset set before adoption, bound clone credentials to the authorized project snapshot, preserved project tokens for publishing, and required explicit resume for uncorrelated legacy operations. |
+| 2026-12-16 | Codex | Required user SCM read verification before scan starts use Portal integration credentials for manually registered repositories; routed the repository scan action through an APME workflow page so it supplies a caller-scoped SCM token, distinguished the Quality workflow's caller-token credential path from the read-proof header path, and preserved stored-token scans without caller SCM authentication. |
 
 ## Staged delivery
 

@@ -21,6 +21,7 @@ import {
 
 import { registerOrResolveApmeProject } from "../common/registerOrResolveApmeProject";
 import { resolveIntegrationScmToken } from "./resolveIntegrationScmToken";
+import { assertUserScmReadAccess } from "./scmReadAccess";
 import { parseGitRepoUrl } from "./branchLookup";
 import type { RepositoryOperationAuthorizer } from "./projectOperationAuthorization";
 
@@ -40,7 +41,7 @@ export function registerApmeOperations(options: {
   options.operations.register({
     pluginId: "apme",
     descriptor: apmeQualityScanOperation,
-    async handler({ subject }, context) {
+    async handler({ subject, input }, context) {
       const [decision] = await options.permissions.authorize(
         [
           {
@@ -116,6 +117,28 @@ export function registerApmeOperations(options: {
             logger: options.logger,
             repoUrl,
           });
+      const manual =
+        entity.metadata.annotations?.["ansible.io/registration-method"] ===
+        "manual";
+      if (manual && scmToken) {
+        const provided = input as
+          | { scmToken?: unknown; token?: unknown; scm_token?: unknown }
+          | undefined;
+        const userScmToken =
+          typeof provided?.scmToken === "string"
+            ? provided.scmToken
+            : typeof provided?.token === "string"
+              ? provided.token
+              : typeof provided?.scm_token === "string"
+                ? provided.scm_token
+                : undefined;
+        await assertUserScmReadAccess({
+          rootConfig: options.rootConfig,
+          logger: options.logger,
+          repoUrl,
+          token: userScmToken,
+        });
+      }
       if (options.manualProvider?.isTrackingStopped(entity)) {
         throw new NotFoundError("Repository is no longer tracked by Portal");
       }

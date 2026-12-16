@@ -144,6 +144,52 @@ describe("interactive APME project authorization", () => {
     ).resolves.toBeUndefined();
   });
 
+  it("reports a manually registered repository to the credential resolver", async () => {
+    getEntities.mockResolvedValue({
+      items: [
+        {
+          ...entity,
+          metadata: {
+            ...entity.metadata,
+            annotations: {
+              ...entity.metadata.annotations,
+              "ansible.io/registration-method": "manual",
+            },
+          },
+        },
+      ],
+    });
+    await expect(
+      authorize()("project-1", credentials, true),
+    ).resolves.toMatchObject({
+      repo_url: "https://github.com/acme/repo",
+      manual: true,
+    });
+  });
+  it("fails closed when any matching catalog entity is manually registered", async () => {
+    getEntities.mockResolvedValue({
+      items: [
+        entity,
+        {
+          ...entity,
+          metadata: {
+            ...entity.metadata,
+            name: "manual-duplicate",
+            annotations: {
+              ...entity.metadata.annotations,
+              "ansible.io/registration-method": "manual",
+            },
+          },
+        },
+      ],
+    });
+    await expect(
+      authorize()("project-1", credentials, true),
+    ).resolves.toMatchObject({
+      repo_url: "https://github.com/acme/repo",
+      manual: true,
+    });
+  });
   it("does not require scan-create permission for reading operation state/events", async () => {
     await authorize()("project-1", credentials, false);
     expect(permissions.authorize).toHaveBeenCalledTimes(1);

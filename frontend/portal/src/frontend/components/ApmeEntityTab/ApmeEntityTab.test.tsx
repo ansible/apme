@@ -7,6 +7,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { TestApiProvider } from "@backstage/test-utils";
 import { configApiRef } from "@backstage/core-plugin-api";
 import { ConfigReader } from "@backstage/config";
+import { scmAuthApiRef } from "@backstage/integration-react";
 import { apmeApiRef } from "../../api";
 import { ApmeEntityTab } from "./ApmeEntityTab";
 
@@ -25,13 +26,18 @@ jest.mock("../../hooks/useSyncPatternFlyTheme", () => ({
   useSyncPatternFlyTheme: jest.fn(),
 }));
 
+const mockUseResolveApmeProject = jest.fn(() => ({
+  adapter: {},
+  projectId: "proj-1",
+  repoUrl: null,
+  manualRegistration: false,
+  hasScmToken: false,
+  error: null,
+  unavailable: false,
+}));
+
 jest.mock("../../hooks/useResolveApmeProject", () => ({
-  useResolveApmeProject: () => ({
-    adapter: {},
-    projectId: "proj-1",
-    error: null,
-    unavailable: false,
-  }),
+  useResolveApmeProject: () => mockUseResolveApmeProject(),
 }));
 
 const mockResolveVersion = jest.fn<Promise<string>, []>(async () => "2.16");
@@ -55,11 +61,20 @@ jest.mock("../PreviewChip", () => ({
   PreviewLabelRow: () => <div data-testid="preview-label" />,
 }));
 
+let capturedAdapter: unknown;
+
 jest.mock("@apme/ui-workflow", () => ({
   ProjectWorkflowPanel: () => <div data-testid="workflow-panel" />,
-  ApmeApiProvider: ({ children }: { children: React.ReactNode }) => (
-    <>{children}</>
-  ),
+  ApmeApiProvider: ({
+    adapter,
+    children,
+  }: {
+    adapter: unknown;
+    children: React.ReactNode;
+  }) => {
+    capturedAdapter = adapter;
+    return <>{children}</>;
+  },
   CheckOptionsForm: (props: {
     showCollections?: boolean;
     showAiOptions?: boolean;
@@ -107,6 +122,16 @@ describe("ApmeEntityTab", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    capturedAdapter = undefined;
+    mockUseResolveApmeProject.mockReturnValue({
+      adapter: {},
+      projectId: "proj-1",
+      repoUrl: null,
+      manualRegistration: false,
+      hasScmToken: false,
+      error: null,
+      unavailable: false,
+    });
     mockUseApmeAiEnabled.mockReturnValue(false);
     mockUseProjectWorkflow.mockReturnValue(workflowStub);
     getProject.mockResolvedValue({
@@ -215,6 +240,99 @@ describe("ApmeEntityTab", () => {
       expect(latestCheckOptions().autoApplyTier1).toBe(true);
       expect(latestCheckOptions().enableAi).toBe(true);
     });
+  });
+
+  it("wraps manual repository operations with a caller SCM token when no stored token exists", async () => {
+    const adapter = { fetch: jest.fn(async () => ({ ok: true }) as Response) };
+    mockUseResolveApmeProject.mockReturnValue({
+      adapter,
+      projectId: "proj-1",
+      repoUrl: "https://github.com/example/demo",
+      manualRegistration: true,
+      hasScmToken: false,
+      error: null,
+      unavailable: false,
+    });
+    const getCredentials = jest.fn(async () => ({
+      token: "caller-scm-token",
+      headers: {},
+    }));
+    render(
+      <TestApiProvider
+        apis={[
+          [apmeApiRef, { getProject }],
+          [
+            configApiRef,
+            new ConfigReader({
+              ansible: { apme: { enableAi: false }, devSpaces: {} },
+            }),
+          ],
+          [scmAuthApiRef, { getCredentials }],
+        ]}
+      >
+        <ApmeEntityTab />
+      </TestApiProvider>,
+    );
+    await screen.findByText("demo-repo");
+
+    const wrapped = capturedAdapter as typeof adapter;
+    expect(wrapped).not.toBe(adapter);
+    await wrapped.fetch(
+      "http://localhost:7007/api/catalog/apme/projects/proj-1/operation",
+      { method: "POST" },
+    );
+
+    expect(getCredentials).toHaveBeenCalledWith({
+      url: "https://github.com/example/demo",
+    });
+    expect(adapter.fetch).toHaveBeenCalledWith(
+      "http://localhost:7007/api/catalog/apme/projects/proj-1/operation",
+      expect.objectContaining({
+        method: "POST",
+        headers: expect.any(Headers),
+      }),
+    );
+    const call = (adapter.fetch as jest.Mock).mock.calls[0];
+    expect((call[1].headers as Headers).get("X-SCM-Token")).toBe(
+      "caller-scm-token",
+    );
+  });
+
+  it("skips caller SCM authentication when the project has a stored token", async () => {
+    const adapter = { fetch: jest.fn() };
+    mockUseResolveApmeProject.mockReturnValue({
+      adapter,
+      projectId: "proj-1",
+      repoUrl: "https://github.com/example/demo",
+      manualRegistration: true,
+      hasScmToken: true,
+      error: null,
+      unavailable: false,
+    });
+    const getCredentials = jest.fn(async () => ({
+      token: "caller-scm-token",
+      headers: {},
+    }));
+    render(
+      <TestApiProvider
+        apis={[
+          [apmeApiRef, { getProject }],
+          [
+            configApiRef,
+            new ConfigReader({
+              ansible: { apme: { enableAi: false }, devSpaces: {} },
+            }),
+          ],
+          [scmAuthApiRef, { getCredentials }],
+        ]}
+      >
+        <ApmeEntityTab />
+      </TestApiProvider>,
+    );
+    await screen.findByText("demo-repo");
+
+    expect(capturedAdapter).toBe(adapter);
+    expect(getCredentials).not.toHaveBeenCalled();
   });
 
   it("resets autoApplyTier1 for the gateway when portal AI flips from enabled to disabled", async () => {

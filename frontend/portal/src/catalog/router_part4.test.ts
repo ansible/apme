@@ -13,8 +13,12 @@ import { InputError, NotAllowedError } from "@backstage/errors";
 import { AuthorizeResult } from "@backstage/plugin-permission-common";
 import { createRouter } from "./router";
 import { ApmePortalSettingsStore } from "./apmePortalSettingsStore";
+import { assertUserScmReadAccess } from "./scmReadAccess";
 
 jest.mock("node:dns/promises", () => ({ lookup: jest.fn() }));
+jest.mock("./scmReadAccess", () => ({
+  assertUserScmReadAccess: jest.fn(),
+}));
 
 const mockDnsLookup = lookup as jest.MockedFunction<typeof lookup>;
 
@@ -92,6 +96,10 @@ describe("catalog-backend-module-apme router" + " (part 4)", () => {
       .mockReset()
       .mockImplementation((projectId) => mockApmeService.getProject(projectId));
     authorizeRepositoryOperation.mockReset().mockResolvedValue(undefined);
+    jest
+      .mocked(assertUserScmReadAccess)
+      .mockReset()
+      .mockResolvedValue(undefined);
     mockApmeService.getProject.mockResolvedValue({
       id: "proj-1",
       name: "terrible-playbook",
@@ -470,6 +478,66 @@ describe("catalog-backend-module-apme router" + " (part 4)", () => {
       "proj-1",
       expect.objectContaining({ ...body, scm_token: undefined }),
     );
+  });
+
+  it("denies a manually registered scan when the caller cannot read the repository in SCM", async () => {
+    authorizeProjectOperation.mockResolvedValueOnce({
+      repo_url: "https://github.com/acme/terrible-playbook",
+      has_scm_token: false,
+      manual: true,
+    });
+    jest
+      .mocked(assertUserScmReadAccess)
+      .mockRejectedValueOnce(new NotAllowedError("SCM access denied"));
+    jest.mocked(global.fetch).mockReset();
+
+    const response = await request(app)
+      .post("/apme/projects/proj-1/operation")
+      .set("X-SCM-Token", "user-token")
+      .send({ action: "check" });
+
+    expect(response.status).toBe(403);
+    expect(assertUserScmReadAccess).toHaveBeenCalledWith(
+      expect.objectContaining({
+        repoUrl: "https://github.com/acme/terrible-playbook",
+        token: "user-token",
+      }),
+    );
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it("verifies caller read access before forwarding an integration credential for a manual repository", async () => {
+    authorizeProjectOperation.mockResolvedValueOnce({
+      repo_url: "https://github.com/acme/terrible-playbook",
+      has_scm_token: false,
+      manual: true,
+    });
+    jest.mocked(assertUserScmReadAccess).mockResolvedValueOnce(undefined);
+    const fetchMock = jest.mocked(global.fetch);
+    fetchMock.mockReset().mockResolvedValueOnce(
+      new Response(JSON.stringify({ operation_id: "scan-1" }), {
+        status: 201,
+      }),
+    );
+
+    await request(app)
+      .post("/apme/projects/proj-1/operation")
+      .set("X-SCM-Read-Token", "user-proof-token")
+      .send({ action: "check" })
+      .expect(201);
+
+    expect(assertUserScmReadAccess).toHaveBeenCalledWith(
+      expect.objectContaining({
+        repoUrl: "https://github.com/acme/terrible-playbook",
+        token: "user-proof-token",
+      }),
+    );
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({
+      action: "check",
+      scm_token: "test-token",
+      scm_token_repo_url: "https://github.com/acme/terrible-playbook",
+      scm_token_fallback: true,
+    });
   });
 
   it("proxies operation subpaths to the Gateway", async () => {

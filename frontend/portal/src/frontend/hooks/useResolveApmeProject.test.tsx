@@ -54,6 +54,17 @@ describe("useResolveApmeProject entity changes", () => {
     mockRegisterOrResolve.mockReset();
   });
 
+  it("reports whether the resolved project has a stored SCM token", async () => {
+    mockRegisterOrResolve.mockResolvedValueOnce({
+      id: "project-first",
+      has_scm_token: true,
+    });
+    const { result } = renderHook(() => useResolveApmeProject());
+
+    await waitFor(() => expect(result.current.projectId).toBe("project-first"));
+    expect(result.current.hasScmToken).toBe(true);
+  });
+
   it("clears the previous project while resolving a different entity", async () => {
     mockRegisterOrResolve
       .mockResolvedValueOnce({ id: "project-first" })

@@ -8,6 +8,7 @@ import {
   ApiBlueprint,
   PageBlueprint,
   createFrontendPlugin,
+  createRouteRef,
   type FrontendPlugin,
 } from "@backstage/frontend-plugin-api";
 import { compatWrapper } from "@backstage/core-compat-api";
@@ -21,12 +22,16 @@ import {
   ScaffolderWorkflowBlueprint,
   CatalogTabBlueprint,
   CatalogTableColumnBlueprint,
+  EntityWorkflowBlueprint,
 } from "@ansible/portal-extension-api/alpha";
 import { apmeApiFactory } from "./api/apmeApiFactory";
 import { apmeManifest } from "./apmeManifest";
 import { apmeTemplatesRouteRef } from "./routes";
 import { normalizeRepoUrlFromEntity } from "../common/repositoryIdentity";
-import { apmeScanningEntitlement } from "../common/operations";
+import {
+  apmeQualityScanWorkflowId,
+  apmeScanningEntitlement,
+} from "../common/operations";
 import AssessmentIcon from "@material-ui/icons/Assessment";
 
 const portalGates = {
@@ -117,6 +122,10 @@ export const apmeQualityTab = EntityDetailTabBlueprint.make({
   },
 });
 
+const apmeQualityScanRouteRef = createRouteRef({
+  params: ["entityRef"],
+});
+
 export const apmeScanAction = EntityActionBlueprint.make({
   name: "scan",
   params: {
@@ -125,14 +134,34 @@ export const apmeScanAction = EntityActionBlueprint.make({
     entryPointId: scanEntry.id,
     attachment: "entity.actions",
     ...entityGates,
-    followOnEntryPointId: qualityEntry.id,
   },
 });
 
 const apmePlugin: FrontendPlugin = createFrontendPlugin({
   pluginId: "apme",
   externalRoutes: { templates: apmeTemplatesRouteRef },
+  routes: { qualityScan: apmeQualityScanRouteRef },
   extensions: [
+    PageBlueprint.make({
+      name: "quality-scan-workflow",
+      params: {
+        path: "/apme/quality-scan/:entityRef",
+        routeRef: apmeQualityScanRouteRef,
+        title: "Scan for quality issues",
+        loader: async () => {
+          const { ApmeScanWorkflowPage } =
+            await import("./components/ApmeScanWorkflow/ApmeScanWorkflowPage");
+          return compatWrapper(<ApmeScanWorkflowPage />);
+        },
+      },
+    }),
+    EntityWorkflowBlueprint.make({
+      name: "quality-scan",
+      params: {
+        workflowId: apmeQualityScanWorkflowId,
+        routeRef: apmeQualityScanRouteRef,
+      },
+    }),
     PageBlueprint.make({
       name: "content-quality",
       params: {

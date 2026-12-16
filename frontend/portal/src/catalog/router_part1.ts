@@ -38,6 +38,7 @@ import type { Project } from "../common/index";
 import { ApmePortalSettingsStore } from "./apmePortalSettingsStore";
 import { jsonBody } from "./jsonBody";
 import { resolveIntegrationScmToken } from "./resolveIntegrationScmToken";
+import { assertUserScmReadAccess } from "./scmReadAccess";
 import { proxyProjectOperation } from "./gatewayOperationProxy";
 import { createRequireSettingsManageMiddleware } from "./requireSettingsManage";
 import { createRequireSettingsViewMiddleware } from "./requireSettingsView";
@@ -48,6 +49,7 @@ import {
   GALAXY_SERVER_NAME_RE,
   certificatePolicy,
   scmTokenFromRequest,
+  scmReadTokenFromRequest,
   explicitScmToken,
   ensureRepoBranchValid,
   resolveEffectiveGatewayBaseUrlForRouter,
@@ -80,7 +82,9 @@ export async function createRouter(options: RouterOptions): Promise<Router> {
 
   const resolveScmCredentialForProject = async (
     req: ApmeHttpRequest,
-    project: Pick<Project, "repo_url" | "has_scm_token">,
+    project: Pick<Project, "repo_url" | "has_scm_token"> & {
+      manual?: boolean;
+    },
     purpose: "clone" | "publish",
   ): Promise<{
     scmToken?: string;
@@ -88,6 +92,7 @@ export async function createRouter(options: RouterOptions): Promise<Router> {
     scmTokenFallback?: boolean;
   }> => {
     const explicitToken = explicitScmToken(req);
+    const manual = project.manual === true;
     // Let the Gateway normalize both sides of its scope check. Strip any
     // URL userinfo without reserializing the path.
     const cloneScope =
@@ -99,6 +104,14 @@ export async function createRouter(options: RouterOptions): Promise<Router> {
           }
         : {};
     if (explicitToken) {
+      if (manual && purpose === "clone") {
+        await assertUserScmReadAccess({
+          rootConfig,
+          logger,
+          repoUrl: project.repo_url,
+          token: explicitToken,
+        });
+      }
       return { scmToken: explicitToken, ...cloneScope };
     }
     if (project.has_scm_token) {
@@ -110,6 +123,14 @@ export async function createRouter(options: RouterOptions): Promise<Router> {
       repoUrl: project.repo_url,
       purpose,
     });
+    if (scmToken && manual && purpose === "clone") {
+      await assertUserScmReadAccess({
+        rootConfig,
+        logger,
+        repoUrl: project.repo_url,
+        token: scmReadTokenFromRequest(req),
+      });
+    }
     return scmToken
       ? {
           scmToken,

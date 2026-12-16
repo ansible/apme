@@ -1,6 +1,8 @@
 import "@testing-library/jest-dom";
 import { fireEvent, screen } from "@testing-library/react";
 import { useApi } from "@backstage/core-plugin-api";
+import { scmAuthApiRef } from "@backstage/integration-react";
+import { catalogApiRef } from "@backstage/plugin-catalog-react";
 import { useMemo } from "react";
 import { useAsync } from "react-use";
 import { useLocation, useSearchParams } from "react-router-dom";
@@ -389,6 +391,11 @@ describe("APME NFS entry point", () => {
           </>,
         ),
     });
+    const getEntityByRef = jest.fn(async () => entity);
+    const getCredentials = jest.fn(async () => ({
+      token: "user-scm-token",
+      headers: {},
+    }));
     renderTestApp({
       features: [
         createFrontendPlugin({
@@ -405,7 +412,12 @@ describe("APME NFS entry point", () => {
         },
       },
       initialRouteEntries: ["/entity?rule=R001&category=quality"],
-      apis: [[portalOperationsApiRef, { execute }], ...entitledApis()],
+      apis: [
+        [portalOperationsApiRef, { execute }],
+        [catalogApiRef, { getEntityByRef }],
+        [scmAuthApiRef, { getCredentials }],
+        ...entitledApis(),
+      ],
     });
     expect(
       await screen.findByText("APME Quality: my-repo", {}, { timeout: 5000 }),
@@ -454,11 +466,16 @@ describe("APME NFS entry point", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(execute).not.toHaveBeenCalled();
     fireEvent.click(
-      await screen.findByRole("button", { name: "Scan for quality issues" }),
+      await screen.findByRole("link", { name: "Scan for quality issues" }),
     );
-    expect(await screen.findByRole("status")).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "Start scan" }));
+    expect(await screen.findByText("Scan started.")).toBeInTheDocument();
+    expect(getCredentials).toHaveBeenCalledWith({
+      url: "https://github.com/acme/my-repo",
+    });
     expect(execute).toHaveBeenCalledWith("apme.quality.scan", {
       subject: { entityRef: "component:default/my-repo" },
+      input: { scmToken: "user-scm-token" },
     });
     expect(contributionRegistry.getManifests()).toEqual(before);
     expect(
