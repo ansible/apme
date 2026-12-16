@@ -21,8 +21,6 @@ from apme_gateway.db.models import (
 )
 from apme_gateway.grpc_reporting.servicer import ReportingServicer
 
-pytestmark = pytest.mark.usefixtures("gateway_db")
-
 
 @pytest.fixture  # type: ignore[untyped-decorator]
 async def client() -> AsyncIterator[AsyncClient]:
@@ -110,6 +108,7 @@ async def _seed_project_with_manifest(
 # ── Endpoint tests ───────────────────────────────────────────────────
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_sbom_endpoint_returns_cyclonedx(client: AsyncClient) -> None:
     """GET /projects/{id}/sbom returns CycloneDX 1.5 JSON with correct content type.
 
@@ -133,6 +132,7 @@ async def test_sbom_endpoint_returns_cyclonedx(client: AsyncClient) -> None:
     assert "jmespath" in names
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_sbom_endpoint_includes_license_and_supplier(client: AsyncClient) -> None:
     """SBOM components include license and supplier metadata.
 
@@ -152,6 +152,7 @@ async def test_sbom_endpoint_includes_license_and_supplier(client: AsyncClient) 
     assert pkg["supplier"]["name"] == "James Saryerwinnie"
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_sbom_endpoint_404_unknown_project(client: AsyncClient) -> None:
     """GET /projects/{id}/sbom returns 404 for unknown project.
 
@@ -162,6 +163,7 @@ async def test_sbom_endpoint_404_unknown_project(client: AsyncClient) -> None:
     assert resp.status_code == 404
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_sbom_endpoint_404_no_scan_data(client: AsyncClient) -> None:
     """GET /projects/{id}/sbom returns 404 when project has no scan data.
 
@@ -186,6 +188,7 @@ async def test_sbom_endpoint_404_no_scan_data(client: AsyncClient) -> None:
     assert "No scan data" in resp.json()["detail"]
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_sbom_endpoint_400_unsupported_format(client: AsyncClient) -> None:
     """GET /projects/{id}/sbom returns 400 for unsupported format parameter.
 
@@ -198,6 +201,7 @@ async def test_sbom_endpoint_400_unsupported_format(client: AsyncClient) -> None
     assert "Unsupported" in resp.json()["detail"]
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_sbom_endpoint_by_project_name(client: AsyncClient) -> None:
     """GET /projects/{name}/sbom resolves by project name.
 
@@ -213,6 +217,7 @@ async def test_sbom_endpoint_by_project_name(client: AsyncClient) -> None:
 # ── Integration: gRPC servicer -> DB -> SBOM endpoint ───────────────
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_roundtrip_servicer_to_sbom(client: AsyncClient) -> None:
     """Full round-trip: persist manifest via ReportingServicer, then query SBOM endpoint.
 
