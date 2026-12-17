@@ -418,6 +418,20 @@ class TestL025NameCasing:
 class TestL046FreeForm:
     """Tests for fix_free_form L046 transform."""
 
+    @staticmethod
+    def _parse_task(yaml_str: str) -> CommentedMap:
+        """Parse YAML and return the first task CommentedMap.
+
+        Args:
+            yaml_str: Indented YAML task list string.
+
+        Returns:
+            First task CommentedMap from the parsed list.
+        """
+        yaml = FormattedYAML(typ="rt", pure=True, version=(1, 1))
+        data = yaml.load(textwrap.dedent(yaml_str))
+        return cast(CommentedMap, data[0])  # type: ignore[index]
+
     def test_converts_string_to_dict(self) -> None:
         """Verifies free-form string converted to cmd: dict form."""
         content = textwrap.dedent("""\
@@ -458,6 +472,367 @@ class TestL046FreeForm:
         result = _apply_node(fix_free_form, content, {"rule_id": "L046", "line": 1})
         assert result.applied is True
         assert "cmd:" in result.content
+
+    def test_raw_with_executable(self) -> None:
+        """Verifies raw executable= is extracted into nested args for all raw aliases."""
+        for module_key in ("raw", "ansible.builtin.raw", "ansible.legacy.raw"):
+            content = textwrap.dedent(f"""\
+            - name: Run raw
+              {module_key}: /script.sh executable=/bin/bash
+            """)
+            result = _apply_node(fix_free_form, content, {"rule_id": "L046", "line": 1})
+            assert result.applied is True
+            task = self._parse_task(result.content)
+            module_args = task[module_key]
+            assert module_args["cmd"] == "/script.sh"
+            assert module_args["args"]["executable"] == "/bin/bash"
+            assert "args" not in task
+
+    def test_raw_inline_executable(self) -> None:
+        """Verifies inline executable= token is removed from the command."""
+        content = textwrap.dedent("""\
+        - name: Run raw
+          ansible.builtin.raw: executable=/bin/bash /script.sh --flag
+        """)
+        result = _apply_node(fix_free_form, content, {"rule_id": "L046", "line": 1})
+        assert result.applied is True
+        task = self._parse_task(result.content)
+        module_args = task["ansible.builtin.raw"]
+        assert module_args["cmd"] == "/script.sh --flag"
+        assert module_args["args"]["executable"] == "/bin/bash"
+
+    def test_raw_without_executable(self) -> None:
+        """Verifies raw free-form without executable= keeps cmd-only shape."""
+        content = textwrap.dedent("""\
+        - name: Run raw
+          ansible.builtin.raw: /script.sh
+        """)
+        result = _apply_node(fix_free_form, content, {"rule_id": "L046", "line": 1})
+        assert result.applied is True
+        task = self._parse_task(result.content)
+        module_args = task["ansible.builtin.raw"]
+        assert module_args["cmd"] == "/script.sh"
+        assert "args" not in module_args
+        assert "args" not in task
+
+    def test_raw_without_executable_preserves_other_tokens(self) -> None:
+        """Verifies non-executable tokens stay in cmd when executable= is absent."""
+        content = textwrap.dedent("""\
+        - name: Run raw
+          ansible.builtin.raw: /script.sh stdin=hello
+        """)
+        result = _apply_node(fix_free_form, content, {"rule_id": "L046", "line": 1})
+        assert result.applied is True
+        task = self._parse_task(result.content)
+        module_args = task["ansible.builtin.raw"]
+        assert module_args["cmd"] == "/script.sh stdin=hello"
+        assert "args" not in module_args
+
+    def test_raw_quoted_executable_path(self) -> None:
+        """Verifies quoted executable paths are unquoted and backslashes preserved."""
+        cases = (
+            ('executable="/opt/my tools/bash"', "/opt/my tools/bash"),
+            ("executable='/opt/my tools/bash'", "/opt/my tools/bash"),
+            ("executable=/opt/my\\ tools/bash", "/opt/my tools/bash"),
+            ("executable='C:\\tools\\bash.exe'", "C:\\tools\\bash.exe"),
+            ('executable="C:\\tools\\bash.exe"', "C:\\tools\\bash.exe"),
+            ('executable="/bin/a\\$b"', "/bin/a\\$b"),
+        )
+        for token, expected in cases:
+            content = textwrap.dedent(f"""\
+            - name: Run raw
+              ansible.builtin.raw: /script.sh {token}
+            """)
+            result = _apply_node(fix_free_form, content, {"rule_id": "L046", "line": 1})
+            assert result.applied is True
+            task = self._parse_task(result.content)
+            module_args = task["ansible.builtin.raw"]
+            assert module_args["cmd"] == "/script.sh"
+            assert module_args["args"]["executable"] == expected
+
+    def test_raw_executable_yaml_unsafe_command(self) -> None:
+        """Verifies unsafe command characters remain double-quoted after extraction."""
+        content = textwrap.dedent("""\
+        - name: Run raw
+          ansible.builtin.raw: /script.sh | tee /tmp/out executable=/bin/bash
+        """)
+        result = _apply_node(fix_free_form, content, {"rule_id": "L046", "line": 1})
+        assert result.applied is True
+        assert 'cmd: "/script.sh | tee /tmp/out"' in result.content
+        task = self._parse_task(result.content)
+        module_args = task["ansible.builtin.raw"]
+        assert module_args["cmd"] == "/script.sh | tee /tmp/out"
+        assert module_args["args"]["executable"] == "/bin/bash"
+
+    def test_raw_quoted_command_executable_not_extracted(self) -> None:
+        """Verifies executable= inside a quoted shell argument stays in cmd."""
+        content = textwrap.dedent("""\
+        - name: Run raw
+          ansible.builtin.raw: echo "executable=/bin/bash"
+        """)
+        result = _apply_node(fix_free_form, content, {"rule_id": "L046", "line": 1})
+        assert result.applied is True
+        task = self._parse_task(result.content)
+        module_args = task["ansible.builtin.raw"]
+        assert module_args["cmd"] == 'echo "executable=/bin/bash"'
+        assert "args" not in module_args
+        assert "args" not in task
+
+    def test_raw_multiline_executable_preserves_newlines(self) -> None:
+        """Verifies multiline raw commands keep line separation after extraction."""
+        content = textwrap.dedent("""\
+        - name: Run raw
+          ansible.builtin.raw: |
+            echo before
+            executable=/bin/bash
+            echo after
+        """)
+        result = _apply_node(fix_free_form, content, {"rule_id": "L046", "line": 1})
+        assert result.applied is True
+        task = self._parse_task(result.content)
+        module_args = task["ansible.builtin.raw"]
+        assert module_args["cmd"] == "echo before\necho after\n"
+        assert module_args["args"]["executable"] == "/bin/bash"
+
+    def test_raw_inline_executable_after_previous_line_keeps_inline_space(self) -> None:
+        """Verifies a prior newline does not turn an inline token separator into a newline."""
+        content = textwrap.dedent("""\
+        - name: Run raw
+          ansible.builtin.raw: |
+            echo first
+            /script.sh executable=/bin/bash --flag
+        """)
+        result = _apply_node(fix_free_form, content, {"rule_id": "L046", "line": 1})
+        assert result.applied is True
+        task = self._parse_task(result.content)
+        module_args = task["ansible.builtin.raw"]
+        assert module_args["cmd"] == "echo first\n/script.sh --flag\n"
+        assert module_args["args"]["executable"] == "/bin/bash"
+
+    def test_raw_trailing_executable_preserves_terminal_newline(self) -> None:
+        """Verifies executable on the final block-scalar line keeps trailing newline."""
+        content = textwrap.dedent("""\
+        - name: Run raw
+          ansible.builtin.raw: |
+            echo before
+            executable=/bin/bash
+        """)
+        result = _apply_node(fix_free_form, content, {"rule_id": "L046", "line": 1})
+        assert result.applied is True
+        task = self._parse_task(result.content)
+        module_args = task["ansible.builtin.raw"]
+        assert module_args["cmd"] == "echo before\n"
+        assert module_args["args"]["executable"] == "/bin/bash"
+
+    def test_raw_duplicate_and_empty_executable(self) -> None:
+        """Verifies last duplicate token wins and empty executable is extracted."""
+        cases = (
+            (
+                "ansible.builtin.raw: /script.sh executable=/bin/sh executable=/bin/bash",
+                "/script.sh",
+                "/bin/bash",
+            ),
+            ("ansible.builtin.raw: echo executable=", "echo", ""),
+        )
+        for declaration, expected_cmd, expected_executable in cases:
+            content = f"- name: Run raw\n  {declaration}\n"
+            result = _apply_node(fix_free_form, content, {"rule_id": "L046", "line": 1})
+            assert result.applied is True
+            task = self._parse_task(result.content)
+            module_args = task["ansible.builtin.raw"]
+            assert module_args["cmd"] == expected_cmd
+            assert module_args["args"]["executable"] == expected_executable
+
+    def test_raw_jinja_executable_not_extracted(self) -> None:
+        """Verifies executable= inside Jinja expressions stays in cmd."""
+        content = textwrap.dedent("""\
+        - name: Run raw
+          ansible.builtin.raw: "{% set executable='/bin/bash' %} echo hi"
+        """)
+        result = _apply_node(fix_free_form, content, {"rule_id": "L046", "line": 1})
+        assert result.applied is True
+        task = self._parse_task(result.content)
+        module_args = task["ansible.builtin.raw"]
+        assert module_args["cmd"] == "{% set executable='/bin/bash' %} echo hi"
+        assert "args" not in module_args
+        assert "args" not in task
+
+    def test_raw_templated_executable_value(self) -> None:
+        """Verifies Jinja executable values keep their expression intact."""
+        content = textwrap.dedent("""\
+        - name: Run raw
+          ansible.builtin.raw: "executable={{ shell | default('/bin/bash') }} /script.sh"
+        """)
+        result = _apply_node(fix_free_form, content, {"rule_id": "L046", "line": 1})
+        assert result.applied is True
+        task = self._parse_task(result.content)
+        module_args = task["ansible.builtin.raw"]
+        assert module_args["cmd"] == "/script.sh"
+        assert module_args["args"]["executable"] == "{{ shell | default('/bin/bash') }}"
+
+    def test_raw_single_quoted_backslash_before_quote(self) -> None:
+        """Verifies shell single quotes terminate at the next quote despite backslash."""
+        content = "- name: Run raw\n  ansible.builtin.raw: echo 'a\\' executable=/bin/bash\n"
+        result = _apply_node(fix_free_form, content, {"rule_id": "L046", "line": 1})
+        assert result.applied is True
+        task = self._parse_task(result.content)
+        module_args = task["ansible.builtin.raw"]
+        assert module_args["cmd"] == "echo 'a\\'"
+        assert module_args["args"]["executable"] == "/bin/bash"
+
+    def test_raw_executable_adjacent_shell_operator_not_extracted(self) -> None:
+        """Verifies operator-adjacent executable= expressions are left in the command."""
+        content = "- name: Run raw\n  ansible.builtin.raw: executable=/bin/bash&&echo hi\n"
+        result = _apply_node(fix_free_form, content, {"rule_id": "L046", "line": 1})
+        assert result.applied is True
+        task = self._parse_task(result.content)
+        module_args = task["ansible.builtin.raw"]
+        assert module_args["cmd"] == "executable=/bin/bash&&echo hi"
+        assert "args" not in module_args
+
+    def test_raw_line_continuation_before_executable(self) -> None:
+        """Verifies backslash-newline before executable is treated as separation."""
+        content = textwrap.dedent("""\
+        - name: Run raw
+          ansible.builtin.raw: |
+            echo foo \\
+            executable=/bin/bash
+        """)
+        result = _apply_node(fix_free_form, content, {"rule_id": "L046", "line": 1})
+        assert result.applied is True
+        task = self._parse_task(result.content)
+        module_args = task["ansible.builtin.raw"]
+        assert module_args["cmd"] == "echo foo\n"
+        assert module_args["args"]["executable"] == "/bin/bash"
+
+    def test_raw_non_executable_options_stay_in_command(self) -> None:
+        """Verifies non-executable option tokens remain part of the command."""
+        content = textwrap.dedent("""\
+        - name: Run raw
+          ansible.builtin.raw: /script.sh warn=false executable=/bin/bash
+        """)
+        result = _apply_node(fix_free_form, content, {"rule_id": "L046", "line": 1})
+        assert result.applied is True
+        task = self._parse_task(result.content)
+        module_args = task["ansible.builtin.raw"]
+        assert module_args["cmd"] == "/script.sh warn=false"
+        assert module_args["args"] == {"executable": "/bin/bash"}
+
+    def test_raw_escaped_space_before_executable_preserved(self) -> None:
+        """Verifies separator stripping keeps an escaped space before executable=."""
+        cases = (
+            (
+                "- name: Run raw\n  ansible.builtin.raw: printf '%s\\n' foo\\  executable=/bin/bash bar\n",
+                "printf '%s\\n' foo\\  bar",
+            ),
+            (
+                "- name: Run raw\n  ansible.builtin.raw: printf '%s\\n' foo\\  executable=/bin/bash\n",
+                "printf '%s\\n' foo\\ ",
+            ),
+        )
+        for content, expected_cmd in cases:
+            result = _apply_node(fix_free_form, content, {"rule_id": "L046", "line": 1})
+            assert result.applied is True
+            task = self._parse_task(result.content)
+            module_args = task["ansible.builtin.raw"]
+            assert module_args["cmd"] == expected_cmd
+            assert module_args["args"]["executable"] == "/bin/bash"
+
+    def test_raw_escaped_space_before_continuation_preserved(self) -> None:
+        """Verifies continuation removal keeps an escaped space in the prefix."""
+        content = "- name: Run raw\n  ansible.builtin.raw: |\n    echo foo\\  \\\n    executable=/bin/bash bar\n"
+        result = _apply_node(fix_free_form, content, {"rule_id": "L046", "line": 1})
+        assert result.applied is True
+        task = self._parse_task(result.content)
+        module_args = task["ansible.builtin.raw"]
+        assert module_args["cmd"] == "echo foo\\  bar\n"
+        assert module_args["args"]["executable"] == "/bin/bash"
+
+    def test_raw_escaped_backslash_before_newline_not_continuation(self) -> None:
+        """Verifies an escaped backslash before newline is not a continuation."""
+        content = "- name: Run raw\n  ansible.builtin.raw: |\n    echo one\\\\\n    executable=/bin/bash echo two\n"
+        result = _apply_node(fix_free_form, content, {"rule_id": "L046", "line": 1})
+        assert result.applied is True
+        task = self._parse_task(result.content)
+        module_args = task["ansible.builtin.raw"]
+        assert module_args["cmd"] == "echo one\\\\\necho two\n"
+        assert module_args["args"]["executable"] == "/bin/bash"
+
+    def test_raw_malformed_executable_not_extracted(self) -> None:
+        """Verifies malformed executable values leave the task unchanged."""
+        cases = (
+            "- name: Run raw\n  ansible.builtin.raw: '/script.sh executable=\"/bin/bash'\n",
+            '- name: Run raw\n  ansible.builtin.raw: "/script.sh executable=\'/bin/bash"\n',
+            '- name: Run raw\n  ansible.builtin.raw: "/script.sh executable={{ shell"\n',
+        )
+        for content in cases:
+            result = _apply_node(fix_free_form, content, {"rule_id": "L046", "line": 1})
+            assert result.applied is False
+            assert result.content == content
+
+    def test_raw_jinja_dict_braces_in_executable_value(self) -> None:
+        """Verifies adjacent dict-closing braces do not end a Jinja expression early."""
+        expression = "{{ {'linux': {'path': '/bin/bash'}}['linux']['path'] }}"
+        content = f'- name: Run raw\n  ansible.builtin.raw: "executable={expression} /script.sh"\n'
+        result = _apply_node(fix_free_form, content, {"rule_id": "L046", "line": 1})
+        assert result.applied is True
+        task = self._parse_task(result.content)
+        module_args = task["ansible.builtin.raw"]
+        assert module_args["cmd"] == "/script.sh"
+        assert module_args["args"]["executable"] == expression
+
+    def test_raw_duplicate_executable_with_line_continuation(self) -> None:
+        """Verifies duplicate removal re-tokenizes spans after continuation trimming."""
+        content = textwrap.dedent("""\
+        - name: Run raw
+          ansible.builtin.raw: |
+            echo executable=/bin/sh\\
+             executable=/bin/bash tail
+        """)
+        result = _apply_node(fix_free_form, content, {"rule_id": "L046", "line": 1})
+        assert result.applied is True
+        task = self._parse_task(result.content)
+        module_args = task["ansible.builtin.raw"]
+        assert module_args["cmd"] == "echo tail\n"
+        assert module_args["args"]["executable"] == "/bin/bash"
+
+    def test_raw_quoted_jinja_executable_preserves_expression(self) -> None:
+        """Verifies Jinja inside shell quotes is preserved while quotes are removed."""
+        expression = "{{ shell | default('/bin/bash') }}"
+        cases = (
+            ("executable='" + expression + "'", expression),
+            ('executable="' + expression + '"', expression),
+        )
+        for token, expected in cases:
+            content = textwrap.dedent(f"""\
+            - name: Run raw
+              ansible.builtin.raw: |
+                /script.sh {token}
+            """)
+            result = _apply_node(fix_free_form, content, {"rule_id": "L046", "line": 1})
+            assert result.applied is True
+            task = self._parse_task(result.content)
+            module_args = task["ansible.builtin.raw"]
+            assert module_args["cmd"] == "/script.sh\n"
+            assert module_args["args"]["executable"] == expected
+
+    def test_raw_preserves_existing_task_args(self) -> None:
+        """Verifies existing task-level args are kept when adding nested executable."""
+        content = textwrap.dedent("""\
+        - name: Run raw
+          ansible.builtin.raw: /script.sh executable=/bin/bash
+          args:
+            chdir: /tmp
+            executable: /bin/sh
+        """)
+        result = _apply_node(fix_free_form, content, {"rule_id": "L046", "line": 1})
+        assert result.applied is True
+        task = self._parse_task(result.content)
+        module_args = task["ansible.builtin.raw"]
+        assert module_args["cmd"] == "/script.sh"
+        assert module_args["args"]["executable"] == "/bin/bash"
+        assert task["args"]["chdir"] == "/tmp"
+        assert task["args"]["executable"] == "/bin/sh"
 
 
 class TestL043BareVars:
