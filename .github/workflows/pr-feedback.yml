@@ -285,7 +285,11 @@ jobs:
     # PR number — keeps a new push's evaluation from queueing behind an
     # old head's straggler wait. (Sweeps still share their own group and
     # may interleave with a per-head evaluation, as they always have;
-    # each is corrected by the next event or sweep.)
+    # each is corrected by the next event or sweep.) If the PR cannot be
+    # resolved — deleted, or a transient API failure after one retry —
+    # the resolver fails and merge-readiness is skipped: a comment
+    # re-evaluation is opportunistic, and running it under a non-head
+    # key would reopen exactly this race.
     if: github.event_name == 'issue_comment' && github.event.issue.pull_request
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -300,11 +304,24 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           NUMBER: ${{ github.event.issue.number }}
         run: |
-          sha="$(gh api "repos/${{ github.repository }}/pulls/$NUMBER" \
-            --jq .head.sha 2>/dev/null || true)"
-          # Unresolvable (deleted PR, or a comment on a plain issue —
-          # merge-readiness skips those anyway): a unique non-sha key.
-          echo "key=${sha:-issue-$NUMBER}" >> "$GITHUB_OUTPUT"
+          sha=""
+          for attempt in 1 2; do
+            sha="$(gh api "repos/${{ github.repository }}/pulls/$NUMBER" \
+              --jq .head.sha 2>/dev/null || true)"
+            if [ -n "$sha" ]; then break; fi
+            if [ "$attempt" != 2 ]; then sleep 10; fi
+          done
+          # Fail closed: without the head sha this evaluation cannot join
+          # the per-head group, and running it under any other key would
+          # reintroduce the stale-verdict race the resolver exists to
+          # close. Failing here skips merge-readiness (its if requires
+          # !failure()); the comment was opportunistic — the next event
+          # or sweep re-evaluates the PR.
+          if [ -z "$sha" ]; then
+            echo "::error::Could not resolve PR #$NUMBER to a head sha; skipping this comment evaluation."
+            exit 1
+          fi
+          echo "key=$sha" >> "$GITHUB_OUTPUT"
 
   merge-readiness:
     # One green/red verdict per PR: applies `ready-to-merge` (green) when
@@ -374,6 +391,10 @@ jobs:
       cancel-in-progress: false
     steps:
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
+        env:
+          # The head sha the resolver captured for this comment run;
+          # empty for every non-comment event.
+          RESOLVED_KEY: ${{ needs.resolve-evaluation-key.outputs.key }}
         with:
           script: |
             // State labels: green when ready, red + one amber reason label
@@ -605,6 +626,27 @@ jobs:
                 // relabeled or commented on.
                 if (pull.state !== "open") {
                   console.log(`PR #${number}: ${pull.state}, skipped.`);
+                  continue;
+                }
+
+                // A comment evaluation is pinned to the head sha its
+                // resolver captured. If the PR's head has already moved
+                // on, this evaluation sits in the old head's concurrency
+                // group and must not write: the synchronize evaluation
+                // owns the new head. (The pre-write freshness guard
+                // cannot catch this — both of its fetches see the new
+                // head.)
+                if (
+                  event === "issue_comment" &&
+                  process.env.RESOLVED_KEY &&
+                  pull.head.sha !== process.env.RESOLVED_KEY
+                ) {
+                  console.log(
+                    `PR #${number}: head moved to ${pull.head.sha.slice(0, 8)} ` +
+                      `after this comment evaluation resolved ` +
+                      `${process.env.RESOLVED_KEY.slice(0, 8)}; the ` +
+                      `synchronize evaluation owns the new head.`,
+                  );
                   continue;
                 }
 
