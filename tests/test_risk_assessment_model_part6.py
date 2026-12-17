@@ -176,6 +176,55 @@ def test_sort_by_version_empty() -> None:
     assert sort_by_version([]) == []
 
 
+def test_sort_by_version_windows_paths() -> None:
+    """Backslash-separated findings paths sort by collection and version."""
+    base = r"C:\ram\collections\findings"
+    paths = [
+        base + r"\b\1.0.0\h\findings.json",
+        base + r"\a\2.0.0\h\findings.json",
+        base + r"\a\1.0.0\h\findings.json",
+        base + r"\b\2.0.0\h\findings.json",
+    ]
+    ordered = sort_by_version(paths)
+    assert ordered == [
+        base + r"\a\2.0.0\h\findings.json",
+        base + r"\a\1.0.0\h\findings.json",
+        base + r"\b\2.0.0\h\findings.json",
+        base + r"\b\1.0.0\h\findings.json",
+    ]
+
+
+def test_sort_by_version_target_named_findings() -> None:
+    """Targets named findings do not shift collection or version parsing."""
+    base = r"C:\ram\roles\findings"
+    paths = [
+        base + r"\findings\1.0.0\h\findings.json",
+        base + r"\findings\2.0.0\h\findings.json",
+        base + r"\other\1.5.0\h\findings.json",
+    ]
+    ordered = sort_by_version(paths)
+    assert ordered == [
+        base + r"\findings\2.0.0\h\findings.json",
+        base + r"\findings\1.0.0\h\findings.json",
+        base + r"\other\1.5.0\h\findings.json",
+    ]
+    root_paths = [
+        base + r"\findings\1.0.0\1a2b\root\modules.json",
+        base + r"\findings\2.0.0\2c3d\root\modules.json",
+        base + r"\other\1.5.0\3e4f\root\modules.json",
+    ]
+    assert sort_by_version(root_paths) == [
+        base + r"\findings\2.0.0\2c3d\root\modules.json",
+        base + r"\findings\1.0.0\1a2b\root\modules.json",
+        base + r"\other\1.5.0\3e4f\root\modules.json",
+    ]
+    ancestor = "/home/findings/a/b/c/root/collections/findings/ns.coll/1.0/hash/findings.json"
+    assert sort_by_version([ancestor, ancestor.replace("ns.coll", "other")]) == [
+        ancestor,
+        ancestor.replace("ns.coll", "other"),
+    ]
+
+
 def test_register_module_index_mismatch_appends(tmp_path: Path) -> None:
     """Differing existing module entries append the new metadata.
 

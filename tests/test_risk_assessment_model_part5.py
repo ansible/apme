@@ -753,13 +753,71 @@ def test_version_to_num_nonnumeric_patch() -> None:
     assert _version_to_num("1.2.x") == pytest.approx(1.002)
 
 
-def test_path_to_reversed_version_num() -> None:
-    """Higher versions sort first via negated numbers."""
-    path = "/r/collections/findings/ns.coll/2.0.0/hash/findings.json"
-    assert _path_to_reversed_version_num(path) == pytest.approx(-2.0)
+@pytest.mark.parametrize(  # type: ignore[untyped-decorator]
+    ("path", "expected"),
+    [
+        ("/r/collections/findings/ns.coll/2.0.0/hash/findings.json", -2.0),
+        (r"C:\r\collections\findings\ns.coll\2.0.0\hash\findings.json", -2.0),
+        ("/r/roles/findings/findings/2.0.0/hash/findings.json", -2.0),
+        (r"C:\r\roles\findings\findings\2.0.0\hash\findings.json", -2.0),
+        ("findings/ns.coll/2.0.0/hash/findings.json", -2.0),
+        (r"findings\ns.coll\2.0.0\hash\findings.json", -2.0),
+        (r"\\server\share\findings\ns.coll\2.0.0\hash\findings.json", -2.0),
+        ("C:/r/collections/findings/ns.coll/2.0.0/hash/findings.json", -2.0),
+        ("C:/r\\collections/findings\\ns.coll/2.0.0\\hash/findings.json", -2.0),
+        ("findings/findings/2.0.0/hash/findings.json", -2.0),
+        ("/srv/findings/findings/ns.coll/2.0.0/hash/findings.json", -2.0),
+        ("//server/share/findings/ns.coll/2.0.0/hash/findings.json", -2.0),
+        ("/ram/collections/findings/findings/1.0.0/1a2b/root/modules.json", -1.0),
+        (r"C:\ram\roles\findings\findings\main\hash\root\tasks.json", 0.0),
+        ("/ram/collections/findings/ns.coll/unknown/hash/findings.json", 0.0),
+    ],
+)
+def test_path_to_reversed_version_num(path: str, expected: float) -> None:
+    """Higher versions sort first via negated numbers.
+
+    Args:
+        path: POSIX or Windows findings path.
+        expected: Expected negated version number.
+    """
+    assert _path_to_reversed_version_num(path) == pytest.approx(expected)
 
 
-def test_path_to_collection_name() -> None:
-    """Collection names extract from findings paths."""
-    path = "/r/collections/findings/ns.coll/1.0/hash/findings.json"
-    assert _path_to_collection_name(path) == "ns.coll"
+@pytest.mark.parametrize(  # type: ignore[untyped-decorator]
+    ("path", "expected"),
+    [
+        ("/r/collections/findings/ns.coll/1.0/hash/findings.json", "ns.coll"),
+        (r"C:\r\collections\findings\ns.coll\1.0\hash\findings.json", "ns.coll"),
+        ("/r/roles/findings/findings/1.0/hash/findings.json", "findings"),
+        (r"C:\r\roles\findings\findings\1.0\hash\findings.json", "findings"),
+        ("findings/ns.coll/1.0/hash/findings.json", "ns.coll"),
+        (r"findings\ns.coll\1.0\hash\findings.json", "ns.coll"),
+        (r"\\server\share\findings\ns.coll\1.0\hash\findings.json", "ns.coll"),
+        ("C:/r/collections/findings/ns.coll/1.0/hash/findings.json", "ns.coll"),
+        ("C:/r\\collections/findings\\ns.coll/1.0\\hash/findings.json", "ns.coll"),
+        ("findings/findings/1.0/hash/findings.json", "findings"),
+        ("/srv/findings/findings/ns.coll/1.0/hash/findings.json", "ns.coll"),
+        ("//server/share/findings/ns.coll/1.0/hash/findings.json", "ns.coll"),
+        ("/ram/collections/findings/findings/1.0.0/1a2b/root/modules.json", "findings"),
+        (r"C:\ram\roles\findings\findings\main\hash\root\tasks.json", "findings"),
+        ("/ram/collections/findings/ns.coll/unknown/hash/findings.json", "ns.coll"),
+    ],
+)
+def test_path_to_collection_name(path: str, expected: str) -> None:
+    """Collection names extract from findings paths.
+
+    Args:
+        path: POSIX or Windows findings path.
+        expected: Expected collection or role name.
+    """
+    assert _path_to_collection_name(path) == expected
+
+
+def test_path_helpers_without_findings_marker() -> None:
+    """Paths without a findings marker yield neutral values instead of failing."""
+    path = r"C:\tmp\ns.coll\1.0\hash\findings.json"
+    assert _path_to_collection_name(path) == ""
+    assert _path_to_reversed_version_num(path) == 0.0
+    short_path = "/r/collections/findings/ns.coll"
+    assert _path_to_collection_name(short_path) == ""
+    assert _path_to_reversed_version_num(short_path) == 0.0
