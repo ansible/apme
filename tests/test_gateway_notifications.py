@@ -20,8 +20,6 @@ from apme_gateway.notifications import (
     unsubscribe,
 )
 
-pytestmark = pytest.mark.usefixtures("gateway_db")
-
 
 @pytest.fixture  # type: ignore[untyped-decorator]
 async def client() -> AsyncIterator[AsyncClient]:
@@ -83,6 +81,7 @@ async def _seed_session_and_scan(
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.usefixtures("gateway_db")
 class TestGenerateNotifications:
     """Tests for generate_notifications()."""
 
@@ -627,6 +626,7 @@ async def _seed_notification(
 class TestNotificationEndpoints:
     """Tests for the notification REST endpoints."""
 
+    @pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
     async def test_list_empty(self, client: AsyncClient) -> None:
         """Listing with no notifications returns empty list.
 
@@ -639,6 +639,7 @@ class TestNotificationEndpoints:
         assert body["total"] == 0
         assert body["items"] == []
 
+    @pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
     async def test_list_returns_notifications(self, client: AsyncClient) -> None:
         """Notifications are returned newest-first.
 
@@ -654,6 +655,7 @@ class TestNotificationEndpoints:
         assert body["items"][0]["title"] == "Second"
         assert body["items"][1]["title"] == "First"
 
+    @pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
     async def test_list_unread_only(self, client: AsyncClient) -> None:
         """unread_only=true filters out read notifications.
 
@@ -667,6 +669,7 @@ class TestNotificationEndpoints:
         assert body["total"] == 1
         assert body["items"][0]["title"] == "Unread"
 
+    @pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
     async def test_mark_read(self, client: AsyncClient) -> None:
         """PATCH /notifications/{id}/read marks notification as read.
 
@@ -680,6 +683,7 @@ class TestNotificationEndpoints:
         resp2 = await client.get("/api/v1/notifications?unread_only=true")
         assert resp2.json()["total"] == 0
 
+    @pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
     async def test_mark_read_404(self, client: AsyncClient) -> None:
         """Marking a non-existent notification returns 404.
 
@@ -689,6 +693,7 @@ class TestNotificationEndpoints:
         resp = await client.patch("/api/v1/notifications/9999/read")
         assert resp.status_code == 404
 
+    @pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
     async def test_mark_all_read(self, client: AsyncClient) -> None:
         """POST /notifications/read-all marks all as read.
 
@@ -704,6 +709,7 @@ class TestNotificationEndpoints:
         resp2 = await client.get("/api/v1/notifications?unread_only=true")
         assert resp2.json()["total"] == 0
 
+    @pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
     async def test_delete_notification(self, client: AsyncClient) -> None:
         """DELETE /notifications/{id} removes the notification.
 
@@ -717,6 +723,7 @@ class TestNotificationEndpoints:
         resp2 = await client.get("/api/v1/notifications")
         assert resp2.json()["total"] == 0
 
+    @pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
     async def test_delete_404(self, client: AsyncClient) -> None:
         """Deleting a non-existent notification returns 404.
 
@@ -726,6 +733,7 @@ class TestNotificationEndpoints:
         resp = await client.delete("/api/v1/notifications/9999")
         assert resp.status_code == 404
 
+    @pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
     async def test_notification_schema_fields(self, client: AsyncClient) -> None:
         """Verify the response schema includes all expected fields.
 
@@ -809,6 +817,7 @@ class TestBroadcastNotifications:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.usefixtures("gateway_db")
 class TestNotificationEdgeCases:
     """Edge-case tests for generate_notifications."""
 

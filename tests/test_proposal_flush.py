@@ -16,8 +16,6 @@ from apme_gateway.db.models import Project, Proposal, ProposalRuleAnalytics, Sca
 from apme_gateway.proposals.flush import flush_proposals_for_project, replace_scan_proposals
 from apme_gateway.proposals.grouping import GroupedProposal, group_violations
 
-pytestmark = pytest.mark.usefixtures("gateway_db")
-
 
 @pytest.fixture  # type: ignore[untyped-decorator]
 async def client() -> AsyncIterator[AsyncClient]:
@@ -71,6 +69,7 @@ async def _seed_project_scan(
         await db.commit()
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_flush_writes_analytics_and_deletes_proposals() -> None:
     """Flush rolls terminal decisions into analytics and deletes proposals."""
     await _seed_project_scan()
@@ -113,6 +112,7 @@ async def test_flush_writes_analytics_and_deletes_proposals() -> None:
         assert violation.review_status == "deterministic_declined"
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_flush_skips_pending_analytics() -> None:
     """Pending proposals are deleted without incrementing analytics."""
     await _seed_project_scan()
@@ -148,6 +148,7 @@ async def test_flush_skips_pending_analytics() -> None:
         assert analytics == []
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_activity_rebuilds_proposals_after_flush(client: AsyncClient) -> None:
     """GET /activity rebuilds proposals from violations when none are stored.
 
@@ -186,6 +187,7 @@ async def test_activity_rebuilds_proposals_after_flush(client: AsyncClient) -> N
     assert body["violations"][0]["review_status"] == "deterministic_approved"
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_link_scan_check_does_not_flush_working_set() -> None:
     """Check link_scan_to_project leaves prior remediate proposals intact."""
     from apme_gateway.db import queries as q
@@ -236,6 +238,7 @@ async def test_link_scan_check_does_not_flush_working_set() -> None:
         assert props[0].proposal_id == "prop-keep"
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_link_scan_check_discards_check_proposals_and_stamps() -> None:
     """Check link discards that scan's invented proposals and review_status."""
     from apme_gateway.db import queries as q
@@ -320,6 +323,7 @@ async def test_link_scan_check_discards_check_proposals_and_stamps() -> None:
         assert props == []
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_record_scan_scm_publish_flushes_only_published_scan() -> None:
     """Publish rolls up analytics and flushes only the published scan."""
     from apme_gateway.db.queries import record_scan_scm_publish
@@ -403,6 +407,7 @@ async def test_record_scan_scm_publish_flushes_only_published_scan() -> None:
         assert analytics.accepted_count == 1
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_ai_acceptance_prefers_analytics_after_flush() -> None:
     """After flush, /stats path via ai_acceptance reads proposal_rule_analytics."""
     from apme_gateway.db import queries as q
@@ -577,6 +582,7 @@ def test_proposal_detail_dict_coerces_string_lines() -> None:
     assert fallback["confidence"] == 0.0
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_bridge_matches_stub_when_rebuild_line_end_zero() -> None:
     """Rebuild groups without line_end still bridge to live stubs with spans."""
     from apme_gateway.proposals.draft import upsert_live_proposal_stubs
@@ -632,6 +638,7 @@ async def test_bridge_matches_stub_when_rebuild_line_end_zero() -> None:
         assert rebuilt.analytics_flushed == 1
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_bridge_matches_stub_when_rebuild_line_end_differs() -> None:
     """Rebuild groups with a different nonzero line_end still bridge via line-start key."""
     from apme_gateway.proposals.draft import upsert_live_proposal_stubs
@@ -687,6 +694,7 @@ async def test_bridge_matches_stub_when_rebuild_line_end_differs() -> None:
         assert rebuilt.analytics_flushed == 1
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_bridge_distinguishes_line_end() -> None:
     """Same file/rule/line_start with different line_end must not collide."""
     from apme_gateway.proposals.draft import upsert_live_proposal_stubs
@@ -770,6 +778,7 @@ async def test_bridge_distinguishes_line_end() -> None:
         assert by_end[20].status == "declined"
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_replace_tolerates_string_line_end() -> None:
     """Grouped string line_end coerces instead of crashing replace."""
     from apme_gateway.db.models import Proposal as ProposalRow
@@ -892,6 +901,7 @@ def test_replace_tolerates_string_draft_flag() -> None:
     assert payload["violation_ids"] == [1]
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_replace_tolerates_string_draft_in_store() -> None:
     """String draft/bridge flags coerce instead of crashing replace."""
     from apme_gateway.db.models import Proposal as ProposalRow

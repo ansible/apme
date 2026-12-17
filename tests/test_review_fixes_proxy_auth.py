@@ -307,6 +307,139 @@ class TestGalaxyServerUrlValidation:
         assert client.app.state.galaxy_servers[0].url == url
 
 
+class TestGalaxyServerUrlRejectionMessages:
+    """Rejection diagnostics omit the raw URL and its credentials."""
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            pytest.param('https://user:pa"ss@galaxy.example.com/api/', id="double-quote"),
+            pytest.param("https://user:pa ss@galaxy.example.com/api/", id="space"),
+            pytest.param("https://user:pa'ss@galaxy.example.com/api/", id="apostrophe"),
+            pytest.param("https://user:p@ss@galaxy.example.com/api/", id="embedded-at"),
+            pytest.param("https://user:hunter2@galaxy.example.com/api/", id="password"),
+        ],
+    )  # type: ignore[untyped-decorator]
+    def test_userinfo_rejection_omits_raw_url(self, url: str) -> None:
+        """Userinfo rejection names the rule without echoing the URL.
+
+        Args:
+            url: Credential-bearing Galaxy server URL under test.
+        """
+        with pytest.raises(HTTPException) as excinfo:
+            proxy_server._validate_galaxy_server_url(url)
+        assert excinfo.value.status_code == 422
+        message = str(excinfo.value.detail)
+        assert message == "Galaxy server URL must not embed userinfo credentials."
+        assert url not in message
+        assert url.split("://", 1)[1] not in message
+        assert "hunter2" not in message
+
+    def test_scheme_rejection_omits_raw_url(self) -> None:
+        """Non-HTTPS rejection omits credentials and the rejected URL."""
+        url = "http://user:hunter2@galaxy.example.com/api/"
+        with pytest.raises(HTTPException) as excinfo:
+            proxy_server._validate_galaxy_server_url(url)
+        assert excinfo.value.status_code == 422
+        message = str(excinfo.value.detail)
+        assert message == "Galaxy server URL must use https with a host."
+        assert url not in message
+        assert "hunter2" not in message
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            pytest.param("not-a-url", id="no-scheme-or-host"),
+            pytest.param("https:///api/", id="no-host"),
+        ],
+    )  # type: ignore[untyped-decorator]
+    def test_host_rejection_omits_raw_url(self, url: str) -> None:
+        """Missing-host rejection uses the fixed https-with-host message.
+
+        Args:
+            url: Hostless Galaxy server URL under test.
+        """
+        with pytest.raises(HTTPException) as excinfo:
+            proxy_server._validate_galaxy_server_url(url)
+        assert excinfo.value.status_code == 422
+        message = str(excinfo.value.detail)
+        assert message == "Galaxy server URL must use https with a host."
+        assert url not in message
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            pytest.param("https://localhost/api/", id="localhost"),
+            pytest.param("https://127.0.0.1/api/", id="ipv4-loopback"),
+            pytest.param("https://169.254.1.1/api/", id="link-local"),
+            pytest.param("https://2130706433/api/", id="encoded-loopback"),
+        ],
+    )  # type: ignore[untyped-decorator]
+    def test_local_address_rejection_omits_raw_url(self, url: str) -> None:
+        """Local-address rejection names the rule without echoing the URL.
+
+        Args:
+            url: Local/link-local Galaxy server URL under test.
+        """
+        with pytest.raises(HTTPException) as excinfo:
+            proxy_server._validate_galaxy_server_url(url)
+        assert excinfo.value.status_code == 422
+        message = str(excinfo.value.detail)
+        assert message == "Galaxy server URL must not target a local/link-local address."
+        assert url not in message
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            pytest.param(
+                "https://user:pa ss@galaxy.example.com\uff1a443/api/",
+                id="space-and-fullwidth-colon",
+            ),
+            pytest.param(
+                "https://user:hunter2@galaxy.example.com\uff1a443/api/",
+                id="password-and-fullwidth-colon",
+            ),
+        ],
+    )  # type: ignore[untyped-decorator]
+    def test_parser_error_rejection_omits_raw_url(self, url: str) -> None:
+        """Unparseable-URL rejection hides parser-echoed netloc credentials.
+
+        Args:
+            url: URL whose netloc makes ``urlsplit`` raise ``ValueError``.
+        """
+        with pytest.raises(HTTPException) as excinfo:
+            proxy_server._validate_galaxy_server_url(url)
+        assert excinfo.value.status_code == 422
+        message = str(excinfo.value.detail)
+        assert message == "Galaxy server URL could not be parsed as a URL."
+        assert url not in message
+        assert "user:" not in message
+        assert "hunter2" not in message
+        assert "galaxy.example.com" not in message
+
+    def test_admin_push_rejection_omits_raw_url(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        """The HTTP 422 detail returned to the Gateway omits credentials.
+
+        Args:
+            monkeypatch: Pytest fixture for modifying environment.
+            tmp_path: Pytest-provided temporary directory.
+        """
+        monkeypatch.setenv(proxy_server._ADMIN_TOKEN_ENV, _TEST_TOKEN)
+        app = create_app(cache_dir=tmp_path / "cache", enable_passthrough=False)
+        headers = {proxy_server._ADMIN_TOKEN_HEADER: _TEST_TOKEN}
+        url = "https://user:hunter2@hub.example.com/api/"
+        with TestClient(app) as client:
+            resp = client.post(
+                "/admin/galaxy-config",
+                json={"servers": [{"name": "hub", "url": url}]},
+                headers=headers,
+            )
+        assert resp.status_code == 422
+        assert resp.json()["detail"] == "Galaxy server URL must not embed userinfo credentials."
+        assert url not in resp.text
+        assert "hunter2" not in resp.text
+
+
 class TestSetTokenEnforcement:
     """A configured token locks both admin endpoints until the exact header arrives."""
 

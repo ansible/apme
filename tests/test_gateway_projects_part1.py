@@ -20,8 +20,6 @@ from apme_gateway.operation_registry import get_operation_registry
 from apme_gateway.operation_types import OperationStatus
 from apme_gateway.scm.repo_url import normalize_repo_url
 
-pytestmark = pytest.mark.usefixtures("gateway_db")
-
 
 @pytest.fixture  # type: ignore[untyped-decorator]
 async def client() -> AsyncIterator[AsyncClient]:
@@ -98,6 +96,7 @@ async def _seed_project(
         await db.commit()
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_trigger_project_scan(client: AsyncClient) -> None:
     """A CI check returns IDs for polling and shares the active operation guard.
 
@@ -121,6 +120,7 @@ async def test_trigger_project_scan(client: AsyncClient) -> None:
         assert drive.call_args.kwargs["remediate"] is False
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_cancel_queued_operation_during_galaxy_lookup(client: AsyncClient) -> None:
     """Cancelling an accepted start also cancels its Galaxy setup.
 
@@ -170,6 +170,7 @@ async def test_cancel_queued_operation_during_galaxy_lookup(client: AsyncClient)
         (False, "project-token", "deployment-token", "request-token"),
     ],
 )
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_operation_uses_request_credential_without_storing_it(
     client: AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
@@ -242,6 +243,7 @@ async def test_invalid_start_does_not_echo_request_credentials(client: AsyncClie
     assert response.json() == {"detail": [{"loc": ["body", "action"], "type": "missing", "msg": "Field required"}]}
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_create_project(client: AsyncClient) -> None:
     """POST /projects creates a project and returns 201.
 
@@ -265,6 +267,7 @@ async def test_create_project(client: AsyncClient) -> None:
     assert "id" in body
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_list_projects_empty(client: AsyncClient) -> None:
     """Empty DB returns empty project list.
 
@@ -278,6 +281,7 @@ async def test_list_projects_empty(client: AsyncClient) -> None:
     assert body["items"] == []
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_list_projects(client: AsyncClient) -> None:
     """Seeded project appears in list with correct total_violations.
 
@@ -293,6 +297,7 @@ async def test_list_projects(client: AsyncClient) -> None:
     assert body["items"][0]["total_violations"] == 5
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_get_project_detail(client: AsyncClient) -> None:
     """GET /projects/{id} returns project with scan info.
 
@@ -309,6 +314,7 @@ async def test_get_project_detail(client: AsyncClient) -> None:
     assert body["latest_scan"]["scan_id"] == "scan-proj-1"
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_lookup_project_by_repo_url(client: AsyncClient) -> None:
     """GET /projects/lookup resolves a project by normalized clone URL.
 
@@ -327,6 +333,7 @@ async def test_lookup_project_by_repo_url(client: AsyncClient) -> None:
     assert resp.json()["repo_url"] == "https://github.com/acme-scm/amazon.aws.git"
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_lookup_project_by_repo_url_not_found(client: AsyncClient) -> None:
     """GET /projects/lookup returns 404 when no project matches.
 
@@ -342,6 +349,7 @@ async def test_lookup_project_by_repo_url_not_found(client: AsyncClient) -> None
     assert resp.json()["detail"] == "Project not found"
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_lookup_project_by_repo_url_and_branch(client: AsyncClient) -> None:
     """GET /projects/lookup can disambiguate branches for the same repo URL.
 
@@ -379,6 +387,7 @@ async def test_lookup_project_by_repo_url_and_branch(client: AsyncClient) -> Non
     assert backup_resp.json()["branch"] == "backup"
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_create_project_populates_normalized_url(client: AsyncClient) -> None:
     """POST /projects stores the canonical URL for indexed lookup.
 
@@ -400,6 +409,7 @@ async def test_create_project_populates_normalized_url(client: AsyncClient) -> N
     assert proj.normalized_repo_url == "https://github.com/org/Repo"
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_lookup_finds_indexed_row_by_variant_url(client: AsyncClient) -> None:
     """Lookup resolves variant spellings against the indexed column.
 
@@ -423,6 +433,7 @@ async def test_lookup_finds_indexed_row_by_variant_url(client: AsyncClient) -> N
     assert resp.json()["id"] == created.json()["id"]
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_normalized_url_preserves_scheme_and_port(client: AsyncClient) -> None:
     """Canonical URLs keep scheme and explicit ports; paths keep case.
 
@@ -460,6 +471,7 @@ async def test_normalized_url_preserves_scheme_and_port(client: AsyncClient) -> 
     assert other_proj.normalized_repo_url != proj.normalized_repo_url
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_update_project_refreshes_normalized_url(client: AsyncClient) -> None:
     """PATCH repo_url keeps the indexed canonical URL in sync.
 
@@ -494,6 +506,7 @@ async def test_update_project_refreshes_normalized_url(client: AsyncClient) -> N
     assert gone.status_code == 404
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_get_project_not_found(client: AsyncClient) -> None:
     """Missing project returns 404.
 
@@ -504,6 +517,7 @@ async def test_get_project_not_found(client: AsyncClient) -> None:
     assert resp.status_code == 404
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_update_project(client: AsyncClient) -> None:
     """PATCH /projects/{id} updates fields.
 
@@ -518,6 +532,7 @@ async def test_update_project(client: AsyncClient) -> None:
     assert body["repo_url"] == "https://github.com/test/repo.git"
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_update_project_no_fields(client: AsyncClient) -> None:
     """PATCH with empty body returns 400.
 
@@ -529,6 +544,7 @@ async def test_update_project_no_fields(client: AsyncClient) -> None:
     assert resp.status_code == 400
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_update_project_partial_without_repo_url(client: AsyncClient) -> None:
     """PATCH without repo_url strips unset fields instead of 500ing.
 
@@ -547,6 +563,7 @@ async def test_update_project_partial_without_repo_url(client: AsyncClient) -> N
     assert body["repo_url"] == "https://github.com/test/repo.git"
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_update_project_not_found(client: AsyncClient) -> None:
     """PATCH on missing project returns 404.
 
@@ -557,6 +574,7 @@ async def test_update_project_not_found(client: AsyncClient) -> None:
     assert resp.status_code == 404
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_delete_project(client: AsyncClient) -> None:
     """DELETE /projects/{id} removes the project.
 
@@ -570,6 +588,7 @@ async def test_delete_project(client: AsyncClient) -> None:
     assert resp.status_code == 404
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_delete_project_rejects_an_active_operation(client: AsyncClient) -> None:
     """An active operation keeps its project and history available.
 
@@ -595,6 +614,7 @@ async def test_delete_project_rejects_an_active_operation(client: AsyncClient) -
         registry.transition(operation_id, OperationStatus.CANCELLED)
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_operation_waiting_for_project_lock_rechecks_after_deletion(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -620,6 +640,7 @@ async def test_operation_waiting_for_project_lock_rechecks_after_deletion(
     assert exc_info.value.status_code == 404
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_delete_project_not_found(client: AsyncClient) -> None:
     """DELETE on missing project returns 404.
 
@@ -630,6 +651,7 @@ async def test_delete_project_not_found(client: AsyncClient) -> None:
     assert resp.status_code == 404
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_project_scans(client: AsyncClient) -> None:
     """GET /projects/{id}/activity returns activity for the project.
 
@@ -644,6 +666,7 @@ async def test_project_scans(client: AsyncClient) -> None:
     assert body["items"][0]["scan_id"] == "scan-proj-1"
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_project_scans_not_found(client: AsyncClient) -> None:
     """GET /projects/{id}/activity returns 404 for unknown project.
 
@@ -654,6 +677,7 @@ async def test_project_scans_not_found(client: AsyncClient) -> None:
     assert resp.status_code == 404
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_project_violations(client: AsyncClient) -> None:
     """GET /projects/{id}/violations returns violations from latest scan.
 
@@ -667,6 +691,7 @@ async def test_project_violations(client: AsyncClient) -> None:
     assert len(body) == 2
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_project_violations_empty(client: AsyncClient) -> None:
     """GET /projects/{id}/violations returns empty for project with no scans.
 
@@ -679,6 +704,7 @@ async def test_project_violations_empty(client: AsyncClient) -> None:
     assert resp.json() == []
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_project_trend(client: AsyncClient) -> None:
     """GET /projects/{id}/trend returns trend data.
 
@@ -693,6 +719,7 @@ async def test_project_trend(client: AsyncClient) -> None:
     assert len(data) == 1
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_project_trend_not_found(client: AsyncClient) -> None:
     """GET /projects/{id}/trend returns 404 for unknown project.
 
@@ -703,6 +730,7 @@ async def test_project_trend_not_found(client: AsyncClient) -> None:
     assert resp.status_code == 404
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_dashboard_summary_empty(client: AsyncClient) -> None:
     """Dashboard summary works with no projects.
 
@@ -719,6 +747,7 @@ async def test_dashboard_summary_empty(client: AsyncClient) -> None:
     assert body["current_ai_candidates"] == 0
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_dashboard_summary(client: AsyncClient) -> None:
     """Dashboard summary aggregates across projects.
 
@@ -737,6 +766,7 @@ async def test_dashboard_summary(client: AsyncClient) -> None:
     assert body["current_ai_candidates"] == 0
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_dashboard_rankings(client: AsyncClient) -> None:
     """Dashboard rankings returns ranked projects.
 
@@ -752,6 +782,7 @@ async def test_dashboard_rankings(client: AsyncClient) -> None:
     assert len(body) == 2
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_dashboard_rankings_empty(client: AsyncClient) -> None:
     """Dashboard rankings with no projects returns empty list.
 
@@ -763,6 +794,7 @@ async def test_dashboard_rankings_empty(client: AsyncClient) -> None:
     assert resp.json() == []
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_get_project_by_name(client: AsyncClient) -> None:
     """GET /projects/{name} resolves by unique name.
 
@@ -775,6 +807,7 @@ async def test_get_project_by_name(client: AsyncClient) -> None:
     assert resp.json()["id"] == "proj-1"
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_update_project_by_name(client: AsyncClient) -> None:
     """PATCH /projects/{name} resolves by name.
 
@@ -787,6 +820,7 @@ async def test_update_project_by_name(client: AsyncClient) -> None:
     assert resp.json()["branch"] == "develop"
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_delete_project_by_name(client: AsyncClient) -> None:
     """DELETE /projects/{name} resolves by name.
 
@@ -798,6 +832,7 @@ async def test_delete_project_by_name(client: AsyncClient) -> None:
     assert resp.status_code == 204
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_create_duplicate_name_rejected(client: AsyncClient) -> None:
     """POST /projects rejects duplicate name with 409.
 
@@ -838,6 +873,7 @@ def test_normalize_repo_url_empty_host_strips_userinfo() -> None:
     assert normalize_repo_url("https://user:token@/repo") == "https:///repo"
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_lookup_collapses_default_port_variants(client: AsyncClient) -> None:
     """Lookup resolves explicit-default-port spellings to one project.
 
@@ -862,6 +898,7 @@ async def test_lookup_collapses_default_port_variants(client: AsyncClient) -> No
     assert resp.json()["id"] == created.json()["id"]
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_update_project_ignores_caller_normalized_url() -> None:
     """Caller-supplied normalized URL never bypasses canonical recompute."""
     async with get_session() as db:
@@ -882,6 +919,7 @@ async def test_update_project_ignores_caller_normalized_url() -> None:
         assert updated.normalized_repo_url == normalize_repo_url("https://github.com/org/new.git")
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_update_project_rejects_none_repo_url() -> None:
     """None repo_url is rejected before a NULL write."""
     async with get_session() as db:
@@ -895,6 +933,7 @@ async def test_update_project_rejects_none_repo_url() -> None:
             await q.update_project(db, "proj-null", repo_url=None)
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_find_project_by_repo_url_rejects_blank_target() -> None:
     """Whitespace-only URLs never match a legacy row."""
     async with get_session() as db:
@@ -914,6 +953,7 @@ async def test_find_project_by_repo_url_rejects_blank_target() -> None:
         assert found is None
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_find_project_by_repo_url_paginates_legacy_fallback() -> None:
     """Legacy fallback scans past the first bounded batch."""
     target_url = "https://github.com/org/wanted.git"
@@ -947,6 +987,7 @@ async def test_find_project_by_repo_url_paginates_legacy_fallback() -> None:
         assert found.id == "wanted-proj-1234567890abcdef1234567890ab"
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_find_project_by_repo_url_heals_legacy_row() -> None:
     """Fallback hits persist the canonical URL so the next lookup takes the primary path."""
     target_url = "https://github.com/org/healed.git"

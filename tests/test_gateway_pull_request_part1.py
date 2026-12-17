@@ -16,8 +16,6 @@ from apme_gateway.scm.base import detect_provider
 from apme_gateway.scm.github import GitHubProvider, _custom_ca_bundle, _http_verify, _parse_owner_repo
 from apme_gateway.scm.registry import get_provider
 
-pytestmark = pytest.mark.usefixtures("gateway_db")
-
 
 class TestDetectProvider:
     """Tests for detect_provider URL parsing."""
@@ -429,6 +427,7 @@ class TestGitHubBlobRateLimit:
         assert calls["count"] == 1
 
 
+@pytest.mark.usefixtures("gateway_db")
 class TestPatchedFileModel:
     """Tests for the PatchedFile DB model."""
 
@@ -490,6 +489,7 @@ class TestPatchedFileModel:
         assert files == []
 
 
+@pytest.mark.usefixtures("gateway_db")
 class TestScanPrUrl:
     """Tests for the pr_url field on Scan."""
 
@@ -610,6 +610,7 @@ class TestScanPrUrl:
         assert record.pr_url is None
 
 
+@pytest.mark.usefixtures("gateway_db")
 class TestProjectScmFields:
     """Tests for SCM-related project fields (ADR-050)."""
 

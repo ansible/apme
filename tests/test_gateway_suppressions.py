@@ -9,8 +9,6 @@ from httpx import ASGITransport, AsyncClient
 
 from apme_gateway.app import create_app
 
-pytestmark = pytest.mark.usefixtures("gateway_db")
-
 
 @pytest.fixture  # type: ignore[untyped-decorator]
 async def client() -> AsyncIterator[AsyncClient]:
@@ -25,6 +23,7 @@ async def client() -> AsyncIterator[AsyncClient]:
         yield c
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_create_suppression_server_computed_fingerprint(client: AsyncClient) -> None:
     """POST /suppressions computes the canonical fingerprint when original_yaml is provided.
 
@@ -49,6 +48,7 @@ async def test_create_suppression_server_computed_fingerprint(client: AsyncClien
     assert body["reason"] == "Not applicable"
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_create_suppression_client_hash_fallback(client: AsyncClient) -> None:
     """POST /suppressions accepts a pre-computed hash when original_yaml is absent.
 
@@ -68,6 +68,7 @@ async def test_create_suppression_client_hash_fallback(client: AsyncClient) -> N
     assert body["fingerprint_hash"] == "abcdef1234567890" * 4
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_create_suppression_duplicate_returns_409(client: AsyncClient) -> None:
     """POST /suppressions returns 409 on duplicate fingerprint+scope.
 
@@ -99,6 +100,7 @@ async def test_create_suppression_requires_hash_or_yaml(client: AsyncClient) -> 
     assert resp.status_code == 422
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_list_suppressions(client: AsyncClient) -> None:
     """GET /suppressions returns created records.
 
@@ -128,6 +130,7 @@ async def test_list_suppressions(client: AsyncClient) -> None:
     assert len(resp_scoped.json()) == 1
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_delete_suppression(client: AsyncClient) -> None:
     """DELETE /suppressions/{id} removes the record.
 
@@ -147,6 +150,7 @@ async def test_delete_suppression(client: AsyncClient) -> None:
     assert len(list_resp.json()) == 0
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_fingerprint_matches_engine_module(client: AsyncClient) -> None:
     """Server fingerprint is identical to apme_engine.fingerprint.compute_fingerprint.
 
@@ -261,6 +265,7 @@ async def test_create_suppression_comment_only_yaml_full_mode_returns_422(client
     assert "normalizes to empty" in resp.json()["detail"]
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_create_suppression_normalizes_uppercase_hash(client: AsyncClient) -> None:
     """POST /suppressions normalizes uppercase hex to lowercase.
 
@@ -298,6 +303,7 @@ async def test_create_suppression_invalid_scope_returns_422(client: AsyncClient)
     assert resp.status_code == 422
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_list_suppressions_pagination(client: AsyncClient) -> None:
     """GET /suppressions supports limit/offset pagination.
 
@@ -319,6 +325,7 @@ async def test_list_suppressions_pagination(client: AsyncClient) -> None:
     assert len(resp.json()) == 1
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_activity_detail_suppressed_flag(client: AsyncClient) -> None:
     """GET /activity/{id} annotates violations with suppressed=True when matched.
 
@@ -398,6 +405,7 @@ async def test_activity_detail_suppressed_flag(client: AsyncClient) -> None:
     assert suppressed_map["L002"] is False
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_dep_health_excludes_suppressed_violations(client: AsyncClient) -> None:
     """GET /dep-health excludes suppressed violations from counts.
 
@@ -498,6 +506,7 @@ async def test_dep_health_excludes_suppressed_violations(client: AsyncClient) ->
     assert after["suppressed_count"] == 1
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_dep_health_project_scoped_suppression_no_leak(client: AsyncClient) -> None:
     """Project-scoped suppressions do not leak to other projects in dep-health.
 

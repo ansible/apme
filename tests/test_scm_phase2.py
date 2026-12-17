@@ -29,8 +29,6 @@ from apme_gateway.scm.urls import (
     split_user_pass_token,
 )
 
-pytestmark = pytest.mark.usefixtures("gateway_db")
-
 
 @pytest.fixture  # type: ignore[untyped-decorator]
 async def client() -> AsyncIterator[AsyncClient]:
@@ -647,6 +645,7 @@ async def _seed(
         await db.commit()
 
 
+@pytest.mark.usefixtures("gateway_db")
 class TestSubmitPhase2Providers:
     """End-to-end submit path for GitLab and Bitbucket (mocked providers)."""
 
@@ -796,6 +795,7 @@ class TestProjectScmValidation:
         assert resp.status_code == 400
         assert "scm_provider" in resp.json()["detail"]
 
+    @pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
     async def test_update_unrelated_fields_skips_provider_check(self, client: AsyncClient) -> None:
         """Patching name on legacy self-hosted projects does not require scm_provider.
 
@@ -813,6 +813,7 @@ class TestProjectScmValidation:
         assert resp.status_code == 200
         assert resp.json()["name"] == "renamed"
 
+    @pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
     async def test_clear_scm_provider_with_null(self, client: AsyncClient) -> None:
         """Explicit JSON null clears scm_provider on update.
 
