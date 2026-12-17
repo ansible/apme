@@ -14,8 +14,6 @@ from apme_gateway.db import queries as q
 from apme_gateway.db.models import Notification, Project, Scan, ScanGraph, Session
 from apme_gateway.grpc_reporting.servicer import ReportingServicer, drain_notification_tasks
 
-pytestmark = pytest.mark.usefixtures("gateway_db")
-
 
 def _mock_context() -> MagicMock:
     """Build a mock gRPC servicer context.
@@ -28,6 +26,7 @@ def _mock_context() -> MagicMock:
     return ctx
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_report_fix_completed_persists_scan() -> None:
     """FixCompletedEvent is persisted to the database."""
     servicer = ReportingServicer()
@@ -48,6 +47,7 @@ async def test_report_fix_completed_persists_scan() -> None:
     assert scan.session_id == "sess-1"
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_report_fix_creates_session() -> None:
     """Session row is created on first event."""
     servicer = ReportingServicer()
@@ -65,6 +65,7 @@ async def test_report_fix_creates_session() -> None:
     assert sess.project_path == "/new"
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_report_fix_with_violations() -> None:
     """Violations in the event are persisted."""
     servicer = ReportingServicer()
@@ -90,6 +91,7 @@ async def test_report_fix_with_violations() -> None:
     assert scan.violations[0].rule_id == "L001"
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_report_fix_persists_structured_audit_metadata() -> None:
     """Audit metadata JSON strings are decoded once before Gateway persistence."""
     import json
@@ -120,6 +122,7 @@ async def test_report_fix_persists_structured_audit_metadata() -> None:
     assert stored["variables_used"] == payload
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_report_fix_resanitizes_variable_set_before_persistence() -> None:
     """Gateway persistence scrubs cleartext values from audit metadata blobs."""
     import json
@@ -151,6 +154,7 @@ async def test_report_fix_resanitizes_variable_set_before_persistence() -> None:
     assert stored["variable_set"][0]["value"] == "[REDACTED]"
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_report_fix_with_logs() -> None:
     """Pipeline logs in the event are persisted."""
     servicer = ReportingServicer()
@@ -175,6 +179,7 @@ async def test_report_fix_with_logs() -> None:
     assert scan.logs[0].phase == "engine"
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_report_fix_completed_persists() -> None:
     """Remediate event is persisted with scan_type='remediate'."""
     servicer = ReportingServicer()
@@ -203,6 +208,7 @@ async def test_report_fix_completed_persists() -> None:
     assert scan.proposals[0].status == "approved"
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_report_fix_updates_session_last_seen() -> None:
     """Second event updates session last_seen timestamp."""
     servicer = ReportingServicer()
@@ -225,6 +231,7 @@ async def test_report_fix_updates_session_last_seen() -> None:
     assert sess2.last_seen >= ts1
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_report_fix_with_summary() -> None:
     """Summary fields are extracted from the event."""
     servicer = ReportingServicer()
@@ -246,6 +253,7 @@ async def test_report_fix_with_summary() -> None:
     assert scan.manual_review == 3
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_report_fix_creates_scan_complete_notification() -> None:
     """Successful persistence also writes a scan_complete notification."""
     servicer = ReportingServicer()
@@ -271,6 +279,7 @@ async def test_report_fix_creates_scan_complete_notification() -> None:
     ctx.abort.assert_not_awaited()
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_report_fix_notification_uses_project_name() -> None:
     """Stub scans with a project FK resolve the display name by project id."""
     async with get_session() as db:
@@ -331,6 +340,7 @@ async def test_report_fix_notification_uses_project_name() -> None:
     ctx.abort.assert_not_awaited()
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_report_fix_notification_session_failure_does_not_abort() -> None:
     """Opening the notification session must not be reported as persistence failure."""
     servicer = ReportingServicer()
@@ -363,6 +373,7 @@ async def test_report_fix_notification_session_failure_does_not_abort() -> None:
     assert scan is not None
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_report_fix_notification_failure_does_not_abort() -> None:
     """Notification errors must not be reported as persistence failures."""
     servicer = ReportingServicer()
@@ -387,6 +398,7 @@ async def test_report_fix_notification_failure_does_not_abort() -> None:
     assert scan is not None
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_notification_uses_persisted_violations_after_replay() -> None:
     """Deferred notifications follow the latest committed violations, not a stale request.
 
@@ -455,6 +467,7 @@ async def test_notification_uses_persisted_violations_after_replay() -> None:
     ctx.abort.assert_not_awaited()
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_report_fix_completed_stream_persists_scan() -> None:
     """Multi-chunk ReportFixCompletedStream reassembles and persists once."""
     from apme_engine.daemon.chunked_reporting import yield_fix_completed_chunks
@@ -499,6 +512,7 @@ async def test_report_fix_completed_stream_persists_scan() -> None:
     assert "n1" in graph.graph_json
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_report_fix_completed_stream_rejects_missing_last() -> None:
     """Stream without last=true aborts and does not persist a scan."""
     import grpc

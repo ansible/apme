@@ -26,8 +26,6 @@ from apme_gateway.operation_types import (
     is_terminal,
 )
 
-pytestmark = pytest.mark.usefixtures("gateway_db")
-
 
 @pytest.fixture  # type: ignore[untyped-decorator]
 async def client() -> AsyncIterator[AsyncClient]:
@@ -40,6 +38,17 @@ async def client() -> AsyncIterator[AsyncClient]:
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as c:
         yield c
+
+
+@pytest.fixture(autouse=True)  # type: ignore[untyped-decorator]
+async def _reset_operation_registry() -> AsyncIterator[None]:
+    """Clear process-global operation state after each test.
+
+    Yields:
+        None: Test runs between setup and teardown.
+    """
+    yield
+    await get_operation_registry().shutdown()
 
 
 def _operation_url(project_id: str, suffix: str) -> str:
@@ -92,6 +101,7 @@ async def _setup_awaiting_approval(
     return state
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_approve_ignores_unknown_ids(client: AsyncClient) -> None:
     """Unknown approve ids are ignored; the future resolves to offered ids only.
 
@@ -113,6 +123,7 @@ async def test_approve_ignores_unknown_ids(client: AsyncClient) -> None:
     assert state.approval_gate.future.result() == ["t1-aaa"]
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_approve_requires_matching_gate_id(client: AsyncClient) -> None:
     """REST approve rejects stale approval_gate_id but accepts omitted gate id (ADR-060).
 
@@ -150,6 +161,7 @@ async def test_approve_requires_matching_gate_id(client: AsyncClient) -> None:
     assert not gate2.future.done()
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_approve_rejects_second_submit_after_first_succeeds(client: AsyncClient) -> None:
     """Concurrent or repeated /approve calls cannot overwrite the first decision.
 
@@ -238,6 +250,7 @@ async def test_approve_strict_flag_with_matching_gate_id(client: AsyncClient) ->
     assert not gate.future.done()
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_approve_preserves_v1_decline_all_for_unknown_ids(client: AsyncClient) -> None:
     """Without the strict flag, fully-unknown ids keep the v1 contract.
 
@@ -268,6 +281,7 @@ async def test_approve_preserves_v1_decline_all_for_unknown_ids(client: AsyncCli
     assert gate.future.result() == []
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_operation_snapshot_separates_round_identity_from_openness(client: AsyncClient) -> None:
     """Snapshots keep the gate id after resolution and report openness separately.
 

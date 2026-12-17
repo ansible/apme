@@ -13,10 +13,24 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-pytestmark = pytest.mark.usefixtures("gateway_db")
-
-
 # ── Mock helpers ────────────────────────────────────────────────────
+
+
+@pytest.fixture(autouse=True)  # type: ignore[untyped-decorator]
+def _stub_gateway_db_lookups(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep WebSocket bridge tests DB-free by stubbing session lookups.
+
+    Args:
+        monkeypatch: Pytest monkeypatch fixture.
+    """
+    monkeypatch.setattr(
+        "apme_gateway._galaxy_inject.load_galaxy_server_defs",
+        AsyncMock(return_value=[]),
+    )
+    monkeypatch.setattr(
+        "apme_gateway.session_client._load_scan_rule_configs",
+        AsyncMock(return_value=[]),
+    )
 
 
 def _make_session_event(oneof: str, **kwargs: object) -> MagicMock:
