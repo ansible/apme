@@ -144,8 +144,22 @@ Portal sends SCM credentials for scan starts and submission only to
 `ansible.apme.baseUrl` in the deployment configuration. A different Gateway
 URL in Portal settings receives scan and publish requests without automatic
 integration credentials. Use a trusted private connection or verified TLS to the
-Gateway. For scan starts, Portal resolves integration credentials against the authorized repository host
-when the project has no stored token. The Gateway requires a matching clone URL
+Gateway. For scan starts, Portal resolves integration credentials against the
+authorized repository host when the project has no stored token. It leaves a
+stored project token in charge of scans and publishing. For manually
+registered repositories that need an integration fallback, Portal verifies
+that the signed-in user can read the repository in SCM with a caller-supplied
+token before using integration credentials. The Quality workflow acquires the
+caller token through Backstage SCM auth and sends it as `X-SCM-Token`; the
+resolver verifies manual read access and forwards that caller token as the scan
+credential, so the Gateway uses it without an integration fallback. The
+repository scan action opens an APME workflow page that acquires the caller
+token and passes it to `apme.quality.scan` as a one-time `scmToken` input; the
+operation uses that token to verify manual read access before forwarding an
+integration credential when the project has no stored token. Gateway proxy
+routes also accept a separate read-proof token (`X-SCM-Read-Token`, or
+`scm_read_token` in the request body) when an integration fallback is selected.
+The Gateway requires a matching clone URL
 for each request token and prefers an explicit request token, then a project or
 deployment token, then the integration fallback. Git
 requirements use their own configured credential policy. Project registration

@@ -158,6 +158,7 @@ export async function proxyProjectOperation(options: {
       delete payload.scm_token;
       delete payload.scm_token_repo_url;
       delete payload.scm_token_fallback;
+      delete payload.scm_read_token;
       if (scmToken) {
         payload.scm_token = scmToken;
         if (!operationSuffix) {

@@ -22,7 +22,8 @@ import {
   type ComponentProps,
   type FC,
 } from "react";
-import { configApiRef, useApi } from "@backstage/core-plugin-api";
+import { configApiRef, useApi, useApiHolder } from "@backstage/core-plugin-api";
+import { scmAuthApiRef } from "@backstage/integration-react";
 import { Progress, ResponseErrorPanel } from "@backstage/core-components";
 import { Button, Card, CardBody, Flex, FlexItem } from "@patternfly/react-core";
 import "@patternfly/react-core/dist/styles/base.css";
@@ -288,7 +289,59 @@ export const ApmeEntityTab = (_props: ApmeEntityTabProps) => {
   // The hook sets both the PatternFly class and BUI's root theme mode.
   useSyncPatternFlyTheme();
 
-  const { adapter, projectId, error, unavailable } = useResolveApmeProject();
+  const apiHolder = useApiHolder();
+  const scmAuthApi = apiHolder.get(scmAuthApiRef);
+  const {
+    adapter,
+    projectId,
+    repoUrl,
+    manualRegistration,
+    hasScmToken,
+    error,
+    unavailable,
+  } = useResolveApmeProject();
+
+  const portalAdapter = useMemo(() => {
+    if (
+      !adapter ||
+      !scmAuthApi ||
+      !repoUrl ||
+      !manualRegistration ||
+      hasScmToken
+    ) {
+      return adapter;
+    }
+    return {
+      ...adapter,
+      fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+        const target =
+          typeof input === "string"
+            ? input
+            : input instanceof URL
+              ? input.toString()
+              : input.url;
+        const path = new URL(target, "http://localhost").pathname;
+        if (
+          (init?.method ?? "GET").toUpperCase() === "POST" &&
+          path.endsWith("/operation")
+        ) {
+          const credentials = await scmAuthApi.getCredentials({
+            url: repoUrl,
+          });
+          const token = credentials.token?.trim();
+          if (!token) {
+            throw new Error(
+              "SCM read access is required to scan this repository",
+            );
+          }
+          const headers = new Headers(init?.headers as HeadersInit | undefined);
+          headers.set("X-SCM-Token", token);
+          return adapter.fetch(input, { ...init, headers });
+        }
+        return adapter.fetch(input, init);
+      },
+    };
+  }, [adapter, scmAuthApi, repoUrl, manualRegistration, hasScmToken]);
 
   if (unavailable) {
     return <ApmeUnavailable />;
@@ -296,12 +349,12 @@ export const ApmeEntityTab = (_props: ApmeEntityTabProps) => {
   if (error) {
     return <ResponseErrorPanel error={error} />;
   }
-  if (!adapter || !projectId) {
+  if (!portalAdapter || !projectId) {
     return <Progress />;
   }
 
   return (
-    <ApmeApiProvider adapter={adapter}>
+    <ApmeApiProvider adapter={portalAdapter}>
       <WorkflowBody projectId={projectId} />
     </ApmeApiProvider>
   );

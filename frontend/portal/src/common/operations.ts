@@ -104,13 +104,24 @@ export const apmeQualityScanPermission = createPermission({
   attributes: { action: "create" },
 });
 
+/** Portal entity workflow that acquires caller SCM credentials before scanning. */
+export const apmeQualityScanWorkflowId = "apme.quality-scan";
+
 export const apmeQualityScanOperation = {
   organizationScope: "shared" as const,
   requiredEntitlements: [apmeScanningEntitlement.id],
   id: "apme.quality.scan",
   version: "1.0.0",
   permission: apmeQualityScanPermission,
-  inputSchema: { type: "object", additionalProperties: false },
+  inputSchema: {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      scmToken: { type: "string" },
+      token: { type: "string" },
+      scm_token: { type: "string" },
+    },
+  },
   outputSchema: {
     type: "object",
     required: ["projectId", "scanId", "status"],
