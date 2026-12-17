@@ -64,7 +64,7 @@
     "react-hook-form": "^7.90.0",
     "type-fest": "^5.9.0",
     "typescript": "^7.0.2",
-    "vite": "^8.3.5",
+    "vite": "^8.3.8",
     "vitest": "5.1.0",
     "zustand": "^5.1.0"
   },
