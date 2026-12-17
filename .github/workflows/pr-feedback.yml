@@ -1111,3 +1111,72 @@ jobs:
             if (failedPullNumbers.length > 0) {
               core.setFailed(`Failed to close PRs: ${failedPullNumbers.join(", ")}`);
             }
+
+  close-dependabot-duplicates-2026-12:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.number == 1059 &&
+      github.event.pull_request.merged == true
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
+        with:
+          script: |
+            const combinedPullNumber = context.payload.pull_request.number;
+            const duplicatePullNumbers = [1048, 1049, 1052, 1053, 1054, 1055, 1056, 1057, 1058];
+
+            const { data: combinedPull } = await github.rest.pulls.get({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: combinedPullNumber,
+            });
+
+            if (
+              combinedPull.number !== 1059 ||
+              combinedPull.base.ref !== "main" ||
+              combinedPull.head.ref !== "chore/dependabot-batch-2026-12"
+            ) {
+              console.log("This is not the designated combined Dependabot PR; skipping.");
+              return;
+            }
+
+            if (!combinedPull.merged_at) {
+              console.log(`PR #${combinedPullNumber} has not merged; skipping.`);
+              return;
+            }
+
+            const failedPullNumbers = [];
+            for (const pullNumber of duplicatePullNumbers) {
+              try {
+                const { data: pull } = await github.rest.pulls.get({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  pull_number: pullNumber,
+                });
+
+                if (pull.state !== "open") {
+                  console.log(`PR #${pullNumber} is already ${pull.state}; skipping.`);
+                  continue;
+                }
+
+                await github.rest.issues.createComment({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: pullNumber,
+                  body: `Closed because the combined Dependabot update in #${combinedPullNumber} was merged.`,
+                });
+                await github.rest.pulls.update({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  pull_number: pullNumber,
+                  state: "closed",
+                });
+              } catch (error) {
+                core.warning(`Failed to close PR #${pullNumber}: ${error.message}`);
+                failedPullNumbers.push(pullNumber);
+              }
+            }
+
+            if (failedPullNumbers.length > 0) {
+              core.setFailed(`Failed to close PRs: ${failedPullNumbers.join(", ")}`);
+            }
