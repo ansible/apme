@@ -276,6 +276,10 @@ jobs:
     # get a read-only token from the pull_request/pull_request_review
     # triggers; writes for those fail harmlessly (per-PR try/catch) and the
     # scheduled sweep, which runs with write access, re-syncs them.
+    # A workflow_run evaluation whose only pending checks are external
+    # (no workflow_run event will follow them) waits for those checks
+    # instead of freezing the verdict — see the straggler wait before
+    # gate 1 in the merge-readiness script.
     if: >-
       github.event_name == 'schedule' ||
       github.event_name == 'push' ||
@@ -283,7 +287,10 @@ jobs:
       github.event_name == 'pull_request_review' ||
       (github.event_name == 'pull_request' && github.event.action != 'closed')
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    # 70 covers the straggler wait before gate 1 (polling external checks
+    # for up to 60 minutes); every other path still finishes in seconds —
+    # the timeout is a ceiling, not a duration.
+    timeout-minutes: 70
     # Job-level because the workflow-level permissions omit checks: read,
     # which checks.listForRef needs.
     permissions:
@@ -296,7 +303,10 @@ jobs:
     # so the freshest verdict wins). Runs with no PR context (scheduled
     # sweeps, pushes to main) share one group. Nothing is cancelled
     # mid-write — a cancelled run could leave a partially-applied label set,
-    # and each run costs only seconds.
+    # and each run costs only seconds. A straggler-waiting run (before
+    # gate 1) may hold its per-head slot for up to an hour; that is fine,
+    # as runs queued behind it would only re-derive the same verdict once
+    # it lands.
     concurrency:
       group: >-
         merge-readiness-${{
@@ -357,6 +367,16 @@ jobs:
               "test",
               "test-ai-extra",
               "integration",
+            ];
+            // Conclusions that count as a check failure (a cancelled run
+            // never counts as passing). Shared by the CI gate and the
+            // straggler wait below it.
+            const NOT_PASSING = [
+              "failure",
+              "timed_out",
+              "action_required",
+              "startup_failure",
+              "cancelled",
             ];
             const MARKER = "<!-- merge-readiness -->";
             const owner = context.repo.owner;
@@ -541,6 +561,191 @@ jobs:
                 const gate = (key, name, ok, text, hold = false) =>
                   gates.push({ key, name, ok: Boolean(ok), text, hold });
 
+                // CI check listing (used by gate 2), fetched before
+                // gate 1 — rather than inside gate 2 — so the bounded
+                // straggler wait that follows it can refresh the PR
+                // snapshot before any gate reads it.
+
+                let runs = (
+                  await paginate(github.rest.checks.listForRef, {
+                    owner,
+                    repo,
+                    ref: pull.head.sha,
+                  })
+                ).filter((cr) => cr.name !== "merge-readiness");
+
+                // Straggler wait: a pending Actions check re-fires this job
+                // from its workflow_run event, but external checks
+                // (CodeRabbit and any other app) conclude silently — an
+                // evaluation that lands after the last Actions workflow
+                // finished while an external check still runs is the FINAL
+                // verdict for that head, and its "checks still running"
+                // result would freeze the labels until the next 6h sweep.
+                // So a workflow_run evaluation whose only pending checks
+                // are external waits for them, bounded: poll the check
+                // listing every 5 minutes for up to an hour, re-checking
+                // the PR each round so a head that moved, a PR that
+                // closed, or a draft conversion mid-wait is abandoned
+                // instead of written. Poll requests ride out transient
+                // API failures with bounded retries; if they persist the
+                // run fails closed and loud rather than silently
+                // abandoning the evaluation — no event follows an
+                // external check to re-trigger it. Sweeps,
+                // pushes, and pull_request* runs stay snapshots — they
+                // never wait; the sweep remains the backstop. Anything
+                // already failing skips the wait (the verdict is red
+                // either way), as does any missing or still-running
+                // Actions check (its own event re-evaluates later).
+                const isActionsRun = (cr) =>
+                  (cr.details_url || "").includes("/actions/runs/");
+                const externalPending = (rs) =>
+                  rs.filter(
+                    (cr) => cr.status !== "completed" && !isActionsRun(cr),
+                  );
+                if (
+                  event === "workflow_run" &&
+                  REQUIRED_CHECKS.every((name) =>
+                    runs.some((cr) => cr.name === name),
+                  ) &&
+                  !runs.some(
+                    (cr) =>
+                      cr.status === "completed" &&
+                      NOT_PASSING.includes(cr.conclusion),
+                  ) &&
+                  !runs.some(
+                    (cr) => cr.status !== "completed" && isActionsRun(cr),
+                  ) &&
+                  externalPending(runs).length > 0
+                ) {
+                  const names = externalPending(runs)
+                    .map((cr) => cr.name)
+                    .join(", ");
+                  console.log(
+                    `PR #${number}: Actions checks done; waiting on external check(s) ${names}`,
+                  );
+                  const deadline = Date.now() + 60 * 60 * 1000;
+                  let currentPull = null;
+                  let stale = false;
+                  let expired = false;
+                  let pollError = null;
+                  // The outer per-PR handler would only warn on an error
+                  // here, leaving the run green and the evaluation
+                  // abandoned — with no workflow_run event to re-run it
+                  // and a possibly stale ready label left behind. So the
+                  // wait owns its failures: bounded retries, then a loud
+                  // fail-closed outcome below.
+                  const withRetries = async (fn) => {
+                    for (let attempt = 1; ; attempt++) {
+                      try {
+                        return await fn();
+                      } catch (err) {
+                        if (attempt >= 3) throw err;
+                        console.log(
+                          `PR #${number}: poll request failed (attempt ${attempt}/3): ${err.message}; retrying in 30s`,
+                        );
+                        await new Promise((resolve) =>
+                          setTimeout(resolve, 30 * 1000),
+                        );
+                      }
+                    }
+                  };
+                  while (true) {
+                    await new Promise((resolve) =>
+                      setTimeout(resolve, 5 * 60 * 1000),
+                    );
+                    try {
+                      const { data: p } = await withRetries(() =>
+                        github.rest.pulls.get({
+                          owner,
+                          repo,
+                          pull_number: number,
+                        }),
+                      );
+                      currentPull = p;
+                      if (
+                        p.draft ||
+                        p.state === "closed" ||
+                        p.head.sha !== pull.head.sha
+                      ) {
+                        stale = true;
+                        break;
+                      }
+                      runs = (
+                        await withRetries(() =>
+                          paginate(github.rest.checks.listForRef, {
+                            owner,
+                            repo,
+                            ref: pull.head.sha,
+                          }),
+                        )
+                      ).filter((cr) => cr.name !== "merge-readiness");
+                    } catch (err) {
+                      // Retries exhausted: fail closed and loud below.
+                      // The verdict published from the last-known state is
+                      // still freshness-gated by the pre-write re-fetch,
+                      // so a stale PR is never written.
+                      pollError = err;
+                      break;
+                    }
+                    // Conclusion is not the only reason to stop waiting:
+                    // a check that already failed settles the verdict red
+                    // now, so publish it instead of withholding it while
+                    // other externals finish.
+                    if (
+                      externalPending(runs).length === 0 ||
+                      runs.some(
+                        (cr) =>
+                          cr.status === "completed" &&
+                          NOT_PASSING.includes(cr.conclusion),
+                      )
+                    ) {
+                      break;
+                    }
+                    if (Date.now() >= deadline) {
+                      expired = true;
+                      break;
+                    }
+                  }
+                  if (stale) {
+                    // Includes draft conversion: the evaluation queued
+                    // behind this run for that event clears the PR's
+                    // managed labels, so this run just gets out of its
+                    // way instead of waiting out the hour.
+                    console.log(
+                      `PR #${number}: head moved, PR closed or drafted while waiting; dropping stale evaluation.`,
+                    );
+                    continue;
+                  }
+                  // The wait can span base-branch movement, so refresh
+                  // the PR snapshot for the gates below when the last
+                  // round got that far; a null mergeable just holds the
+                  // conflicts gate (gate 1) rather than guessing.
+                  if (currentPull) Object.assign(pull, currentPull);
+                  if (expired) {
+                    // Fail-closed AND loud: publish the pending-state
+                    // verdict (not-ready-ci) so a stuck external check can
+                    // never leave a stale ready label behind, and fail the
+                    // run to flag that the check is stuck — only the next
+                    // sweep can publish the final verdict.
+                    core.setFailed(
+                      `PR #${number}: external check(s) still pending after 60 minutes: ${names}`,
+                    );
+                  } else if (pollError) {
+                    // Same fail-closed-and-loud contract for a polling
+                    // failure: publish the pending-state verdict from the
+                    // last-known state (the pre-write freshness re-fetch
+                    // still gates the writes) and fail the run so the
+                    // abandoned wait is visible to operators.
+                    core.setFailed(
+                      `PR #${number}: polling for external check(s) ${names} failed after 3 attempts: ${pollError.message}`,
+                    );
+                  } else {
+                    console.log(
+                      `PR #${number}: external check(s) ${names} concluded.`,
+                    );
+                  }
+                }
+
                 // 1) Merge conflicts. GitHub computes mergeability
                 // asynchronously — right after a push it answers null for a
                 // while — so poll briefly with backoff (bounded: ~14s worst
@@ -575,14 +780,10 @@ jobs:
                 // than reading the `checks-failing` label so a fresh push
                 // reads as pending instead of stale-green. This job's own
                 // check run is excluded so an event-triggered run never
-                // waits on itself; a cancelled check counts as not passing.
-                const runs = (
-                  await paginate(github.rest.checks.listForRef, {
-                    owner,
-                    repo,
-                    ref: pull.head.sha,
-                  })
-                ).filter((cr) => cr.name !== "merge-readiness");
+                // waits on itself; a cancelled check counts as not
+                // passing. `runs` was fetched above, before gate 1,
+                // so the straggler wait could refresh the PR
+                // snapshot before any gate reads it.
                 // checks.listForRef only reports runs from the 1,000 most
                 // recent check suites on a ref; a ref beyond that cannot be
                 // verified from the listing, so fail closed rather than
@@ -599,13 +800,7 @@ jobs:
                 const failing = runs.filter(
                   (cr) =>
                     cr.status === "completed" &&
-                    [
-                      "failure",
-                      "timed_out",
-                      "action_required",
-                      "startup_failure",
-                      "cancelled",
-                    ].includes(cr.conclusion),
+                    NOT_PASSING.includes(cr.conclusion),
                 );
                 const missing = REQUIRED_CHECKS.filter(
                   (name) => !runs.some((cr) => cr.name === name),
