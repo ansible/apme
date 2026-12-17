@@ -19,6 +19,16 @@ on:
       - review_request_removed
   pull_request_review:
     types: [submitted, dismissed]
+  issue_comment:
+    # Comments on PRs re-evaluate merge-readiness: external review apps
+    # (CodeRabbit, Qodo) announce their reviews as comments, so both a
+    # "@coderabbitai full review" request and the bot's own
+    # review-finished comment give this workflow the completion signal
+    # GitHub never sends for non-Actions checks. Comments by
+    # github-actions[bot] are skipped in-script (loop hygiene: this
+    # workflow's own comment writes would otherwise echo); comment
+    # content is ignored entirely.
+    types: [created, edited]
   schedule:
     - cron: "0 */6 * * *"
 
@@ -279,12 +289,17 @@ jobs:
     # A workflow_run evaluation whose only pending checks are external
     # (no workflow_run event will follow them) waits for those checks
     # instead of freezing the verdict — see the straggler wait before
-    # gate 1 in the merge-readiness script.
+    # gate 1 in the merge-readiness script. PR comments re-evaluate for
+    # the same reason: a review app's "review finished" comment is the
+    # only completion signal its check will ever produce, and if its
+    # check is still running when the comment lands, the evaluation
+    # waits it out rather than freezing the verdict.
     if: >-
       github.event_name == 'schedule' ||
       github.event_name == 'push' ||
       github.event_name == 'workflow_run' ||
       github.event_name == 'pull_request_review' ||
+      github.event_name == 'issue_comment' ||
       (github.event_name == 'pull_request' && github.event.action != 'closed')
     runs-on: ubuntu-24.04
     # 70 covers the straggler wait before gate 1 (polling external checks
@@ -306,12 +321,17 @@ jobs:
     # and each run costs only seconds. A straggler-waiting run (before
     # gate 1) may hold its per-head slot for up to an hour; that is fine,
     # as runs queued behind it would only re-derive the same verdict once
-    # it lands.
+    # it lands. Comment-triggered runs key by PR number (an issue_comment
+    # payload carries no head sha), so one may run alongside same-head
+    # event runs: label writes are idempotent and the marker-comment
+    # find-or-create window is tiny, so the worst case is a duplicate
+    # sticky comment, never a wrong verdict.
     concurrency:
       group: >-
         merge-readiness-${{
           github.event.pull_request.head.sha ||
           github.event.workflow_run.head_sha ||
+          github.event.issue.number ||
           'sweep'
         }}
       cancel-in-progress: false
@@ -414,6 +434,29 @@ jobs:
                 prNumbers = byHead
                   .filter((p) => p.head.sha === run.head_sha)
                   .map((p) => p.number);
+              }
+            } else if (event === "issue_comment") {
+              // Someone commented on a PR — re-evaluate it. Comments on
+              // plain issues carry no pull_request link and are skipped,
+              // as are github-actions[bot] comments (this workflow's own
+              // verdict/notice writes) so the trigger cannot echo itself.
+              // The point: external review apps announce their work as
+              // comments — "@coderabbitai full review" requests one, and
+              // the bot's own review-finished comment ends one — giving
+              // this job a completion signal for checks GitHub fires no
+              // events for. Comment content is deliberately ignored: any
+              // comment re-evaluates, so there is no mention-list to keep
+              // in sync and no text to trust.
+              if (!context.payload.issue.pull_request) {
+                console.log("Comment is not on a PR; nothing to evaluate.");
+              } else if (
+                context.payload.comment.user.login === "github-actions[bot]"
+              ) {
+                console.log(
+                  "Comment is from github-actions[bot]; skipping to avoid self-echo.",
+                );
+              } else {
+                prNumbers = [context.payload.issue.number];
               }
             } else {
               // Push to main or schedule: sweep all open PRs targeting main.
@@ -519,6 +562,15 @@ jobs:
                   pull_number: number,
                 });
 
+                // Comments land on closed PRs long after merge — the
+                // event paths that feed this loop otherwise only ever
+                // see open PRs. A PR whose story is over is never
+                // relabeled or commented on.
+                if (pull.state !== "open") {
+                  console.log(`PR #${number}: ${pull.state}, skipped.`);
+                  continue;
+                }
+
                 // Drafts: skip evaluation, but strip stale managed labels so
                 // a back-to-draft PR never shows as ready (or blocked).
                 if (pull.draft) {
@@ -581,12 +633,12 @@ jobs:
                 // finished while an external check still runs is the FINAL
                 // verdict for that head, and its "checks still running"
                 // result would freeze the labels until the next 6h sweep.
-                // So a workflow_run evaluation whose only pending checks
-                // are external waits for them, bounded: poll the check
-                // listing every 5 minutes for up to an hour, re-checking
-                // the PR each round so a head that moved, a PR that
-                // closed, or a draft conversion mid-wait is abandoned
-                // instead of written. Poll requests ride out transient
+                // So a workflow_run or PR-comment evaluation whose only
+                // pending checks are external waits for them, bounded:
+                // poll the check listing every 5 minutes for up to an
+                // hour, re-checking the PR each round so a head that
+                // moved, a PR that closed, or a draft conversion
+                // mid-wait is abandoned instead of written. Poll requests ride out transient
                 // API failures with bounded retries; if they persist the
                 // run fails closed and loud rather than silently
                 // abandoning the evaluation — no event follows an
@@ -603,7 +655,7 @@ jobs:
                     (cr) => cr.status !== "completed" && !isActionsRun(cr),
                   );
                 if (
-                  event === "workflow_run" &&
+                  (event === "workflow_run" || event === "issue_comment") &&
                   REQUIRED_CHECKS.every((name) =>
                     runs.some((cr) => cr.name === name),
                   ) &&
