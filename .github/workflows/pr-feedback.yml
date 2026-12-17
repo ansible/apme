@@ -274,6 +274,38 @@ jobs:
               }
             }
 
+  resolve-evaluation-key:
+    # Comment runs must serialize with same-head event runs: a verdict is
+    # read-gates-then-write-labels, so a comment evaluation running
+    # alongside a newer review's evaluation could land its (stale) writes
+    # last and mask the newer verdict. issue_comment payloads carry no
+    # head sha, so this job resolves the commented PR's current head sha;
+    # merge-readiness then joins the same per-head concurrency group the
+    # push/review/workflow_run evaluations use. Keying by head — not by
+    # PR number — keeps a new push's evaluation from queueing behind an
+    # old head's straggler wait. (Sweeps still share their own group and
+    # may interleave with a per-head evaluation, as they always have;
+    # each is corrected by the next event or sweep.)
+    if: github.event_name == 'issue_comment' && github.event.issue.pull_request
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      key: ${{ steps.key.outputs.key }}
+    steps:
+      - name: Resolve the commented PR to its head sha
+        id: key
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.issue.number }}
+        run: |
+          sha="$(gh api "repos/${{ github.repository }}/pulls/$NUMBER" \
+            --jq .head.sha 2>/dev/null || true)"
+          # Unresolvable (deleted PR, or a comment on a plain issue —
+          # merge-readiness skips those anyway): a unique non-sha key.
+          echo "key=${sha:-issue-$NUMBER}" >> "$GITHUB_OUTPUT"
+
   merge-readiness:
     # One green/red verdict per PR: applies `ready-to-merge` (green) when
     # all gates pass, otherwise `not-ready` (red) plus one amber
@@ -294,13 +326,18 @@ jobs:
     # only completion signal its check will ever produce, and if its
     # check is still running when the comment lands, the evaluation
     # waits it out rather than freezing the verdict.
+    needs: [resolve-evaluation-key]
+    # The resolver is skipped for every non-comment event, so
+    # !failure() && !cancelled() keeps this job running when it is.
     if: >-
-      github.event_name == 'schedule' ||
+      !failure() && !cancelled() &&
+      (github.event_name == 'schedule' ||
       github.event_name == 'push' ||
       github.event_name == 'workflow_run' ||
       github.event_name == 'pull_request_review' ||
-      github.event_name == 'issue_comment' ||
-      (github.event_name == 'pull_request' && github.event.action != 'closed')
+      (github.event_name == 'issue_comment' &&
+       github.event.issue.pull_request) ||
+      (github.event_name == 'pull_request' && github.event.action != 'closed'))
     runs-on: ubuntu-24.04
     # 70 covers the straggler wait before gate 1 (polling external checks
     # for up to 60 minutes); every other path still finishes in seconds —
@@ -321,17 +358,17 @@ jobs:
     # and each run costs only seconds. A straggler-waiting run (before
     # gate 1) may hold its per-head slot for up to an hour; that is fine,
     # as runs queued behind it would only re-derive the same verdict once
-    # it lands. Comment-triggered runs key by PR number (an issue_comment
-    # payload carries no head sha), so one may run alongside same-head
-    # event runs: label writes are idempotent and the marker-comment
-    # find-or-create window is tiny, so the worst case is a duplicate
-    # sticky comment, never a wrong verdict.
+    # it lands. Comment-triggered runs join the same per-head group via
+    # the resolver job's output (an issue_comment payload carries no head
+    # sha), so they serialize with same-head event runs end to end —
+    # evaluation through label publication — and the freshest verdict
+    # always lands last.
     concurrency:
       group: >-
         merge-readiness-${{
+          needs.resolve-evaluation-key.outputs.key ||
           github.event.pull_request.head.sha ||
           github.event.workflow_run.head_sha ||
-          github.event.issue.number ||
           'sweep'
         }}
       cancel-in-progress: false
