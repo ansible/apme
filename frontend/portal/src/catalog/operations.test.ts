@@ -6,10 +6,14 @@ import type { IApmeService } from "../common/index";
 import { PortalOperations } from "@ansible/portal-plugin-node";
 import { registerApmeOperations } from "./operations";
 import { validateRepoBranch } from "./branchLookup";
+import { assertUserScmReadAccess } from "./scmReadAccess";
 
 jest.mock("./branchLookup", () => ({
   ...jest.requireActual("./branchLookup"),
   validateRepoBranch: jest.fn(),
+}));
+jest.mock("./scmReadAccess", () => ({
+  assertUserScmReadAccess: jest.fn(),
 }));
 import { ManualGitRepositoryProvider } from "./providers/ManualGitRepositoryProvider";
 import type { EntityProviderConnection } from "@backstage/plugin-catalog-node";
@@ -90,6 +94,10 @@ describe("APME scan operation", () => {
     ]);
     getEntityByRef.mockResolvedValue(entity);
     authorizeRepositoryOperation.mockReset().mockResolvedValue(undefined);
+    jest
+      .mocked(assertUserScmReadAccess)
+      .mockReset()
+      .mockResolvedValue(undefined);
     getProjects.mockResolvedValue([]);
     createProject.mockResolvedValue({ id: "new-project" });
     getProjectByRepoUrl.mockResolvedValue({ id: "trusted-project" });
@@ -242,6 +250,71 @@ describe("APME scan operation", () => {
       });
     },
   );
+  it.each(["scmToken", "token"] as const)(
+    "verifies caller SCM read access before scanning a manually registered repository with integration credentials (%s)",
+    async (field) => {
+      getEntityByRef.mockResolvedValue(manualEntity);
+      getProjectByRepoUrl.mockResolvedValue({
+        id: "trusted-project",
+        has_scm_token: false,
+      });
+      const operations = registry(
+        new ConfigReader({
+          integrations: {
+            github: [{ host: "github.com", token: "integration-token" }],
+          },
+        }),
+      );
+      await operations.execute(
+        "apme.quality.scan",
+        { subject, input: { [field]: "user-scm-token" } },
+        context,
+        permissions,
+      );
+      expect(assertUserScmReadAccess).toHaveBeenCalledWith(
+        expect.objectContaining({
+          repoUrl: "https://github.com/acme/repo",
+          token: "user-scm-token",
+        }),
+      );
+      expect(triggerScan).toHaveBeenCalledWith("trusted-project", {
+        ansibleVersion: "2.16",
+        enableAi: false,
+        userIdentity: { userEntityRef: "user:acme/alice" },
+        scmToken: "integration-token",
+        scmTokenRepoUrl: "https://github.com/acme/repo",
+        scmTokenFallback: true,
+      });
+    },
+  );
+
+  it("denies scanning a manually registered repository when SCM read access is denied", async () => {
+    getEntityByRef.mockResolvedValue(manualEntity);
+    getProjectByRepoUrl.mockResolvedValue({
+      id: "trusted-project",
+      has_scm_token: false,
+    });
+    jest
+      .mocked(assertUserScmReadAccess)
+      .mockRejectedValueOnce(new Error("denied"));
+    const operations = registry(
+      new ConfigReader({
+        integrations: {
+          github: [{ host: "github.com", token: "integration-token" }],
+        },
+      }),
+    );
+    await expect(
+      operations.execute(
+        "apme.quality.scan",
+        { subject, input: { scmToken: "user-scm-token" } },
+        context,
+        permissions,
+      ),
+    ).rejects.toThrow("denied");
+    expect(triggerScan).not.toHaveBeenCalled();
+  });
+
   it("provisions a verified .git/ registration without repeating Portal branch validation", async () => {
     getEntityByRef.mockResolvedValue({
       ...manualEntity,

@@ -217,36 +217,48 @@ def _validate_galaxy_server_url(raw_url: str) -> None:
     (loopback, link-local including the cloud-metadata address, multicast,
     unspecified, reserved). Hostnames are accepted — they cannot be judged
     without DNS — and private-range IPs stay allowed for enterprise hubs.
+    Rejection messages deliberately omit the raw URL: a rejected URL may
+    embed userinfo credentials (including characters no downstream
+    scrubber can reliably match, such as whitespace), and validation
+    errors flow into Gateway diagnostics where an echoed URL would expose
+    them.
 
     Args:
         raw_url: Galaxy server URL from the admin config push.
 
     Raises:
-        HTTPException: 422 describing why the URL is rejected.
+        HTTPException: 422 describing why the URL is rejected, without
+            echoing the rejected URL.
     """
     url = (raw_url or "").strip()
-    parsed = urlsplit(url)
-    if parsed.scheme != "https":
+    try:
+        parsed = urlsplit(url)
+    except ValueError:
+        # urlsplit raises ValueError for netlocs it cannot normalize
+        # (NFKC-normalizable characters such as a fullwidth colon, invalid
+        # IPv6 literals, ...), and its message echoes the raw netloc —
+        # userinfo included — into diagnostics. Report a fixed message
+        # instead; the caller already holds the URL it submitted.
         raise HTTPException(
             status_code=422,
-            detail=f"Galaxy server URL must use https: {raw_url!r}",
+            detail="Galaxy server URL could not be parsed as a URL.",
+        ) from None
+    if parsed.scheme != "https" or not parsed.hostname:
+        raise HTTPException(
+            status_code=422,
+            detail="Galaxy server URL must use https with a host.",
         )
     if parsed.username or parsed.password:
         raise HTTPException(
             status_code=422,
-            detail=f"Galaxy server URL must not embed userinfo credentials: {raw_url!r}",
+            detail="Galaxy server URL must not embed userinfo credentials.",
         )
-    host = parsed.hostname or ""
-    if not host:
-        raise HTTPException(
-            status_code=422,
-            detail=f"Galaxy server URL has no host: {raw_url!r}",
-        )
+    host = parsed.hostname
     bare_host = host.rstrip(".")
     if bare_host == "localhost" or bare_host.endswith(".localhost"):
         raise HTTPException(
             status_code=422,
-            detail=f"Galaxy server URL must not target a local/link-local address: {raw_url!r}",
+            detail="Galaxy server URL must not target a local/link-local address.",
         )
     try:
         ip = ipaddress.ip_address(host)
@@ -262,7 +274,7 @@ def _validate_galaxy_server_url(raw_url: str) -> None:
             return  # Hostname: cannot judge without DNS; allowed.
         raise HTTPException(
             status_code=422,
-            detail=f"Galaxy server URL must not target a local/link-local address: {raw_url!r}",
+            detail="Galaxy server URL must not target a local/link-local address.",
         ) from None
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
         # IPv4-mapped IPv6 literals (e.g. ::ffff:127.0.0.1) report
@@ -272,7 +284,7 @@ def _validate_galaxy_server_url(raw_url: str) -> None:
     if ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_unspecified or ip.is_reserved:
         raise HTTPException(
             status_code=422,
-            detail=f"Galaxy server URL must not target a local/link-local address: {raw_url!r}",
+            detail="Galaxy server URL must not target a local/link-local address.",
         )
 
 

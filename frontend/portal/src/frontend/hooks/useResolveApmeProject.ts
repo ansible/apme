@@ -24,6 +24,9 @@ import { ensureRepoBranchForScan } from "../utils/ensureRepoBranchForScan";
 export type ResolveApmeProjectState = {
   adapter: ApmeApiAdapter | null;
   projectId: string | null;
+  repoUrl: string | null;
+  manualRegistration: boolean;
+  hasScmToken: boolean;
   error: Error | null;
   unavailable: boolean;
 };
@@ -37,6 +40,7 @@ export function useResolveApmeProject(): ResolveApmeProjectState {
 
   const [adapter, setAdapter] = useState<ApmeApiAdapter | null>(null);
   const [projectId, setProjectId] = useState<string | null>(null);
+  const [hasScmToken, setHasScmToken] = useState(false);
   const [error, setError] = useState<Error | null>(null);
   const [unavailable, setUnavailable] = useState(false);
 
@@ -45,6 +49,9 @@ export function useResolveApmeProject(): ResolveApmeProjectState {
     [entity],
   );
   const branch = useMemo(() => defaultBranchFromEntity(entity), [entity]);
+  const manualRegistration =
+    entity.metadata.annotations?.["ansible.io/registration-method"] ===
+    "manual";
 
   useEffect(() => {
     let cancelled = false;
@@ -69,6 +76,7 @@ export function useResolveApmeProject(): ResolveApmeProjectState {
   useEffect(() => {
     let cancelled = false;
     setProjectId(null);
+    setHasScmToken(false);
     setError(null);
     setUnavailable(false);
     void (async () => {
@@ -91,7 +99,10 @@ export function useResolveApmeProject(): ResolveApmeProjectState {
           repo_url: repoUrl,
           branch,
         });
-        if (!cancelled) setProjectId(project.id);
+        if (!cancelled) {
+          setProjectId(project.id);
+          setHasScmToken(project.has_scm_token === true);
+        }
       } catch (e) {
         if (cancelled) return;
         const err = e instanceof Error ? e : new Error(String(e));
@@ -113,5 +124,13 @@ export function useResolveApmeProject(): ResolveApmeProjectState {
     };
   }, [apmeApi, repoUrl, branch, entity.metadata.name]);
 
-  return { adapter, projectId, error, unavailable };
+  return {
+    adapter,
+    projectId,
+    repoUrl: repoUrl ?? null,
+    manualRegistration,
+    hasScmToken,
+    error,
+    unavailable,
+  };
 }

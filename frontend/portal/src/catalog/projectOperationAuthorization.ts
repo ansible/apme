@@ -33,7 +33,11 @@ export type ProjectOperationAuthorizer = (
   projectId: string,
   credentials: BackstageCredentials,
   mutating: boolean,
-) => Promise<Pick<Project, "repo_url" | "has_scm_token">>;
+) => Promise<
+  Pick<Project, "repo_url" | "has_scm_token"> & {
+    manual?: boolean;
+  }
+>;
 
 export type RepositoryOperationAuthorizer = (
   repoUrl: string,
@@ -101,7 +105,7 @@ async function authorizeCatalogRepository(
   credentials: BackstageCredentials,
   repoUrl: string,
   branch?: string,
-): Promise<void> {
+): Promise<boolean> {
   const normalizedRepoUrl = normalizeRepoUrl(repoUrl);
   if (!normalizedRepoUrl) {
     throw new NotAllowedError("Repository has no authorized subject");
@@ -135,6 +139,8 @@ async function authorizeCatalogRepository(
     },
     { token },
   );
+  let authorized = false;
+  let manual = false;
   for (const entity of items) {
     if (
       entity.kind.toLowerCase() !== "component" ||
@@ -145,6 +151,10 @@ async function authorizeCatalogRepository(
     ) {
       continue;
     }
+    manual ||=
+      entity.metadata.annotations?.["ansible.io/registration-method"] ===
+      "manual";
+    if (authorized) continue;
     const [decision] = await options.permissions.authorize(
       [
         {
@@ -154,8 +164,11 @@ async function authorizeCatalogRepository(
       ],
       { credentials },
     );
-    if (decision?.result === AuthorizeResult.ALLOW) return;
+    if (decision?.result === AuthorizeResult.ALLOW) {
+      authorized = true;
+    }
   }
+  if (authorized) return manual;
   throw new NotAllowedError("Repository is not accessible to the current user");
 }
 
@@ -178,8 +191,12 @@ export function createProjectOperationAuthorizer(
     // SCM integration at registration time, but are not separate catalog
     // entities; requiring the catalog's default branch here would strand
     // projects registered against another valid branch.
-    await authorizeCatalogRepository(options, credentials, repo_url);
-    return { repo_url, has_scm_token };
+    const manual = await authorizeCatalogRepository(
+      options,
+      credentials,
+      repo_url,
+    );
+    return { repo_url, has_scm_token, manual };
   };
 }
 

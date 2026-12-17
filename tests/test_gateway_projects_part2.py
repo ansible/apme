@@ -13,9 +13,8 @@ from apme_gateway.db import queries as q
 from apme_gateway.db.models import Project
 from apme_gateway.scm.repo_url import normalize_repo_url
 
-pytestmark = pytest.mark.usefixtures("gateway_db")
 
-
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_find_project_by_repo_url_heal_failure_rolls_back(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -82,6 +81,7 @@ async def test_find_project_by_repo_url_heal_failure_rolls_back(
         assert "heal-fail-proj-1234567890abcdef12345678" in rows
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_heal_project_normalized_url_swallows_commit_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -119,6 +119,7 @@ async def test_heal_project_normalized_url_swallows_commit_failure(
     await q._heal_project_normalized_url("heal-swallow-proj", target)
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_find_project_by_repo_url_stale_normalized_index() -> None:
     """Stale non-empty normalized values fall back to raw URL matching."""
     new_url = "https://github.com/org/new-repo.git"
@@ -145,6 +146,7 @@ async def test_find_project_by_repo_url_stale_normalized_index() -> None:
         assert await q.find_project_by_repo_url(db, "https://github.com/org/old-repo") is None
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_update_project_rejects_blank_repo_url() -> None:
     """Blank repo_url is rejected before colliding with the legacy sentinel."""
     async with get_session() as db:
@@ -160,6 +162,7 @@ async def test_update_project_rejects_blank_repo_url() -> None:
             await q.update_project(db, "proj-blank", repo_url="   ")
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_find_project_by_repo_url_skips_stale_indexed_duplicate() -> None:
     """Indexed lookup skips stale rows and returns the first raw-URL match."""
     target = normalize_repo_url("https://github.com/org/wanted.git")
@@ -192,6 +195,7 @@ async def test_find_project_by_repo_url_skips_stale_indexed_duplicate() -> None:
         assert found.id == "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_find_project_by_repo_url_deterministic_order() -> None:
     """Duplicate normalized URLs resolve to the smallest id deterministically."""
     async with get_session() as db:
@@ -215,6 +219,7 @@ async def test_find_project_by_repo_url_deterministic_order() -> None:
         assert second.id == first.id
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_update_project_warns_on_normalized_url_pop(
     caplog: pytest.LogCaptureFixture,
 ) -> None:

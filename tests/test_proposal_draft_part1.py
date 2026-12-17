@@ -23,8 +23,6 @@ from apme_gateway.proposals.draft import (
 from apme_gateway.proposals.flush import flush_proposals_for_project, replace_scan_proposals
 from apme_gateway.proposals.grouping import GroupedProposal
 
-pytestmark = pytest.mark.usefixtures("gateway_db")
-
 
 @pytest.fixture  # type: ignore[untyped-decorator]
 async def client() -> AsyncIterator[AsyncClient]:
@@ -104,6 +102,7 @@ async def _seed_project_scan(*, with_draft: bool = False) -> tuple[str, str]:
 
 
 @pytest.mark.asyncio  # type: ignore[untyped-decorator]
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_upsert_stores_primary_rule_id_for_coupled() -> None:
     """Coupled engine rule_id CSV must not land in Proposal.rule_id."""
     async with get_session() as db:
@@ -129,6 +128,7 @@ async def test_upsert_stores_primary_rule_id_for_coupled() -> None:
 
 
 @pytest.mark.asyncio  # type: ignore[untyped-decorator]
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_upsert_live_stubs_sets_engine_proposal_id() -> None:
     """ProposalsReady stubs persist engine_proposal_id for the id bridge."""
     async with get_session() as db:
@@ -157,6 +157,7 @@ async def test_upsert_live_stubs_sets_engine_proposal_id() -> None:
 
 
 @pytest.mark.asyncio  # type: ignore[untyped-decorator]
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_upsert_persists_line_end() -> None:
     """Live line_end survives the stub upsert instead of resetting to 0."""
     async with get_session() as db:
@@ -203,6 +204,7 @@ async def test_upsert_persists_line_end() -> None:
 
 
 @pytest.mark.asyncio  # type: ignore[untyped-decorator]
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_upsert_dedupes_duplicate_engine_ids_in_batch() -> None:
     """Two payloads with one engine id in a single batch insert one row."""
     async with get_session() as db:
@@ -237,6 +239,7 @@ async def test_upsert_dedupes_duplicate_engine_ids_in_batch() -> None:
 
 
 @pytest.mark.asyncio  # type: ignore[untyped-decorator]
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_draft_update_does_not_stamp_review_or_analytics() -> None:
     """PATCH draft changes status + draft flag only."""
     _project_id, scan_id = await _seed_project_scan()
@@ -277,6 +280,7 @@ async def test_draft_update_does_not_stamp_review_or_analytics() -> None:
 
 
 @pytest.mark.asyncio  # type: ignore[untyped-decorator]
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_gate_commit_stamps_and_clears_draft() -> None:
     """Approve gate mirrors omit=reject, stamps review_status, clears draft."""
     project_id, scan_id = await _seed_project_scan(with_draft=True)
@@ -324,6 +328,7 @@ async def test_gate_commit_stamps_and_clears_draft() -> None:
 
 
 @pytest.mark.asyncio  # type: ignore[untyped-decorator]
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_gate_commit_omitted_ids_declined() -> None:
     """Engine omit=reject declines Gateway rows not in approved_ids."""
     project_id, scan_id = await _seed_project_scan()
@@ -342,6 +347,7 @@ async def test_gate_commit_omitted_ids_declined() -> None:
 
 
 @pytest.mark.asyncio  # type: ignore[untyped-decorator]
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_abandon_detects_draft_only() -> None:
     """Abandon safeguard keys on draft=1, not mere approved status."""
     project_id, scan_id = await _seed_project_scan(with_draft=False)
@@ -355,6 +361,7 @@ async def test_abandon_detects_draft_only() -> None:
 
 
 @pytest.mark.asyncio  # type: ignore[untyped-decorator]
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_operate_remediate_409_when_draft(client: AsyncClient) -> None:
     """POST operate remediate returns 409 working_set_in_progress with draft.
 
@@ -385,6 +392,7 @@ async def test_operate_remediate_409_when_draft(client: AsyncClient) -> None:
 
 
 @pytest.mark.asyncio  # type: ignore[untyped-decorator]
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_live_stub_attaches_project_and_abandon_resets_status() -> None:
     """Live stubs set project_id; abandon resets status so flush cannot invent review."""
     project_id = "proj-orphan"
@@ -431,6 +439,7 @@ async def test_live_stub_attaches_project_and_abandon_resets_status() -> None:
 
 
 @pytest.mark.asyncio  # type: ignore[untyped-decorator]
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_gate_commit_preserves_analytics_across_replace() -> None:
     """analytics_flushed survives replace_scan_proposals (no double-count)."""
     project_id, scan_id = await _seed_project_scan()
@@ -482,6 +491,7 @@ async def test_gate_commit_preserves_analytics_across_replace() -> None:
 
 
 @pytest.mark.asyncio  # type: ignore[untyped-decorator]
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_gate_commit_scopes_to_offered_engine_ids() -> None:
     """A later gate must not rewrite prior decisions on the same scan."""
     project_id, scan_id = await _seed_project_scan()
@@ -539,6 +549,7 @@ async def test_gate_commit_scopes_to_offered_engine_ids() -> None:
 
 
 @pytest.mark.asyncio  # type: ignore[untyped-decorator]
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_archival_id_includes_engine_id_when_path_set() -> None:
     """Two same-path live stubs must not collapse to one proposal_id."""
     scan_id = "scan-path-collide"
@@ -577,6 +588,7 @@ async def test_archival_id_includes_engine_id_when_path_set() -> None:
 
 
 @pytest.mark.asyncio  # type: ignore[untyped-decorator]
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_bridge_skips_ambiguous_duplicate_keys() -> None:
     """Duplicate bridge keys must not last-wins overwrite engine ids."""
     scan_id = "scan-ambiguous"
@@ -634,6 +646,7 @@ async def test_bridge_skips_ambiguous_duplicate_keys() -> None:
 
 
 @pytest.mark.asyncio  # type: ignore[untyped-decorator]
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_bridge_normalizes_coupled_rule_id() -> None:
     """Coupled stub rule_id 'L007,L013' bridges to grouped primary 'L007'."""
     scan_id = "scan-coupled"
@@ -686,6 +699,7 @@ async def test_bridge_normalizes_coupled_rule_id() -> None:
 
 
 @pytest.mark.asyncio  # type: ignore[untyped-decorator]
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_bridge_uses_file_rule_line_start() -> None:
     """Bridge matches stubs to archival groups by file+rule+line_start."""
     scan_id = "scan-bridge-multi"
@@ -765,6 +779,7 @@ async def test_bridge_uses_file_rule_line_start() -> None:
 
 
 @pytest.mark.asyncio  # type: ignore[untyped-decorator]
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_upsert_live_stubs_tolerates_non_numeric_batch() -> None:
     """One bad row defaults instead of failing the whole batch."""
     async with get_session() as db:
@@ -809,6 +824,7 @@ async def test_upsert_live_stubs_tolerates_non_numeric_batch() -> None:
 
 
 @pytest.mark.asyncio  # type: ignore[untyped-decorator]
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_upsert_live_stubs_tolerates_bad_update() -> None:
     """Re-emit with non-numeric confidence/tier keeps stored values."""
 
@@ -880,6 +896,7 @@ async def test_upsert_live_stubs_tolerates_bad_update() -> None:
 
 
 @pytest.mark.asyncio  # type: ignore[untyped-decorator]
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_upsert_live_stubs_chunks_large_preload() -> None:
     """Batched preload stays within the IN-clause bind budget."""
     from unittest.mock import patch

@@ -1,6 +1,7 @@
 import type { PluginManifest } from "@ansible/portal-extension-api";
 import {
   apmeQualityScanOperation,
+  apmeQualityScanWorkflowId,
   apmeRepositoryDeregisterOperation,
   apmeRepositoryRegisterOperation,
   apmeRepositoryRegisterPermission,
@@ -45,9 +46,8 @@ export const apmeManifest: PluginManifest = {
           order: 10,
           requiredPermission: apmeQualityScanOperation.permission,
           launches: {
-            type: "operation",
-            operationId: apmeQualityScanOperation.id,
-            followOn: { type: "slot", targetSlot: "entity.detail.tabs" },
+            type: "workflow",
+            workflowId: apmeQualityScanWorkflowId,
           },
         },
         // List-level: Fleet Quality tab on the Git Repositories page
@@ -124,8 +124,8 @@ export const apmeManifest: PluginManifest = {
           order: 10,
           requiredPermission: apmeQualityScanOperation.permission,
           launches: {
-            type: "operation",
-            operationId: apmeQualityScanOperation.id,
+            type: "workflow",
+            workflowId: apmeQualityScanWorkflowId,
           },
         },
       ],

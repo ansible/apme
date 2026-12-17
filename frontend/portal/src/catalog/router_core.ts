@@ -54,6 +54,24 @@ export function scmTokenFromRequest(req: ApmeHttpRequest): string | undefined {
   return token || undefined;
 }
 
+/** Caller-supplied SCM token used only to prove read access before an integration fallback. */
+export function scmReadTokenFromRequest(
+  req: ApmeHttpRequest,
+): string | undefined {
+  const header =
+    (req.headers["x-scm-read-token"] as string | undefined) ??
+    (req.headers["x-scm-user-token"] as string | undefined) ??
+    (req.headers["x-scm-access-token"] as string | undefined);
+  const headerToken = header?.trim();
+  if (headerToken) return headerToken;
+  const body = req.body;
+  if (!body || typeof body !== "object") return undefined;
+  const raw = (body as { scm_read_token?: unknown }).scm_read_token;
+  if (typeof raw !== "string") return undefined;
+  const token = raw.trim();
+  return token || undefined;
+}
+
 export function explicitScmToken(req: ApmeHttpRequest): string | undefined {
   const header = scmTokenFromRequest(req);
   const body = scmTokenFromBody(req.body);
