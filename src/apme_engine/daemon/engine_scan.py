@@ -36,7 +36,7 @@ from apme_engine.daemon.violation_convert import violation_proto_to_dict
 from apme_engine.engine.models import ViolationDict
 from apme_engine.graph.content_graph import ContentGraph
 from apme_engine.graph.scanner import filter_noqa_violations, graph_rule_opt_in_from_rule_configs, parse_noqa
-from apme_engine.rule_ids import normalize_rule_id
+from apme_engine.rule_ids import lookup_rule_config, normalize_rule_id
 from apme_engine.runner import run_scan
 from apme_engine.validators.base import ScanContext
 from apme_engine.venv_manager.session import VenvSession, VenvSessionManager
@@ -623,6 +623,9 @@ def _apply_rule_configs(
       violation's current value.
     - Enforced flag is attached as ``_enforced`` metadata so downstream
       ignore-annotation processing can respect it.
+    - Exact rule IDs take precedence over trailing-wildcard family entries
+      such as ``SEC:*`` (the catalog placeholder matched by concrete
+      ``SEC:<id>`` findings from Gitleaks).
 
     Args:
         violations: Mutable list of violation dicts from validators.
@@ -646,14 +649,13 @@ def _apply_rule_configs(
                 norm,
             )
         config_map[norm] = rc
-
     filtered: list[ViolationDict] = []
     for v in violations:
         rule_id = normalize_rule_id(str(v.get("rule_id", "")))
         if rule_id in INFRASTRUCTURE_RULE_IDS:
             filtered.append(v)
             continue
-        rc = config_map.get(rule_id)
+        rc = lookup_rule_config(rule_id, config_map)
         if rc is not None:
             if not rc.enabled:  # type: ignore[attr-defined]
                 continue

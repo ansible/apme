@@ -198,6 +198,188 @@ def test_apply_rule_configs_enforced_flag() -> None:
     assert out[0].get("_enforced") is True, "enforced=True must set _enforced metadata"
 
 
+def test_apply_rule_configs_sec_family_disables_concrete_findings() -> None:
+    """A ``SEC:*`` family config applies to concrete ``SEC:<id>`` findings.
+
+    Returns:
+        None: Assert-only test.
+    """
+    violations: list[ViolationDict] = [
+        {"rule_id": "SEC:aws-access-key-id", "severity": "critical"},
+        {"rule_id": "L001", "severity": "low"},
+    ]
+    configs: list[object] = [engine_pb2.RuleConfig(rule_id="SEC:*", enabled=False)]
+    out = _apply_rule_configs(violations, configs)
+    assert [v["rule_id"] for v in out] == ["L001"]
+
+
+def test_apply_rule_configs_sec_family_severity_and_enforced() -> None:
+    """A ``SEC:*`` family config overrides severity and enforced on findings.
+
+    Returns:
+        None: Assert-only test.
+    """
+    violations: list[ViolationDict] = [{"rule_id": "SEC:generic-api-key", "severity": "low"}]
+    configs: list[object] = [
+        engine_pb2.RuleConfig(
+            rule_id="SEC:*",
+            enabled=True,
+            severity=common_pb2.SEVERITY_HIGH,
+            enforced=True,
+        ),
+    ]
+    out = _apply_rule_configs(violations, configs)
+    assert len(out) == 1
+    assert out[0]["severity"] == "high"
+    assert out[0].get("_enforced") is True
+
+
+def test_apply_rule_configs_exact_id_precedes_sec_family() -> None:
+    """An exact ``SEC:<id>`` config overrides the ``SEC:*`` family entry.
+
+    Returns:
+        None: Assert-only test.
+    """
+    violations: list[ViolationDict] = [
+        {"rule_id": "SEC:generic-api-key", "severity": "low"},
+        {"rule_id": "SEC:aws-access-key-id", "severity": "low"},
+    ]
+    configs: list[object] = [
+        engine_pb2.RuleConfig(rule_id="SEC:*", enabled=True, severity=common_pb2.SEVERITY_HIGH),
+        engine_pb2.RuleConfig(rule_id="SEC:generic-api-key", enabled=False),
+    ]
+    out = _apply_rule_configs(violations, configs)
+    assert [v["rule_id"] for v in out] == ["SEC:aws-access-key-id"]
+    assert out[0]["severity"] == "high"
+
+
+def test_apply_rule_configs_ignores_unvalidated_wildcards() -> None:
+    """Only validated family placeholders match while unknown wildcards do not.
+
+    Returns:
+        None: Assert-only test.
+    """
+    violations: list[ViolationDict] = [
+        {"rule_id": "L026", "severity": "low"},
+        {"rule_id": "SEC:aws-access-key-id", "severity": "critical"},
+    ]
+    configs: list[object] = [
+        engine_pb2.RuleConfig(rule_id="L0*", enabled=False),
+        engine_pb2.RuleConfig(
+            rule_id="SEC:*",
+            enabled=True,
+            severity=common_pb2.SEVERITY_HIGH,
+            enforced=True,
+        ),
+    ]
+    out = _apply_rule_configs(violations, configs)
+    assert [v["rule_id"] for v in out] == ["L026", "SEC:aws-access-key-id"]
+    assert out[0]["severity"] == "low"
+    assert out[1]["severity"] == "high"
+    assert out[1].get("_enforced") is True
+
+
+def test_validate_rule_configs_accepts_concrete_sec_with_family_placeholder(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A concrete SEC:<id> config is known when the SEC:* placeholder is known.
+
+    Args:
+        monkeypatch: Pytest monkeypatch fixture.
+
+    Returns:
+        None: Assert-only test.
+    """
+    monkeypatch.setattr(
+        "apme_engine.daemon.engine_server._known_rule_ids",
+        {"SEC:*", "L001"},
+    )
+    configs: list[object] = [
+        engine_pb2.RuleConfig(rule_id="SEC:generic-api-key", enabled=False),
+        engine_pb2.RuleConfig(rule_id="L001", enabled=True),
+    ]
+    unknown, _missing, divergent = _validate_rule_configs(configs)
+    assert unknown == []
+    assert divergent == []
+
+
+def test_validate_rule_configs_complete_requires_sec_family_placeholder(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A concrete SEC:<id> config does not cover the known SEC:* family in complete audit.
+
+    Args:
+        monkeypatch: Pytest monkeypatch fixture.
+
+    Returns:
+        None: Assert-only test.
+    """
+    monkeypatch.setattr(
+        "apme_engine.daemon.engine_server._known_rule_ids",
+        {"SEC:*", "L001"},
+    )
+    configs: list[object] = [
+        engine_pb2.RuleConfig(rule_id="SEC:generic-api-key", enabled=True),
+        engine_pb2.RuleConfig(rule_id="L001", enabled=True),
+    ]
+    unknown, missing, divergent = _validate_rule_configs(configs, complete=True)
+    assert unknown == []
+    assert missing == ["SEC:*"]
+    assert divergent == []
+
+
+def test_validate_rule_configs_complete_accepts_family_with_exact_override(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The family placeholder plus exact override covers the complete catalog.
+
+    Args:
+        monkeypatch: Pytest monkeypatch fixture.
+
+    Returns:
+        None: Assert-only test.
+    """
+    monkeypatch.setattr(
+        "apme_engine.daemon.engine_server._known_rule_ids",
+        {"SEC:*", "L001"},
+    )
+    configs: list[object] = [
+        engine_pb2.RuleConfig(rule_id="SEC:*", enabled=True),
+        engine_pb2.RuleConfig(rule_id="SEC:generic-api-key", enabled=False),
+        engine_pb2.RuleConfig(rule_id="L001", enabled=True),
+    ]
+    unknown, missing, divergent = _validate_rule_configs(configs, complete=True)
+    assert unknown == []
+    assert missing == []
+    assert divergent == []
+
+
+def test_validate_rule_configs_rejects_malformed_sec_family_ids(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Malformed SEC:* family IDs are unknown while concrete IDs remain valid.
+
+    Args:
+        monkeypatch: Pytest monkeypatch fixture.
+
+    Returns:
+        None: Assert-only test.
+    """
+    monkeypatch.setattr(
+        "apme_engine.daemon.engine_server._known_rule_ids",
+        {"SEC:*", "L001"},
+    )
+    configs: list[object] = [
+        engine_pb2.RuleConfig(rule_id="SEC:*foo", enabled=True),
+        engine_pb2.RuleConfig(rule_id="SEC:", enabled=True),
+        engine_pb2.RuleConfig(rule_id="SEC:generic-api-key", enabled=True),
+        engine_pb2.RuleConfig(rule_id="SEC:*", enabled=True),
+    ]
+    unknown, _missing, divergent = _validate_rule_configs(configs)
+    assert unknown == ["SEC:*foo", "SEC:"]
+    assert divergent == []
+
+
 def test_apply_rule_configs_empty_configs_returns_same_list() -> None:
     """An empty ``rule_configs`` list must leave violations untouched.
 

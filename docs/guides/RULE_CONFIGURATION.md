@@ -29,6 +29,15 @@ rules:
 | `severity` | string | (rule default) | Override: `info`, `low`, `medium`, `high`, `critical` |
 | `enforced` | bool | `false` | If `true`, bypasses all fingerprint suppression modes from `.apme/suppressions.yml` during CLI suppression processing |
 
+Boolean values may be written as YAML booleans or quoted strings (for example `enabled: "false"`).
+
+A family placeholder such as `SEC:*` applies to concrete findings in that family
+(for example `SEC:generic-api-key`). An exact `SEC:<id>` entry takes precedence
+over the family entry for that finding, including `enforced: false` overriding an
+enforced family. Because the protobuf `RuleConfig` boolean cannot distinguish an
+omitted `enforced` from `false`, an exact entry that omits `enforced` also uses
+the default `false` and overrides family enforcement for that finding.
+
 ### Inline Suppression
 
 Suppress rules on specific tasks using `# noqa`:

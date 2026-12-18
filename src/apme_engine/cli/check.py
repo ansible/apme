@@ -32,7 +32,7 @@ from apme_engine.cli._project_root import (
     resolve_scan_context,
 )
 from apme_engine.cli._rules_yml import load_rule_configs_from_project
-from apme_engine.cli._suppressions import apply_suppressions, load_suppressions
+from apme_engine.cli._suppressions import apply_suppressions, load_suppressions, rule_enforcement_map
 from apme_engine.cli.ansi import dim, red, yellow
 from apme_engine.cli.discovery import resolve_engine
 from apme_engine.cli.output import (
@@ -307,8 +307,11 @@ def run_check(args: argparse.Namespace) -> None:
     suppressed_count = 0
     if not show_suppressed:
         suppressions = load_suppressions(project_root)
-        enforced_rules = {cfg.rule_id for cfg in (rule_cfgs or []) if cfg.enforced}
-        suppression_result = apply_suppressions(violations, suppressions, enforced_rules)
+        suppression_result = apply_suppressions(
+            violations,
+            suppressions,
+            rule_enforcement_map(rule_cfgs),
+        )
         suppressed_count = len(suppression_result.suppressed)
         violations = suppression_result.active
 

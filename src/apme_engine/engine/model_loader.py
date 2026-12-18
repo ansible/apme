@@ -596,7 +596,7 @@ def load_play(
     roles = []
     variables = {}
     vars_files = []
-    module_defaults = {}
+    module_defaults: YAMLValue = {}
     play_options = {}
     import_module = ""
     import_playbook = ""
@@ -733,9 +733,9 @@ def load_play(
             # Retain the raw declaration for graph validation, including Ansible's
             # ordered-list form and malformed shapes that need diagnostics.
             play_options[k] = v
-            if not isinstance(v, dict):
+            if not isinstance(v, dict | list):
                 continue
-            module_defaults = cast(dict[str, object], v)
+            module_defaults = v
         elif k == "import_playbook" or k == "include":
             if not isinstance(v, str):
                 continue
@@ -755,7 +755,7 @@ def load_play(
     pbObj.roles = cast(list[RoleInPlay | str], roles)
     pbObj.variables = cast(YAMLDict, variables)
     pbObj.vars_files = vars_files
-    pbObj.module_defaults = cast(YAMLDict, module_defaults)
+    pbObj.module_defaults = module_defaults
     pbObj.options = play_options
     _become = BecomeInfo.from_options(play_options)
     pbObj.become = _become if _become is not None else BecomeInfo()

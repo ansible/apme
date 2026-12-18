@@ -131,7 +131,7 @@ from apme_engine.infra_violation import (
 )
 from apme_engine.log_bridge import attach_collector
 from apme_engine.remediation.graph_engine import GraphFixReport, RescanResult, SpliceConflictError
-from apme_engine.rule_ids import normalize_rule_id
+from apme_engine.rule_ids import FAMILY_WILDCARD_RULE_IDS, normalize_rule_id, rule_id_matches_config
 from apme_engine.venv_manager.session import (
     VenvSession,
     VenvSessionManager,
@@ -3858,6 +3858,13 @@ def _validate_rule_configs(
             return [], sorted({normalize_rule_id(r) for r in _known_rule_ids}), []
         return [], [], []
     known = {normalize_rule_id(r) for r in _known_rule_ids}
+    known_families = [f for f in FAMILY_WILDCARD_RULE_IDS if f in known]
+
+    def is_known(norm: str) -> bool:
+        if norm in known:
+            return True
+        return any(rule_id_matches_config(norm, family_id) for family_id in known_families)
+
     config_ids: set[str] = set()
     seen: dict[str, str] = {}
     seen_flags: dict[str, tuple[object, object, object]] = {}
@@ -3884,9 +3891,17 @@ def _validate_rule_configs(
         seen[norm] = rid
         seen_flags[norm] = flags
         config_ids.add(norm)
-        if norm not in known:
+        if not is_known(norm):
             unknown.append(rid)
     missing: list[str] = []
     if complete:
-        missing = sorted(known - config_ids)
+
+        def is_covered(known_id: str) -> bool:
+            if known_id in config_ids:
+                return True
+            if known_id in FAMILY_WILDCARD_RULE_IDS:
+                return False
+            return any(rule_id_matches_config(known_id, config_id) for config_id in config_ids)
+
+        missing = sorted(known_id for known_id in known if not is_covered(known_id))
     return unknown, missing, divergent

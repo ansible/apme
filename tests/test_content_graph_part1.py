@@ -433,6 +433,7 @@ def test_parsed_ordered_play_defaults_reach_task_payload() -> None:
     assert isinstance(play, Play)
     expected = [{"ansible.builtin.file": {"owner": "root", "mode": "0755"}}, {"ansible.builtin.file": {}}]
     assert play.options["module_defaults"] == expected
+    assert play.module_defaults == expected
     graph = GraphBuilder({"definitions": {"playbooks": ObjectList(items=[playbook])}, "mappings": None}, {}).build()
     task = next(graph.nodes(NodeType.TASK))
     payload = content_node_to_opa_dict(task, graph)

@@ -3,15 +3,17 @@
 from __future__ import annotations
 
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
 
 import yaml
 
+from apme.v1.engine_pb2 import RuleConfig
 from apme_engine.engine.models import ViolationDict
 from apme_engine.fingerprint import canonicalize_rule_id, compute_fingerprint
+from apme_engine.rule_ids import lookup_rule_config
 
 SUPPRESSIONS_YML_PATH = Path(".apme") / "suppressions.yml"
 
@@ -149,14 +151,30 @@ def load_suppressions(project_root: Path) -> list[Suppression]:
     return suppressions
 
 
+def rule_enforcement_map(rule_configs: Sequence[RuleConfig] | None) -> dict[str, bool]:
+    """Build an exact-first enforcement lookup from loaded rule configs.
+
+    Includes non-enforced entries so an explicit ``enforced: false`` override
+    can take precedence over an enforced family placeholder such as ``SEC:*``.
+
+    Args:
+        rule_configs: Loaded ``RuleConfig`` proto messages, or ``None``.
+
+    Returns:
+        Mapping of canonical rule/config ID to its enforced flag.
+    """
+    return {canonicalize_rule_id(str(cfg.rule_id)): bool(cfg.enforced) for cfg in (rule_configs or [])}
+
+
 def apply_suppressions(
     violations: Sequence[ViolationDict],
     suppressions: list[Suppression],
-    enforced_rules: set[str] | None = None,
+    rule_enforcement: Mapping[str, bool] | None = None,
 ) -> SuppressionResult:
     """Partition violations into active and suppressed based on fingerprint matching.
 
-    Violations for enforced rules (ADR-041) bypass suppression entirely.
+    Violations whose resolved rule configuration is enforced (ADR-041) bypass
+    suppression entirely. Exact IDs take precedence over family placeholders.
 
     Args:
         violations: Sequence of violation dicts (must include ``rule_id``,
@@ -164,7 +182,8 @@ def apply_suppressions(
             ``resolved_fqcn``, ``original_module``, or ``fqcn`` as the
             module identifier.
         suppressions: Loaded suppression entries.
-        enforced_rules: Set of rule IDs that cannot be suppressed.
+        rule_enforcement: Mapping of configured rule IDs (including family
+            placeholders such as ``SEC:*``) to their enforced flag.
 
     Returns:
         SuppressionResult with active and suppressed lists.
@@ -172,7 +191,9 @@ def apply_suppressions(
     if not suppressions:
         return SuppressionResult(active=list(violations), suppressed=[])
 
-    enforced = enforced_rules or set()
+    enforcement = {
+        canonicalize_rule_id(str(rule_id)): bool(enforced) for rule_id, enforced in (rule_enforcement or {}).items()
+    }
 
     fp_index_full: dict[str, Suppression] = {}
     fp_index_module: dict[str, Suppression] = {}
@@ -192,7 +213,7 @@ def apply_suppressions(
         rule_id = str(v.get("rule_id", ""))
         canonical_id = canonicalize_rule_id(rule_id)
 
-        if canonical_id in enforced or rule_id in enforced:
+        if lookup_rule_config(canonical_id, enforcement) is True:
             result.active.append(v)
             continue
 

@@ -3056,7 +3056,7 @@ class Play(Object, Resolvable):
     handlers: list[Task | str] = field(default_factory=list)
     # not actual Role, but RoleInPlay defined in this playbook
     roles: list[RoleInPlay | str] = field(default_factory=list)
-    module_defaults: YAMLDict = field(default_factory=dict)
+    module_defaults: YAMLValue = field(default_factory=dict)
     options: YAMLDict = field(default_factory=dict)
     collections_in_play: list[str] = field(default_factory=list)
     become: BecomeInfo | None = None

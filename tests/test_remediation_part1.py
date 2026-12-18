@@ -27,6 +27,7 @@ from apme_engine.remediation.transforms._helpers import (
     violation_task_index,
 )
 from apme_engine.remediation.transforms.L007_shell_to_command import fix_shell_to_command
+from apme_engine.remediation.transforms.L010_ignore_errors import fix_ignore_errors
 from apme_engine.remediation.transforms.L021_missing_mode import fix_missing_mode
 from apme_engine.remediation.transforms.M001_fqcn import fix_fqcn
 
@@ -463,6 +464,47 @@ class TestDefaultRegistry:
         assert len(reg) == 26
 
 
+class TestL010IgnoreErrors:
+    """Tests for fix_ignore_errors L010 transform."""
+
+    def test_removes_redundant_ignore_errors_when_failed_when_false(self) -> None:
+        """Verifies ignore_errors is removed when failed_when is already false."""
+        content = textwrap.dedent("""\
+        - name: Best effort
+          ansible.builtin.command: whoami
+          ignore_errors: true
+          failed_when: false
+        """)
+        result = _apply_node(fix_ignore_errors, content, {"rule_id": "L010", "line": 1})
+        assert result.applied is True
+        assert "ignore_errors" not in result.content
+        assert "failed_when: false" in result.content
+
+    def test_no_change_without_explicit_failed_when_false(self) -> None:
+        """Verifies no failed_when is invented when ignore_errors is set."""
+        content = textwrap.dedent("""\
+        - name: Best effort
+          ansible.builtin.command: whoami
+          ignore_errors: true
+        """)
+        result = _apply_node(fix_ignore_errors, content, {"rule_id": "L010", "line": 1})
+        assert result.applied is False
+        assert "ignore_errors: true" in result.content
+        assert "failed_when" not in result.content
+
+    def test_no_change_with_existing_failed_when_condition(self) -> None:
+        """Verifies existing failed_when conditions keep ignore_errors behavior."""
+        content = textwrap.dedent("""\
+        - name: Best effort
+          ansible.builtin.command: whoami
+          ignore_errors: true
+          failed_when: result.rc == 2
+        """)
+        result = _apply_node(fix_ignore_errors, content, {"rule_id": "L010", "line": 1})
+        assert result.applied is False
+        assert "ignore_errors: true" in result.content
+
+
 class TestL021MissingMode:
     """Tests for fix_missing_mode L021 transform."""
 
@@ -512,6 +554,299 @@ class TestL021MissingMode:
         assert r1.applied is True
         r2 = _apply_node(fix_missing_mode, r1.content, {"rule_id": "L021", "line": 1})
         assert r2.applied is False
+
+    def test_no_change_for_directory_task(self) -> None:
+        """Verifies directory tasks do not receive file mode 0644."""
+        content = textwrap.dedent("""\
+        - name: Create directory
+          ansible.builtin.file:
+            path: /srv/app
+            state: directory
+        """)
+        result = _apply_node(fix_missing_mode, content, {"rule_id": "L021", "line": 1})
+        assert result.applied is False
+        assert "mode:" not in result.content
+
+    def test_no_change_for_freeform_directory_task(self) -> None:
+        """Verifies free-form state=directory tasks are also skipped."""
+        content = textwrap.dedent("""\
+        - name: Create directory
+          ansible.builtin.file: path=/srv/app state=directory
+        """)
+        result = _apply_node(fix_missing_mode, content, {"rule_id": "L021", "line": 1})
+        assert result.applied is False
+        assert "mode:" not in result.content
+
+    def test_no_change_for_task_level_directory_state(self) -> None:
+        """Verifies task-level state=directory is detected."""
+        content = textwrap.dedent("""\
+        - name: Create directory
+          ansible.builtin.file: path=/srv/app
+          state: directory
+        """)
+        result = _apply_node(fix_missing_mode, content, {"rule_id": "L021", "line": 1})
+        assert result.applied is False
+        assert "mode:" not in result.content
+
+    def test_no_change_for_templated_state(self) -> None:
+        """Verifies templated state that could be directory is skipped."""
+        content = textwrap.dedent("""\
+        - name: Manage path
+          ansible.builtin.file:
+            path: /srv/{{ item.name }}
+            state: "{{ item.state }}"
+        """)
+        result = _apply_node(fix_missing_mode, content, {"rule_id": "L021", "line": 1})
+        assert result.applied is False
+        assert "mode:" not in result.content
+
+    def test_no_change_for_templated_state_with_jinja_comment(self) -> None:
+        """Verifies Jinja comments cannot hide a templated directory state."""
+        content = textwrap.dedent("""\
+        - name: Manage path
+          ansible.builtin.file:
+            path: /srv/app
+            state: "direc{# note #}tory"
+        """)
+        result = _apply_node(fix_missing_mode, content, {"rule_id": "L021", "line": 1})
+        assert result.applied is False
+        assert "mode:" not in result.content
+
+    def test_no_change_for_freeform_jinja_comment_state(self) -> None:
+        """Verifies free-form Jinja comments cannot hide a templated state."""
+        content = textwrap.dedent("""\
+        - name: Manage path
+          ansible.builtin.file: path=/srv/app state=direc{# note #}tory
+        """)
+        result = _apply_node(fix_missing_mode, content, {"rule_id": "L021", "line": 1})
+        assert result.applied is False
+        assert "mode:" not in result.content
+
+    def test_no_change_for_file_module_without_state(self) -> None:
+        """Verifies generic file tasks with omitted state are skipped."""
+        content = textwrap.dedent("""\
+        - name: Manage path
+          ansible.builtin.file:
+            path: /srv/app
+        """)
+        result = _apply_node(fix_missing_mode, content, {"rule_id": "L021", "line": 1})
+        assert result.applied is False
+        assert "mode:" not in result.content
+
+    def test_no_change_for_file_module_with_recurse(self) -> None:
+        """Verifies recursive file tasks are skipped."""
+        content = textwrap.dedent("""\
+        - name: Manage path
+          ansible.builtin.file:
+            path: /srv/app
+            recurse: true
+        """)
+        result = _apply_node(fix_missing_mode, content, {"rule_id": "L021", "line": 1})
+        assert result.applied is False
+        assert "mode:" not in result.content
+
+    def test_no_change_for_file_module_file_state(self) -> None:
+        """Verifies state: file is skipped because it follows symlink targets."""
+        content = textwrap.dedent("""\
+        - name: Manage file
+          ansible.builtin.file:
+            path: /etc/foo
+            state: file
+        """)
+        result = _apply_node(fix_missing_mode, content, {"rule_id": "L021", "line": 1})
+        assert result.applied is False
+        assert "mode:" not in result.content
+
+    def test_no_change_for_touch_state(self) -> None:
+        """Verifies touch state may target a directory and is skipped."""
+        content = textwrap.dedent("""\
+        - name: Touch path
+          ansible.builtin.file:
+            path: /srv/app
+            state: touch
+        """)
+        result = _apply_node(fix_missing_mode, content, {"rule_id": "L021", "line": 1})
+        assert result.applied is False
+        assert "mode:" not in result.content
+
+    def test_no_change_for_null_state(self) -> None:
+        """Verifies an explicit null state is treated as uncertain."""
+        content = textwrap.dedent("""\
+        - name: Manage path
+          ansible.builtin.file:
+            path: /srv/app
+            state: null
+        """)
+        result = _apply_node(fix_missing_mode, content, {"rule_id": "L021", "line": 1})
+        assert result.applied is False
+        assert "mode:" not in result.content
+
+    def test_no_change_for_freeform_missing_mode(self) -> None:
+        """Verifies free-form tasks are not given an invalid root mode key."""
+        content = textwrap.dedent("""\
+        - name: Copy file
+          ansible.builtin.copy: src=/tmp/foo dest=/tmp/bar
+        """)
+        result = _apply_node(fix_missing_mode, content, {"rule_id": "L021", "line": 1})
+        assert result.applied is False
+        assert "mode:" not in result.content
+
+    def test_no_change_for_null_module_args(self) -> None:
+        """Verifies tasks with no module mapping are skipped."""
+        content = textwrap.dedent("""\
+        - name: Copy file
+          ansible.builtin.copy:
+        """)
+        result = _apply_node(fix_missing_mode, content, {"rule_id": "L021", "line": 1})
+        assert result.applied is False
+        assert "mode:" not in result.content
+
+    async def test_no_change_when_module_defaults_sets_mode(self) -> None:
+        """Verifies play module_defaults mode is not overridden by 0644."""
+        from apme_engine.graph.content_graph import (  # noqa: PLC0415
+            ContentGraph,
+            ContentNode,
+            EdgeType,
+            NodeIdentity,
+            NodeType,
+        )
+
+        graph = ContentGraph()
+        play = ContentNode(
+            identity=NodeIdentity(path="site.yml/plays[0]", node_type=NodeType.PLAY),
+            options={"module_defaults": {"ansible.builtin.copy": {"mode": "0600"}}},
+            yaml_lines="- hosts: all\n  tasks: []\n",
+        )
+        task = ContentNode(
+            identity=NodeIdentity(path="site.yml/plays[0]/tasks[0]", node_type=NodeType.TASK),
+            module="ansible.builtin.copy",
+            yaml_lines=textwrap.dedent("""\
+            - name: Copy secret
+              ansible.builtin.copy:
+                src: secret.key
+                dest: /etc/app/secret.key
+            """),
+        )
+        graph.add_node(play)
+        graph.add_node(task)
+        graph.add_edge(play.node_id, task.node_id, EdgeType.CONTAINS)
+        applied = await graph.apply_transform(task.node_id, fix_missing_mode, {"rule_id": "L021", "line": 1})
+        assert applied is False
+        assert task.yaml_lines is not None
+        assert "mode:" not in task.yaml_lines
+
+    def test_no_change_when_freeform_mode_present(self) -> None:
+        """Verifies free-form mode= is not duplicated."""
+        content = textwrap.dedent("""\
+        - name: Copy file
+          ansible.builtin.copy: src=/tmp/foo dest=/tmp/bar mode=0644
+        """)
+        result = _apply_node(fix_missing_mode, content, {"rule_id": "L021", "line": 1})
+        assert result.applied is False
+
+    def test_no_change_when_args_mode_present(self) -> None:
+        """Verifies args: mode is not duplicated."""
+        content = textwrap.dedent("""\
+        - name: Copy file
+          ansible.builtin.copy: src=/tmp/foo dest=/tmp/bar
+          args:
+            mode: "0644"
+        """)
+        result = _apply_node(fix_missing_mode, content, {"rule_id": "L021", "line": 1})
+        assert result.applied is False
+
+    def test_no_change_for_link_state(self) -> None:
+        """Verifies symlink mode is not changed over its target."""
+        content = textwrap.dedent("""\
+        - name: Symlink
+          ansible.builtin.file:
+            src: /opt/app/bin
+            dest: /usr/local/bin/app
+            state: link
+        """)
+        result = _apply_node(fix_missing_mode, content, {"rule_id": "L021", "line": 1})
+        assert result.applied is False
+        assert "mode:" not in result.content
+
+    def test_no_change_for_unarchive(self) -> None:
+        """Verifies unarchive is skipped because mode applies to directories too."""
+        content = textwrap.dedent("""\
+        - name: Extract archive
+          ansible.builtin.unarchive:
+            src: /tmp/app.tar.gz
+            dest: /opt/app
+        """)
+        result = _apply_node(fix_missing_mode, content, {"rule_id": "L021", "line": 1})
+        assert result.applied is False
+        assert "mode:" not in result.content
+
+    async def test_no_change_when_list_form_defaults_set_mode(self) -> None:
+        """Verifies ordered-list play defaults reach the mode guard."""
+        from apme_engine.graph.content_graph import (  # noqa: PLC0415
+            ContentGraph,
+            ContentNode,
+            EdgeType,
+            NodeIdentity,
+            NodeType,
+        )
+
+        graph = ContentGraph()
+        play = ContentNode(
+            identity=NodeIdentity(path="site.yml/plays[0]", node_type=NodeType.PLAY),
+            options={"module_defaults": [{"ansible.builtin.copy": {"mode": "0600"}}]},
+            yaml_lines="- hosts: all\n  tasks: []\n",
+        )
+        task = ContentNode(
+            identity=NodeIdentity(path="site.yml/plays[0]/tasks[0]", node_type=NodeType.TASK),
+            module="ansible.builtin.copy",
+            yaml_lines=textwrap.dedent("""\
+            - name: Copy secret
+              ansible.builtin.copy:
+                src: secret.key
+                dest: /etc/app/secret.key
+            """),
+        )
+        graph.add_node(play)
+        graph.add_node(task)
+        graph.add_edge(play.node_id, task.node_id, EdgeType.CONTAINS)
+        applied = await graph.apply_transform(task.node_id, fix_missing_mode, {"rule_id": "L021", "line": 1})
+        assert applied is False
+        assert task.yaml_lines is not None
+        assert "mode:" not in task.yaml_lines
+
+    async def test_unrelated_group_defaults_do_not_block_mode_fix(self) -> None:
+        """Verifies group/aws defaults do not match a built-in copy task."""
+        from apme_engine.graph.content_graph import (  # noqa: PLC0415
+            ContentGraph,
+            ContentNode,
+            EdgeType,
+            NodeIdentity,
+            NodeType,
+        )
+
+        graph = ContentGraph()
+        play = ContentNode(
+            identity=NodeIdentity(path="site.yml/plays[0]", node_type=NodeType.PLAY),
+            options={"module_defaults": {"group/aws": {"mode": "0600"}}},
+            yaml_lines="- hosts: all\n  tasks: []\n",
+        )
+        task = ContentNode(
+            identity=NodeIdentity(path="site.yml/plays[0]/tasks[0]", node_type=NodeType.TASK),
+            module="ansible.builtin.copy",
+            yaml_lines=textwrap.dedent("""\
+            - name: Copy secret
+              ansible.builtin.copy:
+                src: secret.key
+                dest: /etc/app/secret.key
+            """),
+        )
+        graph.add_node(play)
+        graph.add_node(task)
+        graph.add_edge(play.node_id, task.node_id, EdgeType.CONTAINS)
+        applied = await graph.apply_transform(task.node_id, fix_missing_mode, {"rule_id": "L021", "line": 1})
+        assert applied is True
+        assert task.yaml_lines is not None
+        assert "0644" in task.yaml_lines
 
     def test_handles_invalid_yaml(self) -> None:
         """Verifies invalid YAML returns applied False without raising."""
