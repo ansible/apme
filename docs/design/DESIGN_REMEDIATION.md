@@ -103,7 +103,7 @@ These are mechanical rewrites where the correct output is unambiguous given the 
 - **M001** — rewrite short module names to FQCN using `resolved_fqcn` from ansible-core introspection or OPA L005
 - **M005** — rename deprecated parameter (`sudo:` → `become:`)
 
-The transform function receives a `CommentedMap` task and the violation dict, modifies the task in-place, and returns `True` if changed. No ambiguity, no judgment.
+The transform function receives a `CommentedMap` task and the violation dict, modifies the task in-place, and returns `True` if changed. No ambiguity, no judgment. Transforms that need sibling context may declare a third positional parameter to receive a transactional `TransformEditContext`; edits to other play-scoped nodes are committed only when the transform returns `True`. Each transform's coupled edits are approved or rejected as one unit, independent transforms sharing a side-effect node remain separately reviewable, and the owner proposal displays coupled diffs and paths (used by L025 to keep `notify` references aligned with renamed handlers).
 
 ### Tier 2: AI-Proposable Fixes (Abbenay AIProvider)
 

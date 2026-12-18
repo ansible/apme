@@ -17,7 +17,7 @@ import copy
 import difflib
 import hashlib
 import inspect
-from collections.abc import Awaitable, Callable, Iterator, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from enum import Enum
@@ -31,6 +31,7 @@ from apme_engine.violation_identity import diagnostic_discriminator
 
 if TYPE_CHECKING:
     from ruamel.yaml.comments import CommentedMap as _CommentedMap
+    from ruamel.yaml.comments import CommentedSeq as _CommentedSeq
 
 # ---------------------------------------------------------------------------
 # Node and edge type enumerations
@@ -360,6 +361,89 @@ def _reindent(text: str, target: int) -> str:
             remove = min(-delta, len(line) - len(line.lstrip()))
             result.append(line[remove:])
     return "".join(result)
+
+
+class SpliceConflictError(ValueError):
+    """Independent graph edits conflict when assembled against their source baseline."""
+
+
+# ---------------------------------------------------------------------------
+# Transform edit tracking
+# ---------------------------------------------------------------------------
+
+
+@dataclass(slots=True)
+class TransformNodeEdit:
+    """Snapshot and replay callbacks for one node edited by a transform.
+
+    Attributes:
+        before_yaml: Node YAML before this transform was applied.
+        after_yaml: Node YAML after this transform was applied.
+        mutators: Ordered mapping mutators that reproduce this edit from a
+            compatible YAML mapping. Empty when the edit can only be replayed
+            as a full replacement with ``after_yaml``.
+        folded_group_ids: Later transform group IDs whose accepted mutator
+            effects have been folded into ``mutators`` so the rewrite survives
+            replay on a changed base.
+    """
+
+    before_yaml: str
+    after_yaml: str
+    mutators: tuple[Callable[[_CommentedMap], bool], ...] = ()
+    folded_group_ids: tuple[int, ...] = ()
+
+
+@dataclass(slots=True)
+class TransformGroup:
+    """One transform invocation and the node edits it produced.
+
+    Groups are intentionally not merged transitively: two independent
+    transforms that touch the same side-effect node remain separate so a
+    decision on one does not silently approve or reject the other.
+
+    Attributes:
+        group_id: Monotonic identifier used for decision bookkeeping.
+        owner_id: Node the transform was invoked for.
+        edits: Per-node edits keyed by node ID.
+        source: Transform source (``"deterministic"`` or ``"ai"``).
+        depends_on_ai: Whether this edit was applied on top of an
+            unapproved AI snapshot and must revert if that AI edit reverts.
+        depends_on_groups: Earlier transform group IDs whose changes are
+            embedded in a full-snapshot edit and whose rejection must also
+            reject this group.
+    """
+
+    group_id: int
+    owner_id: str
+    edits: dict[str, TransformNodeEdit]
+    source: str = "deterministic"
+    depends_on_ai: bool = False
+    depends_on_groups: tuple[int, ...] = ()
+
+    def node_ids(self) -> tuple[str, ...]:
+        """Return the IDs of all nodes edited by this transform.
+
+        Returns:
+            Tuple of node IDs in insertion order.
+        """
+        return tuple(self.edits)
+
+
+@dataclass(frozen=True, slots=True)
+class CoupledNodeChange:
+    """A side-effect node change belonging to an owner proposal.
+
+    Attributes:
+        node_id: Graph node identifier of the side-effect node.
+        file_path: Source file containing the side-effect node.
+        before_yaml: Side-effect node YAML before the transform group.
+        after_yaml: Side-effect node YAML after the transform group.
+    """
+
+    node_id: str
+    file_path: str
+    before_yaml: str
+    after_yaml: str
 
 
 # ---------------------------------------------------------------------------
@@ -903,6 +987,41 @@ class ContentGraph:
         self.g: nx.MultiDiGraph = nx.MultiDiGraph()
         self._dirty_nodes: set[str] = set()
         self._execution_successors_cache: dict[str, set[str]] | None = None
+        self._transform_groups: list[TransformGroup] = []
+        self._transform_groups_by_member: dict[str, list[TransformGroup]] = {}
+        self._transform_groups_by_owner: dict[str, list[TransformGroup]] = {}
+        self._next_transform_group_id = 0
+        self._content_revision = 0
+
+    @property
+    def content_revision(self) -> int:
+        """Return a monotonic counter bumped on graph content mutations.
+
+        Returns:
+            Current graph content revision.
+        """
+        return self._content_revision
+
+    def _mark_content_changed(self) -> None:
+        """Advance the revision used by caches keyed to graph content."""
+        self._content_revision += 1
+
+    def _index_transform_group(self, group: TransformGroup) -> None:
+        """Add a transform group to owner and member indexes.
+
+        Args:
+            group: Group already appended to the ordered group list.
+        """
+        self._transform_groups_by_owner.setdefault(group.owner_id, []).append(group)
+        for member in group.edits:
+            self._transform_groups_by_member.setdefault(member, []).append(group)
+
+    def _reindex_transform_groups(self) -> None:
+        """Rebuild owner and member indexes from the ordered group list."""
+        self._transform_groups_by_member = {}
+        self._transform_groups_by_owner = {}
+        for group in self._transform_groups:
+            self._index_transform_group(group)
 
     # -- Serialization (ADR-044 Phase 2 switchover) -------------------------
 
@@ -945,6 +1064,19 @@ class ContentGraph:
             "nodes": nodes,
             "edges": edges,
             "execution_edges": self.execution_edges(),
+            "transform_groups": []
+            if slim
+            else [
+                {
+                    "group_id": group.group_id,
+                    "owner_id": group.owner_id,
+                    "node_ids": sorted(group.edits),
+                    "source": group.source,
+                    "depends_on_ai": group.depends_on_ai,
+                    "depends_on_groups": list(group.depends_on_groups),
+                }
+                for group in self._transform_groups
+            ],
         }
 
     @classmethod
@@ -979,6 +1111,31 @@ class ContentGraph:
                 attrs = {k: v for k, v in raw_edge.items() if k not in ("source", "target")}
                 graph.g.add_edge(src, tgt, **attrs)
 
+            for raw_group in cast(list[object], d.get("transform_groups", [])):
+                if isinstance(raw_group, dict):
+                    raw_dict = cast(dict[str, object], raw_group)
+                    raw_nodes = [str(node_id) for node_id in cast(list[object], raw_dict.get("node_ids", []))]
+                    owner_id = str(raw_dict.get("owner_id", ""))
+                    raw_group_id = raw_dict.get("group_id", 0)
+                    group_id = raw_group_id if isinstance(raw_group_id, int) else 0
+                    graph._next_transform_group_id = max(graph._next_transform_group_id, group_id + 1)
+                    graph._restore_transform_group(
+                        group_id=group_id,
+                        owner_id=owner_id,
+                        node_ids=raw_nodes,
+                        source=str(raw_dict.get("source", "deterministic") or "deterministic"),
+                        depends_on_ai=bool(raw_dict.get("depends_on_ai", False)),
+                        depends_on_groups=tuple(
+                            raw_dependency
+                            for raw_dependency in cast(list[object], raw_dict.get("depends_on_groups", []))
+                            if isinstance(raw_dependency, int)
+                        ),
+                    )
+                elif isinstance(raw_group, list):
+                    raw_nodes = [str(node_id) for node_id in cast(list[object], raw_group)]
+                    if raw_nodes:
+                        graph.register_transform_group(raw_nodes)
+
         except ValueError:
             raise
         except (KeyError, TypeError, AttributeError) as exc:
@@ -998,6 +1155,7 @@ class ContentGraph:
         nid = node.node_id
         self.g.add_node(nid, node=node)
         self._execution_successors_cache = None
+        self._mark_content_changed()
 
     def get_node(self, node_id: str) -> ContentNode | None:
         """Return the ContentNode for a given node_id, or None.
@@ -1053,6 +1211,256 @@ class ContentGraph:
         """Reset the dirty-node set (called after a convergence pass)."""
         self._dirty_nodes.clear()
 
+    def register_transform_edits(
+        self,
+        owner_id: str,
+        edits: Mapping[str, TransformNodeEdit],
+        *,
+        source: str = "deterministic",
+        depends_on_ai: bool | None = None,
+        extra_dependencies: Iterable[int] = (),
+    ) -> TransformGroup:
+        """Record node edits produced by one transform invocation.
+
+        Args:
+            owner_id: Node the transform was invoked for.
+            edits: Mapping of node ID to edit snapshots and replay callbacks.
+            source: Transform source (``"deterministic"`` or ``"ai"``).
+            depends_on_ai: Whether the edit builds on an unapproved AI
+                snapshot. Computed from member progression when omitted.
+            extra_dependencies: Additional earlier group IDs this transform
+                depends on.
+
+        Returns:
+            The registered group.
+        """
+        filtered = {node_id: edit for node_id, edit in edits.items() if node_id and edit.before_yaml != edit.after_yaml}
+        if depends_on_ai is None:
+            depends_on_ai = any(
+                node is not None and any(not entry.approved and entry.source == "ai" for entry in node.progression)
+                for node_id in filtered
+                for node in (self.get_node(node_id),)
+            )
+        depends_on_groups = tuple(
+            sorted(
+                {
+                    existing.group_id
+                    for node_id, edit in filtered.items()
+                    if not edit.mutators
+                    for existing in self._transform_groups_by_member.get(node_id, ())
+                }
+                | set(extra_dependencies)
+            )
+        )
+        group = TransformGroup(
+            group_id=self._next_transform_group_id,
+            owner_id=owner_id,
+            edits=filtered,
+            source=source,
+            depends_on_ai=depends_on_ai,
+            depends_on_groups=depends_on_groups,
+        )
+        self._next_transform_group_id += 1
+        if filtered:
+            self._transform_groups.append(group)
+            self._index_transform_group(group)
+        return group
+
+    def _restore_transform_group(
+        self,
+        *,
+        group_id: int,
+        owner_id: str,
+        node_ids: list[str],
+        source: str,
+        depends_on_ai: bool,
+        depends_on_groups: tuple[int, ...] = (),
+    ) -> None:
+        """Restore a serialized coupling marker without replay snapshots.
+
+        Args:
+            group_id: Serialized group identifier.
+            owner_id: Serialized owner node identifier.
+            node_ids: Nodes belonging to the group.
+            source: Transform source label.
+            depends_on_ai: Whether the group depended on a pending AI edit.
+            depends_on_groups: Serialized group dependency identifiers.
+        """
+        edits = {node_id: TransformNodeEdit("", "") for node_id in node_ids if node_id}
+        if not edits:
+            return
+        if not owner_id:
+            owner_id = next(iter(edits))
+        group = TransformGroup(
+            group_id=group_id,
+            owner_id=owner_id,
+            edits=edits,
+            source=source,
+            depends_on_ai=depends_on_ai,
+            depends_on_groups=depends_on_groups,
+        )
+        self._transform_groups.append(group)
+        self._index_transform_group(group)
+
+    def register_transform_group(self, node_ids: Iterable[str]) -> None:
+        """Record a legacy node-only transform coupling group.
+
+        Args:
+            node_ids: Node identifiers modified by the same transform; the
+                first is treated as the owner.
+        """
+        ids = [node_id for node_id in node_ids if node_id]
+        if len(ids) <= 1:
+            return
+        self._restore_transform_group(
+            group_id=self._next_transform_group_id,
+            owner_id=ids[0],
+            node_ids=ids,
+            source="deterministic",
+            depends_on_ai=False,
+        )
+        self._next_transform_group_id += 1
+
+    def clear_transform_groups(self, node_ids: Iterable[str] | None = None) -> None:
+        """Clear transform groups globally or for given nodes.
+
+        Args:
+            node_ids: When set, remove every group intersecting these node IDs.
+                When ``None``, clear all groups.
+        """
+        if node_ids is None:
+            self._transform_groups.clear()
+            self._transform_groups_by_member.clear()
+            self._transform_groups_by_owner.clear()
+            return
+        targets = set(node_ids)
+        self._transform_groups = [group for group in self._transform_groups if not group.edits.keys() & targets]
+        self._reindex_transform_groups()
+
+    def prune_transform_groups(self) -> None:
+        """Drop groups whose changes are already settled.
+
+        Independent deterministic groups are removed once deterministic
+        auto-approval has settled them. Groups that depend on AI (or are AI
+        edits), that depend on another pending group, or that remain blocked
+        because a member's progression cannot settle survive while any member
+        still has unapproved progression or the dependency remains pending, so
+        rejecting the AI edit reverts the coupled changes with it.
+        """
+        blocked_ids = self._blocked_approval_groups("deterministic")
+        pending_ids = {group.group_id for group in self._transform_groups}
+        kept: list[TransformGroup] = []
+        for group in self._transform_groups:
+            depends_on_pending = any(dependency in pending_ids for dependency in group.depends_on_groups)
+            if group.source == "ai" or group.depends_on_ai or depends_on_pending or group.group_id in blocked_ids:
+                has_pending = any(
+                    node is not None and any(not entry.approved for entry in node.progression)
+                    for node_id in group.edits
+                    for node in (self.get_node(node_id),)
+                )
+                if has_pending or depends_on_pending:
+                    kept.append(group)
+            # Independent settled deterministic groups are dropped.
+        self._transform_groups = kept
+        self._reindex_transform_groups()
+
+    def coupled_node_ids(self, node_id: str) -> set[str]:
+        """Return nodes directly coupled with ``node_id`` by transform groups.
+
+        Coupling is not transitive across groups sharing a side-effect node,
+        so independent transforms remain independently reviewable.
+
+        Args:
+            node_id: Node whose coupled group is requested.
+
+        Returns:
+            Set containing ``node_id`` and every directly coupled node ID.
+        """
+        coupled = {node_id}
+        for group in self.transform_groups_containing(node_id):
+            coupled.update(group.edits)
+        return coupled
+
+    def transform_groups_for_owner(self, owner_id: str) -> list[TransformGroup]:
+        """Return transform groups owned by ``owner_id``.
+
+        Args:
+            owner_id: Owner node identifier.
+
+        Returns:
+            Groups whose owner is ``owner_id`` in creation order.
+        """
+        return list(self._transform_groups_by_owner.get(owner_id, ()))
+
+    def transform_groups_containing(self, node_id: str) -> list[TransformGroup]:
+        """Return transform groups whose edits include ``node_id``.
+
+        Args:
+            node_id: Member node identifier.
+
+        Returns:
+            Groups containing the node in creation order.
+        """
+        return list(self._transform_groups_by_member.get(node_id, ()))
+
+    def coupled_changes_for_owner(self, owner_id: str) -> list[CoupledNodeChange]:
+        """Return side-effect node changes for an owner's transform groups.
+
+        Args:
+            owner_id: Owner node identifier.
+
+        Returns:
+            Aggregated side-effect changes excluding the owner node itself.
+        """
+        changes: dict[str, CoupledNodeChange] = {}
+        order: list[str] = []
+        for group in self.transform_groups_for_owner(owner_id):
+            for node_id, edit in group.edits.items():
+                if node_id == owner_id:
+                    continue
+                node = self.get_node(node_id)
+                file_path = node.file_path if node is not None else ""
+                existing = changes.get(node_id)
+                if existing is None:
+                    order.append(node_id)
+                    changes[node_id] = CoupledNodeChange(
+                        node_id=node_id,
+                        file_path=file_path,
+                        before_yaml=edit.before_yaml,
+                        after_yaml=edit.after_yaml,
+                    )
+                else:
+                    changes[node_id] = CoupledNodeChange(
+                        node_id=node_id,
+                        file_path=file_path or existing.file_path,
+                        before_yaml=existing.before_yaml,
+                        after_yaml=edit.after_yaml,
+                    )
+        return [changes[node_id] for node_id in order]
+
+    def replay_transform_groups(self, node_id: str, group_ids: Iterable[int]) -> str | None:
+        """Replay selected transform groups for one node in creation order.
+
+        Args:
+            node_id: Node whose YAML is reconstructed.
+            group_ids: Transform group identifiers to apply.
+
+        Returns:
+            Resulting YAML, or ``None`` when no selected group edits the node.
+        """
+        selected = set(group_ids)
+        chosen = [
+            group
+            for group in self._transform_groups_by_member.get(node_id, ())
+            if group.group_id in selected and node_id in group.edits
+        ]
+        if not chosen:
+            return None
+        node = self.get_node(node_id)
+        indent_depth = node.indent_depth if node is not None else 0
+        base_yaml = chosen[0].edits[node_id].before_yaml
+        return self._replay_group_subset(chosen, node_id, selected, base_yaml, indent_depth)
+
     def apply_yaml(self, node_id: str, yaml_content: str) -> bool:
         """Replace a node's YAML content and mark it dirty.
 
@@ -1086,6 +1494,7 @@ class ContentGraph:
         if not node.update_from_yaml(text):
             return False
         self._dirty_nodes.add(node_id)
+        self._mark_content_changed()
         return True
 
     def collect_violations(self) -> list[ViolationDict]:
@@ -1462,6 +1871,117 @@ class ContentGraph:
 
     # -- Approval tracking (ADR-044 Phase 3) --------------------------------
 
+    def _blocked_approval_groups(self, source_filter: str) -> set[int]:
+        """Return transform groups whose changes cannot be auto-approved.
+
+        A group is blocked when its own source does not match the filter, when
+        it was built on an unapproved filtered-out snapshot, when it depends
+        transitively on another blocked group, or when its edit contributes to
+        a progression boundary blocked by another group or filtered-out entry.
+
+        Args:
+            source_filter: Source value being auto-approved.
+
+        Returns:
+            Set of blocked transform group identifiers.
+        """
+        groups = list(self._transform_groups)
+        blocked: set[int] = set()
+        changed = True
+        while changed:
+            changed = False
+            for group in groups:
+                if group.group_id in blocked:
+                    continue
+                if group.source and group.source != source_filter:
+                    blocked.add(group.group_id)
+                    changed = True
+                    continue
+                if group.depends_on_ai and any(
+                    node is not None
+                    and any(
+                        not entry.approved and entry.source and entry.source != source_filter
+                        for entry in node.progression
+                    )
+                    for node_id in group.edits
+                    for node in (self.get_node(node_id),)
+                ):
+                    blocked.add(group.group_id)
+                    changed = True
+                    continue
+                if any(dependency in blocked for dependency in group.depends_on_groups):
+                    blocked.add(group.group_id)
+                    changed = True
+            starts = self._blocked_progression_starts_for(blocked, source_filter)
+            for group in groups:
+                if group.group_id in blocked:
+                    continue
+                for node_id, edit in group.edits.items():
+                    start = starts.get(node_id)
+                    if start is None:
+                        continue
+                    node = self.get_node(node_id)
+                    if node is None:
+                        continue
+                    if not any(state.yaml_lines == edit.after_yaml for state in node.progression[:start]):
+                        blocked.add(group.group_id)
+                        changed = True
+                        break
+        return blocked
+
+    def _blocked_progression_starts_for(
+        self,
+        blocked_ids: set[int],
+        source_filter: str,
+    ) -> dict[str, int]:
+        """Locate progression boundaries blocked by groups or filtered sources.
+
+        Args:
+            blocked_ids: Transform group identifiers that cannot settle.
+            source_filter: Source value being auto-approved.
+
+        Returns:
+            Mapping of node ID to the earliest progression index that must not
+            be auto-approved.
+        """
+        starts: dict[str, int] = {}
+        for node in self.nodes():
+            for index, state in enumerate(node.progression):
+                if not state.approved and state.source and state.source != source_filter:
+                    starts[node.node_id] = min(starts.get(node.node_id, len(node.progression)), index)
+                    break
+        for group in self._transform_groups:
+            if group.group_id not in blocked_ids:
+                continue
+            for node_id, edit in group.edits.items():
+                target_node = self.get_node(node_id)
+                if target_node is None:
+                    continue
+                match_index = next(
+                    (
+                        index
+                        for index, state in enumerate(target_node.progression)
+                        if state.yaml_lines == edit.after_yaml
+                    ),
+                    None,
+                )
+                blocked_at = match_index if match_index is not None else 1
+                starts[node_id] = min(starts.get(node_id, len(target_node.progression)), blocked_at)
+        return starts
+
+    def _blocked_progression_starts(self, source_filter: str) -> dict[str, int]:
+        """Locate progression entries blocked by groups or filtered sources.
+
+        Args:
+            source_filter: Source value being auto-approved.
+
+        Returns:
+            Mapping of node ID to the earliest progression index that must not
+            be auto-approved.
+        """
+        blocked_ids = self._blocked_approval_groups(source_filter)
+        return self._blocked_progression_starts_for(blocked_ids, source_filter)
+
     def approve_pending(
         self,
         node_id: str | None = None,
@@ -1477,7 +1997,11 @@ class ContentGraph:
         entries whose ``source`` matches the filter **or** whose
         ``source`` is empty (scan entries, initial state) are approved.
         This auto-approves Tier 1 transforms and their associated scan
-        snapshots while leaving ``source="ai"`` entries pending.
+        snapshots while leaving ``source="ai"`` entries pending. Entries
+        that build on an unapproved entry or a blocked transform group
+        (including coupled notify edits that depend on pending AI changes)
+        stay pending as well, and later entries on the same node remain
+        pending because they include those unapproved bytes.
 
         Since ``NodeState`` is frozen, each pending entry is replaced
         with a copy that has ``approved=True``.
@@ -1491,14 +2015,21 @@ class ContentGraph:
             Number of entries approved.
         """
         count = 0
+        blocked_starts = self._blocked_progression_starts(source_filter) if source_filter is not None else {}
         targets = [self.get_node(node_id)] if node_id else list(self.nodes())
         for node in targets:
             if node is None:
                 continue
+            blocked_tail = False
+            blocked_from = blocked_starts.get(node.node_id)
             for i, entry in enumerate(node.progression):
                 if entry.approved:
                     continue
                 if source_filter is not None and entry.source and entry.source != source_filter:
+                    blocked_tail = True
+                    continue
+                if source_filter is not None and (blocked_tail or (blocked_from is not None and i >= blocked_from)):
+                    blocked_tail = True
                     continue
                 node.progression[i] = replace(entry, approved=True)
                 count += 1
@@ -1508,42 +2039,620 @@ class ContentGraph:
                     node.progression[-1],
                 )
                 node.state = last_approved
+        if count:
+            self._mark_content_changed()
         return count
 
     def approve_node(self, node_id: str) -> bool:
-        """Approve all pending entries for a specific node.
-
-        Convenience wrapper around ``approve_pending`` scoped to one node.
+        """Approve pending entries for a node and its coupled transform edits.
 
         Args:
             node_id: Graph node identifier.
 
         Returns:
-            True if any entries were approved.
+            True if any entries were approved or coupled edits settled.
         """
-        approved = self.approve_pending(node_id) > 0
-        # Always promote pending_review ledger rows (interactive Gate 1); do not
-        # short-circuit on progression approvals or violations stay stuck.
-        promoted = self.approve_pending_review(node_id) > 0
-        return approved or promoted
+        node = self.get_node(node_id)
+        if node is None:
+            return False
+        before = (
+            any(not entry.approved for entry in node.progression),
+            any(record.status == "pending_review" for record in node.violation_ledger.values()),
+            bool(self.transform_groups_for_owner(node_id) or self.transform_groups_containing(node_id)),
+        )
+        _, approved = self.apply_approval_decisions({node_id: True})
+        return node_id in approved or any(before)
 
     def reject_node(self, node_id: str) -> bool:
-        """Reject unapproved entries and cascade forward.
-
-        Finds the first unapproved progression entry (index *N*) and
-        truncates the progression to entries ``0..N-1``.  The node's
-        ``yaml_lines`` and typed fields are restored to the last
-        approved state.
-
-        When ``N == 0`` (no approved snapshots exist), the baseline
-        entry is retained so the node always has at least one
-        progression snapshot and ``node.state`` stays consistent.
+        """Reject unapproved entries for a node and its coupled transform edits.
 
         Args:
             node_id: Graph node identifier.
 
         Returns:
-            True if any entries were removed.
+            True if any entries or coupled edits were reverted.
+        """
+        node = self.get_node(node_id)
+        if node is None:
+            return False
+        rejected, _ = self.apply_approval_decisions({node_id: False})
+        return node_id in rejected
+
+    def apply_approval_decisions(
+        self,
+        decisions: Mapping[str, bool],
+    ) -> tuple[set[str], set[str]]:
+        """Apply acceptance/rejection decisions to nodes and coupled edits.
+
+        Transform groups remain independent even when they share a
+        side-effect node. Each node's working YAML is reconstructed from the
+        earliest remaining edit snapshot by replaying accepted (and
+        undecided) groups and skipping rejected ones. Remaining groups are
+        rebased against the committed accepted state so later decisions
+        cannot restore rejected edits, while the approved snapshot recorded
+        for splicing excludes undecided changes.
+
+        Args:
+            decisions: Mapping of node ID to whether its proposal was
+                accepted.
+
+        Returns:
+            Tuple of ``(rejected_node_ids, approved_node_ids)``.
+
+        Raises:
+            SpliceConflictError: When a pending or accepted edit cannot be
+                replayed against the resulting YAML state.
+        """
+        normalized = {str(node_id): bool(accepted) for node_id, accepted in decisions.items()}
+        if not normalized:
+            return set(), set()
+
+        groups = list(self._transform_groups)
+        group_by_id = {group.group_id: group for group in groups}
+        groups_by_member = self._transform_groups_by_member
+        groups_by_owner = self._transform_groups_by_owner
+
+        independent_cache: dict[str, bool] = {}
+
+        def has_independent_work(node_id: str) -> bool:
+            """Return whether a node has review work outside a shared group.
+
+            Args:
+                node_id: Node identifier checked for independent work.
+
+            Returns:
+                True when the node owns a group, has pending deterministic
+                review, or has pending work outside any transform group.
+            """
+            cached = independent_cache.get(node_id)
+            if cached is not None:
+                return cached
+            if node_id in groups_by_owner:
+                result = True
+            else:
+                node = self.get_node(node_id)
+                if node is None or any(
+                    record.status == "pending_review" and record.fixed_by == "deterministic"
+                    for record in node.violation_ledger.values()
+                ):
+                    result = True
+                else:
+                    is_member = node_id in groups_by_member
+                    result = not is_member and any(
+                        not entry.approved and entry.source in ("deterministic", "ai") for entry in node.progression
+                    )
+            independent_cache[node_id] = result
+            return result
+
+        group_decisions: dict[int, bool] = {}
+        for group in groups:
+            choices: list[bool] = []
+            if group.owner_id in normalized:
+                choices.append(normalized[group.owner_id])
+            for member in group.edits:
+                if member == group.owner_id or member not in normalized:
+                    continue
+                if not has_independent_work(member):
+                    choices.append(normalized[member])
+            if choices:
+                group_decisions[group.group_id] = all(choices)
+
+        rejected_groups = {group_id for group_id, accepted in group_decisions.items() if accepted is False}
+        rejected_order: dict[str, int] = {}
+        for index, group in enumerate(groups):
+            if group.group_id in rejected_groups:
+                rejected_order.setdefault(group.owner_id, index)
+        group_ids = set(group_by_id)
+        group_index = {group.group_id: index for index, group in enumerate(groups)}
+        for index, group in enumerate(groups):
+            if group.group_id in rejected_groups:
+                continue
+            dependencies = [dependency for dependency in group.depends_on_groups if dependency in group_ids]
+            if any(dependency in rejected_groups for dependency in dependencies):
+                group_decisions[group.group_id] = False
+                rejected_groups.add(group.group_id)
+                rejected_order.setdefault(group.owner_id, index)
+                continue
+            if group.group_id in group_decisions:
+                continue
+            rejected_at = rejected_order.get(group.owner_id)
+            if rejected_at is not None and index > rejected_at and (group.depends_on_ai or group.source == "ai"):
+                group_decisions[group.group_id] = False
+                rejected_groups.add(group.group_id)
+                rejected_order.setdefault(group.owner_id, index)
+
+        changed = True
+        while changed:
+            changed = False
+            for node_id, accepted in normalized.items():
+                if not accepted:
+                    continue
+                owned_groups = groups_by_owner.get(node_id, ())
+                if not any(group_decisions.get(group.group_id) is False for group in owned_groups):
+                    continue
+                for owned in owned_groups:
+                    if group_decisions.get(owned.group_id) is False:
+                        continue
+                    group_decisions[owned.group_id] = False
+                    rejected_groups.add(owned.group_id)
+                    rejected_order.setdefault(owned.owner_id, group_index[owned.group_id])
+                    changed = True
+            for index, group in enumerate(groups):
+                if group.group_id in rejected_groups:
+                    continue
+                dependencies = [dependency for dependency in group.depends_on_groups if dependency in group_ids]
+                if any(dependency in rejected_groups for dependency in dependencies):
+                    group_decisions[group.group_id] = False
+                    rejected_groups.add(group.group_id)
+                    rejected_order.setdefault(group.owner_id, index)
+                    changed = True
+                    continue
+                if (
+                    group.group_id not in group_decisions
+                    and dependencies
+                    and all(group_decisions.get(dependency) is True for dependency in dependencies)
+                ):
+                    group_decisions[group.group_id] = True
+                    changed = True
+
+        changed = True
+        while changed:
+            changed = False
+            for node_id, accepted in normalized.items():
+                if not accepted:
+                    continue
+                owned_groups = groups_by_owner.get(node_id, ())
+                if not any(group_decisions.get(group.group_id) is False for group in owned_groups):
+                    continue
+                for owned in owned_groups:
+                    if group_decisions.get(owned.group_id) is False:
+                        continue
+                    group_decisions[owned.group_id] = False
+                    rejected_groups.add(owned.group_id)
+                    rejected_order.setdefault(owned.owner_id, group_index[owned.group_id])
+                    changed = True
+            for index, group in enumerate(groups):
+                if group.group_id in rejected_groups:
+                    continue
+                dependencies = [dependency for dependency in group.depends_on_groups if dependency in group_ids]
+                if any(dependency in rejected_groups for dependency in dependencies) or (
+                    group_decisions.get(group.group_id) is True
+                    and any(group_decisions.get(dependency) is not True for dependency in dependencies)
+                ):
+                    group_decisions[group.group_id] = False
+                    rejected_groups.add(group.group_id)
+                    rejected_order.setdefault(group.owner_id, index)
+                    changed = True
+
+        affected: set[str] = set()
+        for group in groups:
+            if group.group_id in group_decisions:
+                affected.update(group.edits)
+
+        node_plans: list[tuple[str, str, str, str, dict[int, TransformNodeEdit]]] = []
+        node_group_outcomes: dict[str, tuple[bool, bool]] = {}
+        for node_id in sorted(affected):
+            touching = groups_by_member.get(node_id, [])
+            if not touching:
+                continue
+            base_text = touching[0].edits[node_id].before_yaml
+            node = self.get_node(node_id)
+            indent = node.indent_depth if node is not None else 0
+            accepted_any = False
+            rejected_any = False
+            accepted_group_ids = {group.group_id for group in touching if group_decisions.get(group.group_id) is True}
+            for group in touching:
+                decision = group_decisions.get(group.group_id)
+                if decision is True:
+                    accepted_any = True
+                elif decision is False:
+                    rejected_any = True
+
+            approved_state = self._replay_group_subset(
+                touching,
+                node_id,
+                accepted_group_ids,
+                base_text,
+                indent,
+            )
+            non_rejected_ids = {
+                group.group_id for group in touching if group_decisions.get(group.group_id) is not False
+            }
+            working_state = self._replay_group_subset(
+                touching,
+                node_id,
+                non_rejected_ids,
+                base_text,
+                indent,
+            )
+            rebase_edits: dict[int, TransformNodeEdit] = {}
+            for index, group in enumerate(touching):
+                if group_decisions.get(group.group_id) is not None:
+                    continue
+                edit = group.edits[node_id]
+                new_after = self._replay_group_subset(
+                    touching,
+                    node_id,
+                    accepted_group_ids | {group.group_id},
+                    base_text,
+                    indent,
+                )
+                if edit.mutators:
+                    folded = list(edit.folded_group_ids)
+                    folded_set = set(folded)
+                    new_mutators = list(edit.mutators)
+                    for following in touching[index + 1 :]:
+                        following_id = following.group_id
+                        if following_id not in accepted_group_ids or following_id in folded_set:
+                            continue
+                        following_edit = following.edits[node_id]
+                        with_following = new_after
+                        without_following = self._replay_group_subset(
+                            touching,
+                            node_id,
+                            (accepted_group_ids - {following_id}) | {group.group_id},
+                            base_text,
+                            indent,
+                        )
+                        if with_following == without_following and not following_edit.mutators:
+                            continue
+                        if not following_edit.mutators:
+                            raise SpliceConflictError(
+                                "An accepted full-snapshot edit cannot be preserved across a pending transform edit"
+                            )
+                        new_mutators.extend(following_edit.mutators)
+                        folded.append(following_id)
+                        folded_set.add(following_id)
+                    new_edit = TransformNodeEdit(
+                        approved_state,
+                        new_after,
+                        tuple(new_mutators),
+                        tuple(folded),
+                    )
+                else:
+                    new_edit = TransformNodeEdit(approved_state, new_after)
+                rebase_edits[group.group_id] = new_edit
+            node_group_outcomes[node_id] = (accepted_any, rejected_any)
+            node_plans.append((node_id, base_text, working_state, approved_state, rebase_edits))
+
+        for node_id, base_text, working_state, approved_state, rebase_edits in node_plans:
+            self._sync_node_after_group_replay(node_id, base_text, working_state, approved_state)
+            for group_id, rebase_edit in rebase_edits.items():
+                group = group_by_id[group_id]
+                group.edits[node_id] = rebase_edit
+
+        decided_ids = set(group_decisions)
+        remaining_groups = [group for group in groups if group.group_id not in decided_ids and group.edits]
+        remaining_ids = {group.group_id for group in remaining_groups}
+        for group in remaining_groups:
+            group.depends_on_groups = tuple(
+                dependency
+                for dependency in group.depends_on_groups
+                if dependency in remaining_ids or dependency not in group_ids
+            )
+        self._transform_groups = remaining_groups
+        self._reindex_transform_groups()
+
+        effective = dict(normalized)
+        for node_id in normalized:
+            owned_groups = groups_by_owner.get(node_id, ())
+            owned_decisions = [
+                group_decisions[group.group_id] for group in owned_groups if group.group_id in group_decisions
+            ]
+            if owned_decisions:
+                effective[node_id] = normalized[node_id] and all(owned_decisions)
+
+        rejected_nodes: set[str] = set()
+        approved_nodes: set[str] = set()
+
+        for node_id, accepted in sorted(effective.items()):
+            node = self.get_node(node_id)
+            if node is None:
+                continue
+            if node_id in affected:
+                if accepted:
+                    changed = self.approve_pending_review(node_id) > 0
+                    if changed or node_id in node_group_outcomes:
+                        approved_nodes.add(node_id)
+                else:
+                    changed = self.decline_pending_review(node_id) > 0
+                    if changed or node_id in node_group_outcomes:
+                        rejected_nodes.add(node_id)
+            elif accepted:
+                changed = self.approve_pending(node_id) > 0
+                changed = self.approve_pending_review(node_id) > 0 or changed
+                if changed:
+                    approved_nodes.add(node_id)
+            else:
+                if self._reject_single_node(node_id):
+                    rejected_nodes.add(node_id)
+
+        for node_id, (accepted_any, rejected_any) in node_group_outcomes.items():
+            if node_id in normalized:
+                continue
+            if accepted_any:
+                approved_nodes.add(node_id)
+            elif rejected_any:
+                rejected_nodes.add(node_id)
+
+        for node_id in normalized:
+            if node_id in approved_nodes or node_id in rejected_nodes or self.get_node(node_id) is None:
+                continue
+            owned_groups = groups_by_owner.get(node_id, ())
+            owned_decisions = [
+                group_decisions[group.group_id] for group in owned_groups if group.group_id in group_decisions
+            ]
+            if not owned_decisions:
+                continue
+            if effective[node_id]:
+                approved_nodes.add(node_id)
+            else:
+                rejected_nodes.add(node_id)
+        return rejected_nodes, approved_nodes
+
+    def _rebase_full_snapshot(self, current_yaml: str, edit: TransformNodeEdit) -> str:
+        """Apply a full-snapshot edit's delta to a rebased predecessor.
+
+        Args:
+            current_yaml: YAML state the edit will follow in the new replay order.
+            edit: Full-snapshot edit with recorded before/after YAML.
+
+        Returns:
+            YAML after applying the edit's delta to ``current_yaml``.
+
+        Raises:
+            SpliceConflictError: When the delta cannot be located uniquely.
+        """
+        if current_yaml == edit.before_yaml:
+            return edit.after_yaml
+        before = edit.before_yaml.splitlines(keepends=True)
+        after = edit.after_yaml.splitlines(keepends=True)
+        current = current_yaml.splitlines(keepends=True)
+        opcodes = difflib.SequenceMatcher(None, before, after, autojunk=False).get_opcodes()
+        hunks: list[tuple[int, list[str], list[str]]] = []
+        for index, (tag, i1, i2, j1, j2) in enumerate(opcodes):
+            if tag == "equal":
+                continue
+            old_block = before[i1:i2]
+            new_block = after[j1:j2]
+            equal_before: list[str] = []
+            if index > 0 and opcodes[index - 1][0] == "equal":
+                prev_i1, prev_i2 = opcodes[index - 1][1], opcodes[index - 1][2]
+                equal_before = before[max(prev_i1, prev_i2 - 2) : prev_i2]
+            equal_after: list[str] = []
+            if index + 1 < len(opcodes) and opcodes[index + 1][0] == "equal":
+                next_i1, next_i2 = opcodes[index + 1][1], opcodes[index + 1][2]
+                equal_after = before[next_i1 : min(next_i2, next_i1 + 2)]
+            position: int | None = None
+            for context_size in (2, 1, 0):
+                if context_size == 0 and not old_block:
+                    continue
+                prefix = equal_before[-context_size:] if context_size else []
+                suffix = equal_after[:context_size] if context_size else []
+                pattern = [*prefix, *old_block, *suffix]
+                matches = [
+                    start
+                    for start in range(len(current) - len(pattern) + 1)
+                    if current[start : start + len(pattern)] == pattern
+                ]
+                if len(matches) == 1:
+                    position = matches[0] + len(prefix)
+                    break
+            if position is None:
+                raise SpliceConflictError("A full-snapshot transform edit cannot be rebased onto changed YAML")
+            hunks.append((position, old_block, new_block))
+        for position, old_block, new_block in sorted(hunks, key=lambda hunk: hunk[0], reverse=True):
+            if current[position : position + len(old_block)] != old_block:
+                raise SpliceConflictError("A full-snapshot transform edit cannot be rebased onto changed YAML")
+            current[position : position + len(old_block)] = new_block
+        return "".join(current)
+
+    def _apply_replay_edit(
+        self,
+        current_yaml: str,
+        edit: TransformNodeEdit,
+        indent_depth: int,
+    ) -> str:
+        """Replay one transform node edit against the current YAML.
+
+        The stored snapshot is returned only when the current YAML exactly
+        matches the recorded base. Mutator-based edits are replayed onto
+        the current YAML state; parse errors and mutator exceptions raise
+        ``SpliceConflictError`` rather than falling back to the snapshot.
+
+        Args:
+            current_yaml: YAML state before this edit.
+            edit: Recorded edit snapshots and replay callbacks.
+            indent_depth: Indentation depth expected by the node.
+
+        Returns:
+            YAML state after applying the edit.
+
+        Raises:
+            SpliceConflictError: When the edit cannot be replayed against
+                the current YAML state.
+        """
+        if current_yaml == edit.before_yaml:
+            return edit.after_yaml
+        if edit.mutators:
+            fragment = _load_fragment(current_yaml, indent_depth)
+            if fragment is not None:
+                try:
+                    for mutate in edit.mutators:
+                        mutate(fragment.task)
+                except Exception as exc:  # noqa: BLE001
+                    raise SpliceConflictError(
+                        "A transform edit cannot be replayed against the current YAML state"
+                    ) from exc
+                return fragment.dump()
+            raise SpliceConflictError("A transform edit base YAML could not be parsed")
+        raise SpliceConflictError("A full-snapshot transform edit cannot be replayed against a changed YAML base")
+
+    def _replay_group_subset(
+        self,
+        touching: list[TransformGroup],
+        node_id: str,
+        group_ids: set[int],
+        base_text: str,
+        indent_depth: int,
+    ) -> str:
+        """Replay selected transform groups for one node in creation order.
+
+        Args:
+            touching: Ordered transform groups that edit ``node_id``.
+            node_id: Node identifier being replayed.
+            group_ids: Transform group identifiers to apply.
+            base_text: YAML state before the first group.
+            indent_depth: Indentation depth expected by the node.
+
+        Returns:
+            YAML state after applying the selected groups.
+        """
+        state = base_text
+        for group in touching:
+            if group.group_id in group_ids:
+                state = self._replay_approval_edit(state, group.edits[node_id], indent_depth)
+        return state
+
+    def _replay_approval_edit(
+        self,
+        current_yaml: str,
+        edit: TransformNodeEdit,
+        indent_depth: int,
+    ) -> str:
+        """Replay a node edit during approval, rebasing full snapshots.
+
+        Args:
+            current_yaml: YAML state before this edit.
+            edit: Recorded edit snapshots and replay callbacks.
+            indent_depth: Indentation depth expected by the node.
+
+        Returns:
+            YAML state after applying the edit.
+        """
+        if edit.mutators:
+            return self._apply_replay_edit(current_yaml, edit, indent_depth)
+        return self._rebase_full_snapshot(current_yaml, edit)
+
+    def _sync_node_after_group_replay(
+        self,
+        node_id: str,
+        base_yaml: str,
+        working_yaml: str,
+        approved_yaml: str,
+    ) -> bool:
+        """Update progression and fields after replaying group decisions.
+
+        The approved YAML used for source splicing excludes undecided
+        groups; the working YAML keeps accepted and undecided changes for
+        subsequent replay.
+
+        Args:
+            node_id: Graph node identifier.
+            base_yaml: State immediately before the earliest remaining group.
+            working_yaml: Resulting YAML after applying non-rejected groups.
+            approved_yaml: Resulting YAML after applying accepted groups only.
+
+        Returns:
+            True when the node's content changed.
+        """
+        node = self.get_node(node_id)
+        if node is None:
+            return False
+        before_yaml = node.yaml_lines
+        before_progression = list(node.progression)
+        progression = node.progression
+        anchor_index = next(
+            (index for index in range(len(progression) - 1, -1, -1) if progression[index].yaml_lines == base_yaml),
+            None,
+        )
+        if anchor_index is not None:
+            prefix = list(progression[: anchor_index + 1])
+        else:
+            pass_number = progression[0].pass_number if progression else 0
+            base_state = NodeState(
+                id=f"{node.node_id}@0",
+                pass_number=pass_number,
+                phase="scanned",
+                yaml_lines=base_yaml,
+                content_hash=_content_hash(base_yaml),
+                timestamp=datetime.now(UTC).isoformat(),
+                approved=False,
+                source="",
+            )
+            prefix = [base_state]
+        pass_number = progression[-1].pass_number if progression else 0
+        new_states: list[NodeState] = []
+        if approved_yaml != base_yaml:
+            new_states.append(
+                NodeState(
+                    id=f"{node.node_id}@{len(prefix)}",
+                    pass_number=pass_number,
+                    phase="transformed",
+                    yaml_lines=approved_yaml,
+                    content_hash=_content_hash(approved_yaml),
+                    timestamp=datetime.now(UTC).isoformat(),
+                    approved=True,
+                    source="deterministic",
+                )
+            )
+        if working_yaml != approved_yaml:
+            new_states.append(
+                NodeState(
+                    id=f"{node.node_id}@{len(prefix) + len(new_states)}",
+                    pass_number=pass_number,
+                    phase="transformed",
+                    yaml_lines=working_yaml,
+                    content_hash=_content_hash(working_yaml),
+                    timestamp=datetime.now(UTC).isoformat(),
+                    approved=False,
+                    source="deterministic",
+                )
+            )
+        node.progression[:] = [*prefix, *new_states]
+        node.state = node.progression[-1]
+        matching_state = next(
+            (state for state in reversed(node.progression) if state.yaml_lines == working_yaml),
+            None,
+        )
+        if matching_state is not None:
+            _restore_node_state(node, matching_state)
+        else:
+            node.update_from_yaml(working_yaml)
+        if node.yaml_lines != before_yaml or node.progression != before_progression:
+            self._dirty_nodes.add(node_id)
+            self._mark_content_changed()
+            return True
+        return False
+
+    def _reject_single_node(self, node_id: str) -> bool:
+        """Reject unapproved progression entries on a single node.
+
+        Args:
+            node_id: Graph node identifier.
+
+        Returns:
+            True if any entries were removed or violations declined.
         """
         node = self.get_node(node_id)
         if node is None:
@@ -1569,15 +2678,19 @@ class ContentGraph:
         self.decline_pending_review(node_id)
         node.progression[:] = restored_entries
         node.state = restored
+        self._mark_content_changed()
         return True
 
     async def apply_transform(
         self,
         node_id: str,
-        transform_fn: Callable[[_CommentedMap, ViolationDict], bool | Awaitable[bool]],
+        transform_fn: (
+            Callable[[_CommentedMap, ViolationDict], bool | Awaitable[bool]]
+            | Callable[[_CommentedMap, ViolationDict, TransformEditContext], bool | Awaitable[bool]]
+        ),
         violation: ViolationDict,
     ) -> bool:
-        """Apply a node-level transform via an ephemeral CommentedMap.
+        """Apply a graph-aware node transform via an ephemeral CommentedMap.
 
         Parses ``node.yaml_lines`` into a ruamel ``CommentedMap``,
         invokes the transform, serializes the result back into
@@ -1586,12 +2699,17 @@ class ContentGraph:
 
         Supports both sync and async transform functions.  Sync
         functions (deterministic transforms) are called directly;
-        async functions (e.g. AI transforms) are awaited.
+        async functions (e.g. AI transforms) are awaited.  Transforms that
+        declare a third positional parameter receive a
+        ``TransformEditContext`` for transactional edits to related
+        graph nodes.
 
         Args:
             node_id: Graph node identifier.
-            transform_fn: ``(CommentedMap, ViolationDict) -> bool``
-                or ``async (CommentedMap, ViolationDict) -> bool``.
+            transform_fn: ``(CommentedMap, ViolationDict) -> bool``,
+                ``async (CommentedMap, ViolationDict) -> bool``, or a
+                context-aware variant accepting ``TransformEditContext`` as
+                its third positional parameter.
             violation: Violation dict passed to the transform.
 
         Returns:
@@ -1687,42 +2805,93 @@ class ContentGraph:
         if module_defaults_update_only:
             transform_violation["_module_defaults_update_only"] = True
 
-        result = transform_fn(task, transform_violation)
-        applied = await result if inspect.isawaitable(result) else result
-        if not applied:
-            return False
+        owner_before = node.yaml_lines
 
-        if anchored_keys:
-            for key in anchored_keys:
-                if key not in anchored_before or key not in task:
-                    return False
-                if type(anchored_before[key]) is not type(task[key]) or anchored_before[key] != task[key]:
-                    return False
+        def _postprocess_after_transform() -> tuple[str, dict[str, object] | None] | None:
+            if anchored_keys:
+                for key in anchored_keys:
+                    if key not in anchored_before or key not in task:
+                        return None
+                    if type(anchored_before[key]) is not type(task[key]) or anchored_before[key] != task[key]:
+                        return None
+            if before_task is not None:
+                changes = _top_level_scalar_changes(before_task, task)
+                if changes is None:
+                    return None
+                patched = _patch_top_level_scalars(node.yaml_lines, changes, yaml)
+                if patched is None:
+                    return None
+                return patched, changes
+            if wrapper_seq is not None:
+                _preserve_named_anchors(wrapper_seq)
+                text = yaml.dumps(wrapper_seq)
+            else:
+                _preserve_named_anchors(task)
+                text = yaml.dumps(task)
+            if node.indent_depth and _detect_indent(text) != node.indent_depth:
+                text = _reindent(text, node.indent_depth)
+            return text, None
 
-        if before_task is not None:
-            changes = _top_level_scalar_changes(before_task, task)
-            if changes is None:
+        def _apply_postprocessed_text(postprocessed: tuple[str, dict[str, object] | None]) -> str:
+            new_text, scalar_changes = postprocessed
+            if scalar_changes is not None:
+                node.yaml_lines = new_text
+                _apply_top_level_scalar_changes(node, scalar_changes)
+                self._dirty_nodes.add(node_id)
+                self._mark_content_changed()
+            else:
+                node.update_from_yaml(new_text)
+                self._dirty_nodes.add(node_id)
+                self._mark_content_changed()
+            return new_text
+
+        if _accepts_transform_context(transform_fn):
+            session = TransformEditContext(self, node_id, task, owner_before)
+            contextual = cast(
+                "Callable[[_CommentedMap, ViolationDict, TransformEditContext], bool | Awaitable[bool]]",
+                transform_fn,
+            )
+            context_result = contextual(task, transform_violation, session)
+            if inspect.isawaitable(context_result):
+                context_applied = await context_result
+            else:
+                context_applied = context_result
+            if not context_applied:
                 return False
-            new_text = _patch_top_level_scalars(node.yaml_lines, changes, yaml)
-            if new_text is None:
+            postprocessed = _postprocess_after_transform()
+            if postprocessed is None:
                 return False
-            node.yaml_lines = new_text
-            _apply_top_level_scalar_changes(node, changes)
-            self._dirty_nodes.add(node_id)
+            new_text = _apply_postprocessed_text(postprocessed)
+            session.commit(new_text)
             return True
 
-        if wrapper_seq is not None:
-            _preserve_named_anchors(wrapper_seq)
-            new_text = yaml.dumps(wrapper_seq)
+        plain = cast("Callable[[_CommentedMap, ViolationDict], bool | Awaitable[bool]]", transform_fn)
+        result = plain(task, transform_violation)
+        if inspect.isawaitable(result):
+            plain_applied = await result
         else:
-            _preserve_named_anchors(task)
-            new_text = yaml.dumps(task)
+            plain_applied = result
+        if not plain_applied:
+            return False
+        postprocessed = _postprocess_after_transform()
+        if postprocessed is None:
+            return False
+        new_text = _apply_postprocessed_text(postprocessed)
+        mutators: tuple[Callable[[_CommentedMap], bool], ...] = ()
+        if not inspect.isawaitable(result):
 
-        if node.indent_depth and _detect_indent(new_text) != node.indent_depth:
-            new_text = _reindent(new_text, node.indent_depth)
+            def _mutator(
+                mapping: _CommentedMap,
+                _fn: Callable[[_CommentedMap, ViolationDict], bool | Awaitable[bool]] = plain,
+                _violation: ViolationDict = violation,
+            ) -> bool:
+                return bool(_fn(mapping, _violation))
 
-        node.update_from_yaml(new_text)
-        self._dirty_nodes.add(node_id)
+            mutators = (_mutator,)
+        self.register_transform_edits(
+            node_id,
+            {node_id: TransformNodeEdit(owner_before, new_text, mutators)},
+        )
         return True
 
     # -- Edge operations ----------------------------------------------------
@@ -2360,6 +3529,289 @@ _CONTENT_NODE_SIMPLE_FIELDS: tuple[str, ...] = (
     "module_functions_without_return_type",
     "collections_in_play",
 )
+
+
+class _YAMLWriter(Protocol):
+    """Minimal serializer protocol for ruamel YAML fragments."""
+
+    def dumps(self, data: object) -> str:
+        """Serialize parsed YAML data back to text.
+
+        Args:
+            data: Parsed YAML node.
+
+        Returns:
+            Serialized YAML text.
+        """
+        ...
+
+
+class _YAMLFragment:
+    """Parsed node fragment that round-trips back to indentation-matched YAML."""
+
+    def __init__(
+        self,
+        task: _CommentedMap,
+        wrapper_seq: _CommentedSeq | None,
+        writer: _YAMLWriter,
+        indent_depth: int,
+    ) -> None:
+        """Store the parsed fragment and its writer.
+
+        Args:
+            task: Task/play mapping inside the fragment.
+            wrapper_seq: Single-element sequence wrapper when present.
+            writer: Round-trip YAML serializer.
+            indent_depth: Indentation depth expected by the owning node.
+        """
+        self.task = task
+        self._wrapper_seq = wrapper_seq
+        self._writer = writer
+        self._indent_depth = indent_depth
+
+    def dump(self) -> str:
+        """Serialize the fragment back to YAML at the node's indentation.
+
+        Returns:
+            Serialized YAML fragment text.
+        """
+        data: object = self._wrapper_seq if self._wrapper_seq is not None else self.task
+        text = self._writer.dumps(data)
+        if self._indent_depth and _detect_indent(text) != self._indent_depth:
+            text = _reindent(text, self._indent_depth)
+        return text
+
+
+def _load_fragment(yaml_lines: str, indent_depth: int) -> _YAMLFragment | None:
+    """Parse a single-node YAML fragment with ruamel round-trip.
+
+    Args:
+        yaml_lines: Raw YAML text for a graph node.
+        indent_depth: Indentation depth expected by the owning node.
+
+    Returns:
+        Parsed fragment, or ``None`` when the text is not a single mapping.
+    """
+    from ruamel.yaml.comments import CommentedMap, CommentedSeq  # noqa: PLC0415
+
+    from apme_engine.engine.yaml_utils import FormattedYAML  # noqa: PLC0415
+
+    frag_config = dict(FormattedYAML.default_config)
+    frag_config["explicit_start"] = False
+    yaml = FormattedYAML(
+        typ="rt",
+        pure=True,
+        version=(1, 1),
+        config=frag_config,  # type: ignore[arg-type]
+    )
+    try:
+        data = yaml.load(yaml_lines)
+    except Exception:  # noqa: BLE001
+        return None
+
+    task: CommentedMap | None = None
+    wrapper_seq: CommentedSeq | None = None
+    if isinstance(data, CommentedSeq) and len(data) == 1 and isinstance(data[0], CommentedMap):
+        task = data[0]
+        wrapper_seq = data
+    elif isinstance(data, CommentedMap):
+        task = data
+    if task is None:
+        return None
+    return _YAMLFragment(task, wrapper_seq, cast(_YAMLWriter, yaml), indent_depth)
+
+
+def _accepts_transform_context(
+    transform_fn: (
+        Callable[[_CommentedMap, ViolationDict], object]
+        | Callable[[_CommentedMap, ViolationDict, TransformEditContext], object]
+    ),
+) -> bool:
+    """Return whether a transform callable accepts a third positional argument.
+
+    Args:
+        transform_fn: Callable passed to :meth:`ContentGraph.apply_transform`.
+
+    Returns:
+        True when the callable declares at least three positional parameters.
+    """
+    try:
+        parameters = inspect.signature(transform_fn).parameters.values()
+    except (TypeError, ValueError):
+        return False
+    positional = [
+        param
+        for param in parameters
+        if param.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+    ]
+    return len(positional) >= 3
+
+
+class TransformEditContext:
+    """Transactional edit context for transforms that update related nodes.
+
+    This is a lightweight Tier-1 plumbing context, not the full ADR-044
+    ``TransformSession`` approval/ChangeSet model. It gives a transform
+    read access to the graph and a staged edit API; staged YAML edits are
+    committed only after the owning transform returns ``True``. Returning
+    ``False`` discards them so a partially corrected fix never mutates the
+    graph. Related nodes are rejected if their scope is not ``OWNED``.
+    """
+
+    def __init__(
+        self,
+        graph: ContentGraph,
+        node_id: str,
+        task: _CommentedMap,
+        owner_before_yaml: str,
+    ) -> None:
+        """Create a context for one transform invocation.
+
+        Args:
+            graph: Graph containing the node being transformed.
+            node_id: Node identifier passed to :meth:`ContentGraph.apply_transform`.
+            task: Ephemeral CommentedMap parsed from the target node.
+            owner_before_yaml: Target node YAML before this transform.
+        """
+        self._graph = graph
+        self._node_id = node_id
+        self._task = task
+        self._owner_before = owner_before_yaml
+        self._staged: dict[str, str] = {}
+        self._before: dict[str, str] = {}
+        self._mutators: dict[str, list[Callable[[_CommentedMap], bool]]] = {}
+        self._allowed_node_ids: frozenset[str] | None = None
+        self._commit_callbacks: list[Callable[[], None]] = []
+        self._dependencies: set[int] = set()
+
+    @property
+    def graph(self) -> ContentGraph:
+        """Return the graph for read-only queries.
+
+        Returns:
+            The graph being transformed.
+        """
+        return self._graph
+
+    @property
+    def node_id(self) -> str:
+        """Return the identifier of the node currently being transformed.
+
+        Returns:
+            Target graph node identifier.
+        """
+        return self._node_id
+
+    def restrict_to(self, node_ids: Iterable[str]) -> None:
+        """Restrict subsequent edits to the given node IDs plus the target node.
+
+        Args:
+            node_ids: Node IDs the transform is allowed to edit.
+        """
+        self._allowed_node_ids = frozenset(node_ids) | {self._node_id}
+
+    def add_commit_callback(self, callback: Callable[[], None]) -> None:
+        """Register a callback to run after staged edits commit.
+
+        Args:
+            callback: Zero-argument callable invoked after graph mutations
+                and transform-group registration complete.
+        """
+        self._commit_callbacks.append(callback)
+
+    def depend_on_group(self, group_id: int) -> None:
+        """Declare that this transform depends on an earlier pending group.
+
+        Args:
+            group_id: Earlier transform group identifier.
+        """
+        self._dependencies.add(group_id)
+
+    def modify_node(self, node_id: str, edit_fn: Callable[[_CommentedMap], bool]) -> bool:
+        """Stage an edit to a related node, or edit the current node in place.
+
+        Edits are serialized with ruamel round-trip YAML and only applied to
+        graph nodes when the transform succeeds and the context commits.
+        Multiple edits to the same related node compose on the already-staged
+        YAML. Referenced (non-OWNED) nodes are never modified.
+
+        Args:
+            node_id: Graph node to modify.
+            edit_fn: Mutator receiving the node's CommentedMap and returning
+                whether it changed the mapping.
+
+        Returns:
+            True when the edit changed the node's YAML (or current mapping).
+        """
+        if self._allowed_node_ids is not None and node_id not in self._allowed_node_ids:
+            return False
+        if node_id == self._node_id:
+            current = self._graph.get_node(node_id)
+            if current is None or current.scope != NodeScope.OWNED:
+                return False
+            changed = edit_fn(self._task)
+            if changed:
+                self._mutators.setdefault(node_id, []).append(edit_fn)
+            return changed
+
+        node = self._graph.get_node(node_id)
+        if node is None or not node.yaml_lines or node.scope != NodeScope.OWNED:
+            return False
+
+        source_text = self._staged.get(node_id, node.yaml_lines)
+        self._before.setdefault(node_id, node.yaml_lines)
+        fragment = _load_fragment(source_text, node.indent_depth)
+        if fragment is None or not edit_fn(fragment.task):
+            return False
+
+        new_text = fragment.dump()
+        if new_text == source_text:
+            return False
+        if new_text == node.yaml_lines:
+            self._staged.pop(node_id, None)
+            self._before.pop(node_id, None)
+            self._mutators.pop(node_id, None)
+            return False
+        self._staged[node_id] = new_text
+        self._mutators.setdefault(node_id, []).append(edit_fn)
+        return True
+
+    def commit(self, owner_after_yaml: str) -> None:
+        """Apply staged edits atomically and record replayable edit snapshots.
+
+        Args:
+            owner_after_yaml: Target node YAML after this transform.
+        """
+        edits: dict[str, TransformNodeEdit] = {}
+        owner_mutators = tuple(self._mutators.get(self._node_id, ()))
+        if owner_after_yaml != self._owner_before or owner_mutators:
+            edits[self._node_id] = TransformNodeEdit(
+                self._owner_before,
+                owner_after_yaml,
+                owner_mutators,
+            )
+        for node_id, text in self._staged.items():
+            node = self._graph.get_node(node_id)
+            if node is not None:
+                if not node.progression:
+                    node.record_state(0, "scanned")
+                node.update_from_yaml(text)
+                self._graph._dirty_nodes.add(node_id)  # noqa: SLF001
+            edits[node_id] = TransformNodeEdit(
+                self._before.get(node_id, node.yaml_lines if node is not None else ""),
+                text,
+                tuple(self._mutators.get(node_id, ())),
+            )
+        if self._staged:
+            self._graph._mark_content_changed()  # noqa: SLF001
+        if edits:
+            self._graph.register_transform_edits(
+                self._node_id,
+                edits,
+                extra_dependencies=self._dependencies,
+            )
+        for callback in self._commit_callbacks:
+            callback()
 
 
 def _node_state_to_dict(ns: NodeState) -> dict[str, object]:
