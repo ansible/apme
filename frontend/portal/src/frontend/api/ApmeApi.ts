@@ -89,6 +89,7 @@ export interface ApmeApi {
   getProjectByRepoUrl(
     repoUrl: string,
     branch?: string,
+    options?: { checkPublicAccess?: boolean },
   ): Promise<Project | null>;
   getViolations(
     projectId: string,
@@ -370,13 +371,14 @@ export class ApmeApiClient implements ApmeApi {
   async getProjectByRepoUrl(
     repoUrl: string,
     branch?: string,
+    options?: { checkPublicAccess?: boolean },
   ): Promise<Project | null> {
     const branchQuery =
       branch !== undefined && branch !== ""
         ? `&branch=${encodeURIComponent(branch)}`
         : "";
     return this.fetch<Project | null>(
-      `/lookup?repo_url=${encodeURIComponent(repoUrl)}${branchQuery}`,
+      `/lookup?repo_url=${encodeURIComponent(repoUrl)}${branchQuery}${options?.checkPublicAccess ? "&check_public_access=1" : ""}`,
       undefined,
       { notFoundReturnsNull: true },
     );

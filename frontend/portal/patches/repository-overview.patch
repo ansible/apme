@@ -1,0 +1,393 @@
+diff --git a/workspaces/content-management/plugins/automation-content/src/components/GitRepositories/RepositoryDetailsPage.test.tsx b/workspaces/content-management/plugins/automation-content/src/components/GitRepositories/RepositoryDetailsPage.test.tsx
+index 97749bcb51f3f4b1b9b379da206d2f5d1c0b50e8..0974492d6f3f90a89eea43658da9db006d80c2fd 100644
+--- a/workspaces/content-management/plugins/automation-content/src/components/GitRepositories/RepositoryDetailsPage.test.tsx
++++ b/workspaces/content-management/plugins/automation-content/src/components/GitRepositories/RepositoryDetailsPage.test.tsx
+@@ -1,4 +1,4 @@
+-import { screen, fireEvent, waitFor } from '@testing-library/react';
++import { act, screen, fireEvent, waitFor } from '@testing-library/react';
+ import { renderInTestApp, TestApiProvider } from '@backstage/test-utils';
+ import { ThemeProvider, createTheme } from '@material-ui/core/styles';
+ import {
+@@ -8,6 +8,11 @@ import {
+ } from '@backstage/core-plugin-api';
+ import { catalogApiRef } from '@backstage/plugin-catalog-react';
+ import { Entity } from '@backstage/catalog-model';
++import {
++  contributionRegistry,
++  EXTENSION_POINTS,
++} from '@ansible/portal-extension-api';
++import { portalContributionsApiRef } from '@ansible/portal-extension-api/alpha';
+ import { SCM_INTEGRATION_AUTH_FAILED_CODE } from '@ansible/portal-extension-common';
+ import { RepositoryDetailsPage } from './RepositoryDetailsPage';
+
+@@ -114,7 +119,7 @@ describe('RepositoryDetailsPage', () => {
+     });
+   });
+
+-  const renderPage = async () => {
++  const renderPage = async (native = false) => {
+     return renderInTestApp(
+       <TestApiProvider
+         apis={[
+@@ -122,6 +127,14 @@ describe('RepositoryDetailsPage', () => {
+           [discoveryApiRef, mockDiscoveryApi],
+           [fetchApiRef, mockFetchApi],
+           [identityApiRef, mockIdentityApi],
++          ...(native
++            ? [
++                [
++                  portalContributionsApiRef,
++                  { tabs: [], actions: [], cards: [], catalogActions: [] },
++                ] as const,
++              ]
++            : []),
+         ]}
+       >
+         <ThemeProvider theme={theme}>
+@@ -182,6 +195,27 @@ describe('RepositoryDetailsPage', () => {
+     expect(screen.getByText('About')).toBeInTheDocument();
+   });
+
++  it('renders the quality sidebar card above About', async () => {
++    const unregister = contributionRegistry.registerCard(
++      EXTENSION_POINTS.GIT_REPO_DETAIL_CARDS,
++      {
++        id: 'quality-summary',
++        slot: 'overview-right',
++        component: () => <div>Last Scan Status</div>,
++      },
++    );
++    try {
++      await renderPage();
++      const qualityCard = await screen.findByText('Last Scan Status');
++      const about = screen.getByText('About');
++      expect(qualityCard.compareDocumentPosition(about)).toBe(
++        Node.DOCUMENT_POSITION_FOLLOWING,
++      );
++    } finally {
++      act(unregister);
++    }
++  });
++
+   it('switches to CI Activity tab when clicked', async () => {
+     await renderPage();
+
+@@ -210,16 +244,6 @@ describe('RepositoryDetailsPage', () => {
+     });
+   });
+
+-  it('renders View in source button when source URL exists', async () => {
+-    await renderPage();
+-
+-    await waitFor(() => {
+-      expect(
+-        screen.getByRole('button', { name: /View in source/i }),
+-      ).toBeInTheDocument();
+-    });
+-  });
+-
+   it('navigates to catalog when breadcrumb is clicked', async () => {
+     await renderPage();
+
+@@ -586,30 +610,39 @@ describe('RepositoryDetailsPage', () => {
+     mockGlobalFetch.mockRestore();
+   });
+
+-  it('opens source URL in new tab when View in source is clicked', async () => {
+-    const mockOpen = jest
+-      .spyOn(globalThis, 'open')
+-      .mockImplementation(() => null);
+-
+-    await renderPage();
+-
+-    await waitFor(() => {
+-      expect(
+-        screen.getByRole('button', { name: /View in source/i }),
+-      ).toBeInTheDocument();
+-    });
+-
+-    fireEvent.click(screen.getByRole('button', { name: /View in source/i }));
+-
+-    expect(mockOpen).toHaveBeenCalledWith(
+-      'https://github.com/test-org/test-repo',
+-      '_blank',
+-    );
+-
+-    mockOpen.mockRestore();
+-  });
++  it.each([false, true])(
++    'opens View in source from the Actions menu (native contributions: %s)',
++    async native => {
++      const mockOpen = jest
++        .spyOn(globalThis, 'open')
++        .mockImplementation(() => null);
++      try {
++        await renderPage(native);
++        const actions = await screen.findByRole('button', { name: 'Actions' });
++        expect(
++          screen.queryByRole('button', { name: 'View in source' }),
++        ).not.toBeInTheDocument();
++        expect(
++          screen.queryByRole('menuitem', { name: 'View in source' }),
++        ).not.toBeInTheDocument();
++
++        fireEvent.click(actions);
++        fireEvent.click(
++          await screen.findByRole('menuitem', { name: 'View in source' }),
++        );
++
++        expect(mockOpen).toHaveBeenCalledWith(
++          'https://github.com/test-org/test-repo',
++          '_blank',
++        );
++        expect(actions).toHaveAttribute('aria-expanded', 'false');
++      } finally {
++        mockOpen.mockRestore();
++      }
++    },
++  );
+
+-  it('does not render View in source button when no source URL', async () => {
++  it('does not show an empty Actions menu when the source URL is missing', async () => {
+     const entityNoSource: Entity = {
+       apiVersion: 'backstage.io/v1alpha1',
+       kind: 'Component',
+@@ -634,7 +667,7 @@ describe('RepositoryDetailsPage', () => {
+     });
+
+     expect(
+-      screen.queryByRole('button', { name: /View in source/i }),
++      screen.queryByRole('button', { name: 'Actions' }),
+     ).not.toBeInTheDocument();
+   });
+
+diff --git a/workspaces/content-management/plugins/automation-content/src/components/GitRepositories/RepositoryDetailsPage.tsx b/workspaces/content-management/plugins/automation-content/src/components/GitRepositories/RepositoryDetailsPage.tsx
+index 863f815cf744df4a62f557f1371856d139d323cc..02ad68389185005a9544d334a44dc3c8d01c8c48 100644
+--- a/workspaces/content-management/plugins/automation-content/src/components/GitRepositories/RepositoryDetailsPage.tsx
++++ b/workspaces/content-management/plugins/automation-content/src/components/GitRepositories/RepositoryDetailsPage.tsx
+@@ -4,7 +4,15 @@ import {
+ } from '@ansible/portal-extension-host/alpha';
+ import { useCallback, useEffect, useState } from 'react';
+ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+-import { Box, Button, Typography, Tab, Tabs } from '@material-ui/core';
++import {
++  Box,
++  Button,
++  ListItemIcon,
++  MenuItem,
++  Typography,
++  Tab,
++  Tabs,
++} from '@material-ui/core';
+ import { EmptyStateView } from '@ansible/portal-plugin-sdk';
+ import SearchIcon from '@material-ui/icons/Search';
+ import OpenInNewIcon from '@material-ui/icons/OpenInNew';
+@@ -334,10 +342,6 @@ const RepositoryDetailsPageInner = () => {
+     }
+   }, [entity]);
+
+-  const hasSourceUrl = useCallback(() => {
+-    return entity ? Boolean(getSourceUrl(entity)) : false;
+-  }, [entity]);
+-
+   const displayName =
+     (entity?.spec as { repository_name?: string })?.repository_name ??
+     entity?.metadata?.title ??
+@@ -380,6 +384,22 @@ const RepositoryDetailsPageInner = () => {
+     );
+   }
+
++  const renderSourceAction = getSourceUrl(entity)
++    ? (close: () => void) => (
++        <MenuItem
++          onClick={() => {
++            close();
++            handleViewSource();
++          }}
++        >
++          <ListItemIcon style={{ minWidth: 36 }}>
++            <OpenInNewIcon fontSize="small" />
++          </ListItemIcon>
++          <Typography variant="body2">View in source</Typography>
++        </MenuItem>
++      )
++    : undefined;
++
+   return (
+     <Box className={classes.detailsContainer}>
+       <RepositoryBreadcrumbs
+@@ -398,18 +418,6 @@ const RepositoryDetailsPageInner = () => {
+             </Typography>
+           )}
+         </Box>
+-        {hasSourceUrl() && (
+-          <Button
+-            variant="outlined"
+-            color="primary"
+-            endIcon={<OpenInNewIcon />}
+-            onClick={handleViewSource}
+-            className={classes.syncButton}
+-            style={{ whiteSpace: 'nowrap', flexShrink: 0, marginLeft: 24 }}
+-          >
+-            View in source
+-          </Button>
+-        )}
+         {native && (
+           <NativeEntityActionMenu
+             contributions={native}
+@@ -419,9 +427,11 @@ const RepositoryDetailsPageInner = () => {
+                 ?.invalidateCatalogCache();
+               navigate(`${repositoriesPath}/catalog?refresh=true`);
+             }}
+-          />
++          >
++            {renderSourceAction}
++          </NativeEntityActionMenu>
+         )}
+-        {extensionActions.length > 0 && entity && (
++        {!native && (extensionActions.length > 0 || renderSourceAction) && (
+           <>
+             <Button
+               variant="outlined"
+@@ -430,13 +440,15 @@ const RepositoryDetailsPageInner = () => {
+               onClick={e => setActionsAnchorEl(e.currentTarget)}
+               className={classes.syncButton}
+               style={{ whiteSpace: 'nowrap', flexShrink: 0, marginLeft: 8 }}
++              aria-haspopup="menu"
++              aria-expanded={Boolean(actionsAnchorEl)}
+             >
+               Actions
+             </Button>
+             <ExtensionActionMenu
+               anchorEl={actionsAnchorEl}
+               contributions={extensionActions}
+-              entity={entity as Entity}
++              entity={entity}
+               onClose={() => setActionsAnchorEl(null)}
+               onSuccess={result => {
+                 if (
+@@ -451,7 +463,9 @@ const RepositoryDetailsPageInner = () => {
+                   navigate(`${repositoriesPath}/catalog?refresh=true`);
+                 }
+               }}
+-            />
++            >
++              {renderSourceAction?.(() => setActionsAnchorEl(null))}
++            </ExtensionActionMenu>
+           </>
+         )}
+       </Box>
+@@ -503,11 +517,6 @@ const RepositoryDetailsPageInner = () => {
+               ))}
+           </Box>
+           <Box className={classes.detailsRightColumn}>
+-            <RepositoryAboutCard
+-              entity={entity}
+-              onViewSource={handleViewSource}
+-              onNavigateToCollections={() => setTab(2)}
+-            />
+             {extensionCards
+               .filter(c => c.slot !== 'overview-left')
+               .map(c => (
+@@ -517,6 +526,11 @@ const RepositoryDetailsPageInner = () => {
+                   entity={entity as Entity}
+                 />
+               ))}
++            <RepositoryAboutCard
++              entity={entity}
++              onViewSource={handleViewSource}
++              onNavigateToCollections={() => setTab(2)}
++            />
+           </Box>
+         </Box>
+       )}
+diff --git a/workspaces/portal-core/plugins/portal-extension-host/src/ExtensionActionMenu.tsx b/workspaces/portal-core/plugins/portal-extension-host/src/ExtensionActionMenu.tsx
+index 0302350386a3f4f076c37a6ba7cb1f72b3cde19c..724cf9450a2ff4a751665cb94fd8ec360730cbcb 100644
+--- a/workspaces/portal-core/plugins/portal-extension-host/src/ExtensionActionMenu.tsx
++++ b/workspaces/portal-core/plugins/portal-extension-host/src/ExtensionActionMenu.tsx
+@@ -1,4 +1,4 @@
+-import { useState, useRef } from 'react';
++import { useState, useRef, type ReactNode } from 'react';
+ import {
+   Menu,
+   Dialog,
+@@ -19,12 +19,14 @@ export function ExtensionActionMenu({
+   anchorEl,
+   onClose,
+   onSuccess,
++  children,
+ }: Readonly<{
+   contributions: ActionContribution[];
+   entity: Entity;
+   anchorEl: HTMLElement | null;
+   onClose(): void;
+   onSuccess?: (result: unknown) => void;
++  children?: ReactNode;
+ }>) {
+   const [confirmation, setConfirmation] = useState<{
+     contribution: ActionContribution;
+@@ -47,6 +49,7 @@ export function ExtensionActionMenu({
+   return (
+     <>
+       <Menu anchorEl={anchorEl} open={Boolean(anchorEl)} onClose={onClose}>
++        {children}
+         {contributions.map(contribution => (
+           <ExtensionActionMenuItem
+             key={contribution.id}
+diff --git a/workspaces/portal-core/plugins/portal-extension-host/src/nfs/NativeEntityActionMenu.tsx b/workspaces/portal-core/plugins/portal-extension-host/src/nfs/NativeEntityActionMenu.tsx
+index 0614e296a69e86ebd30908c874491416610915bf..d1f3374fb08a7e3045cee32683830aaec01985b1 100644
+--- a/workspaces/portal-core/plugins/portal-extension-host/src/nfs/NativeEntityActionMenu.tsx
++++ b/workspaces/portal-core/plugins/portal-extension-host/src/nfs/NativeEntityActionMenu.tsx
+@@ -1,5 +1,5 @@
+ import { useAvailableContributionActions } from './useAvailableContributionActions';
+-import { useState } from 'react';
++import { useState, type ReactNode } from 'react';
+ import { Button, Menu } from '@material-ui/core';
+ import ArrowDropDownIcon from '@material-ui/icons/ArrowDropDown';
+ import type { useNativeEntityPage } from './useNativeEntityPage';
+@@ -50,14 +50,17 @@ export function NativeEntityActionItems({
+   );
+ }
+
+-/** Standalone menu for surfaces that do not own additional local actions. */
++/** Render contributed actions and optional items supplied by the host page. */
+ export function NativeEntityActionMenu({
+   contributions,
+   onSubjectRemoved,
+-}: ActionItemsProps) {
++  children,
++}: ActionItemsProps &
++  Readonly<{ children?: (close: () => void) => ReactNode }>) {
+   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+   const actions = useAvailableContributionActions(contributions.actions);
+-  if (!actions.length) return null;
++  if (!actions.length && !children) return null;
++  const close = () => setAnchor(null);
+   return (
+     <>
+       <Button
+@@ -65,6 +68,8 @@ export function NativeEntityActionMenu({
+         color="primary"
+         endIcon={<ArrowDropDownIcon />}
+         onClick={event => setAnchor(event.currentTarget)}
++        aria-haspopup="menu"
++        aria-expanded={Boolean(anchor)}
+       >
+         Actions
+       </Button>
+@@ -74,12 +79,13 @@ export function NativeEntityActionMenu({
+         anchorOrigin={{ horizontal: 'right', vertical: 'bottom' }}
+         transformOrigin={{ horizontal: 'right', vertical: 'top' }}
+         open={Boolean(anchor)}
+-        onClose={() => setAnchor(null)}
++        onClose={close}
+       >
++        {children?.(close)}
+         <NativeEntityActionItems
+           contributions={contributions}
+           onSubjectRemoved={onSubjectRemoved}
+-          onClose={() => setAnchor(null)}
++          onClose={close}
+         />
+       </Menu>
+     </>

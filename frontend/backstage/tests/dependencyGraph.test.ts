@@ -1,4 +1,4 @@
-import { dependencyGraph } from "../plugins/backstage-apme/src/components/dependencyGraph";
+import { dependencyGraph } from "../../packages/ui-workflow/src/graph/dependencyGraph";
 import type { ProjectDependencies } from "@apme/client";
 const deps = (dependency_tree: string): ProjectDependencies => ({
   dependency_tree,

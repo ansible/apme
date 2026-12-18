@@ -1,5 +1,12 @@
 import { fixColor, nodeColor, severityColor } from '../shared/colors';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { Button, Badge } from '@backstage/ui';
 import { RuleId } from '../shared/RuleId';
 import type { OperationProposal } from '../types/operation';
@@ -12,13 +19,25 @@ import {
 } from './NodeReviewList';
 import { toggleInFilterSet, type ReviewFilterGroup } from './ReviewFilterBar';
 import { ReviewStepShell } from './ReviewStepShell';
+import { parseViolationLine, renderProposalFindings } from './ProposalFindings';
+import type { AssessFinding } from '../hooks/useProjectOperationState';
 import { ReviewInventoryRow } from './ReviewInventoryRow';
-import { type WorkflowNextConfig } from './WorkflowNextBar';
+import {
+  WorkflowNavigationContext,
+  type WorkflowNextConfig,
+} from './WorkflowNextBar';
+import {
+  findingsForProposal,
+  groupProposalItems,
+  indexFindingsByLocation,
+  proposalLocationKey,
+  proposalLocationRows,
+  type ProposalLocationItem,
+} from './ProposalLocationGroups';
 import {
   SEVERITY_LABELS,
   SEVERITY_ORDER,
   severityClass,
-  severityDisplayLabel,
   severityOrder,
 } from '../shared/severity';
 import {
@@ -91,33 +110,6 @@ function proposalFindingCount(p: OperationProposal): number {
   return Math.max(lines.length, 1);
 }
 
-/** Parse ``[rule|severity]: message`` (or ``[rule]: message``) explanation lines. */
-function parseViolationLine(line: string): {
-  ruleId: string;
-  severity: string;
-  message: string;
-} {
-  const closeMarker = ']:';
-  if (!line.startsWith('[')) {
-    return { ruleId: '', severity: '', message: line };
-  }
-  const closeIdx = line.indexOf(closeMarker);
-  if (closeIdx === -1) {
-    return { ruleId: '', severity: '', message: line };
-  }
-  const header = line.slice(1, closeIdx);
-  const message = line.slice(closeIdx + closeMarker.length).trimStart();
-  const pipeIdx = header.indexOf('|');
-  if (pipeIdx === -1) {
-    return { ruleId: header, severity: '', message };
-  }
-  return {
-    ruleId: header.slice(0, pipeIdx),
-    severity: header.slice(pipeIdx + 1).trim(),
-    message,
-  };
-}
-
 export interface ProposalDraftUpdate {
   proposal_id: string;
   status: 'approved' | 'declined' | 'pending';
@@ -125,6 +117,7 @@ export interface ProposalDraftUpdate {
 
 export interface ProposalReviewPanelProps {
   proposals: OperationProposal[];
+  assessedFindings?: AssessFinding[];
   /** Gate 1 rule-based vs Gate 2 AI — prefer explicit signal from operation state. */
   reviewGate?: ProposalReviewGate;
   /** Operation had AI escalation triage before this review step. */
@@ -166,6 +159,7 @@ function decisionToDraft(d: NodeDecision): ProposalDraftUpdate['status'] {
 
 export function ProposalReviewPanel({
   proposals,
+  assessedFindings,
   reviewGate: reviewGateProp,
   pastAiEscalation = false,
   onApprove,
@@ -174,6 +168,11 @@ export function ProposalReviewPanel({
   scanId,
   onCancel,
 }: ProposalReviewPanelProps) {
+  const groupByLocation = useContext(WorkflowNavigationContext) !== null;
+  const findingsByLocation = useMemo(
+    () => indexFindingsByLocation(assessedFindings),
+    [assessedFindings],
+  );
   const proposed = useMemo(
     () => proposals.filter(isInReviewQueue),
     [proposals],
@@ -272,18 +271,6 @@ export function ProposalReviewPanel({
     return counts;
   }, [actionable]);
 
-  const decisionCounts = useMemo(() => {
-    const counts: Record<DecisionFilter, number> = {
-      pending: 0,
-      accepted: 0,
-      declined: 0,
-    };
-    for (const p of actionable) {
-      counts[effectiveDecision(p.id, decisions)] += 1;
-    }
-    return counts;
-  }, [actionable, decisions]);
-
   const inventory = useMemo(() => {
     const byDecision: Record<
       DecisionFilter,
@@ -294,19 +281,31 @@ export function ProposalReviewPanel({
       declined: { findings: 0, locations: 0 },
     };
     let totalFindings = 0;
+    const locations: Record<DecisionFilter, Set<string>> = {
+      pending: new Set(),
+      accepted: new Set(),
+      declined: new Set(),
+    };
     for (const p of actionable) {
       const findings = proposalFindingCount(p);
       totalFindings += findings;
       const d = effectiveDecision(p.id, decisions);
       byDecision[d].findings += findings;
-      byDecision[d].locations += 1;
+      locations[d].add(groupByLocation ? proposalLocationKey(p) : p.id);
+    }
+    for (const decision of DECISION_FILTER_ORDER) {
+      byDecision[decision].locations = locations[decision].size;
     }
     return {
       totalFindings,
-      totalLocations: actionable.length,
+      totalLocations: new Set([
+        ...locations.pending,
+        ...locations.accepted,
+        ...locations.declined,
+      ]).size,
       ...byDecision,
     };
-  }, [actionable, decisions]);
+  }, [actionable, decisions, groupByLocation]);
 
   useEffect(() => {
     if (gateKey && gateKey !== prevGateKey.current) {
@@ -386,6 +385,7 @@ export function ProposalReviewPanel({
     [actionable, setDecisionForIds],
   );
 
+
   const clearDecisions = useCallback(() => {
     setDecisions(() => {
       const next = new Map<string, NodeDecision>();
@@ -425,7 +425,7 @@ export function ProposalReviewPanel({
     return ids;
   }, [actionable, decisions]);
 
-  const pendingCount = pendingIds.length;
+  const pendingCount = inventory.pending.locations;
 
   const workflowNext = useMemo((): WorkflowNextConfig => {
     // No silent default: every location must be Accept or Decline before Next.
@@ -434,7 +434,7 @@ export function ProposalReviewPanel({
         label: 'Next',
         summary: `${pendingCount} location${
           pendingCount !== 1 ? 's' : ''
-        } still undecided. Accept or Decline each one, then Next unlocks. Accept remaining / Decline remaining only decide currently visible rows — widen filters to reach the rest.`,
+        } still undecided. Accept or decline each one to continue.`,
         onNext: () => onApprove(acceptedIds),
         isDisabled: true,
       };
@@ -462,11 +462,20 @@ export function ProposalReviewPanel({
     };
   }, [acceptedIds, declinedCount, isAiGate, onApprove, pendingCount]);
 
-  const actionableItems: NodeReviewItem[] = useMemo(
+  const actionableItems: ProposalLocationItem[] = useMemo(
     () =>
       actionable.map((p) => {
+        const matched = findingsForProposal(p, findingsByLocation);
+        const findings = renderProposalFindings(
+          p,
+          isAiGate,
+          toggleRuleFilter,
+          matched,
+          groupByLocation,
+        );
+        const count = Math.max(proposalFindingCount(p), matched.length);
         const hasDetail = !!(
-          p.explanation ||
+          findings ||
           p.diff_hunk ||
           p.before_text ||
           p.after_text ||
@@ -475,11 +484,18 @@ export function ProposalReviewPanel({
         return {
           id: p.id,
           title: proposalNodeTitle(p),
+          locationKey: proposalLocationKey(p),
+          ruleLabel: p.rule_id,
           confidence: isAiGate ? p.confidence : undefined,
           hasDetail,
           meta: (
             <>
-              <RuleId ruleId={p.rule_id} onRuleClick={toggleRuleFilter} />
+              {groupByLocation && count > 1 && (
+                <Badge size="small">{count} findings</Badge>
+              )}
+              {isAiGate && (
+                <RuleId ruleId={p.rule_id} onRuleClick={toggleRuleFilter} />
+              )}
               <Badge
                 size="small"
                 style={{ color: fixColor(isAiGate ? 'ai' : 'auto') }}
@@ -496,47 +512,7 @@ export function ProposalReviewPanel({
           ),
           detail: (
             <>
-              {p.explanation && (
-                <div className="apme-assess-findings-detail">
-                  {p.explanation
-                    .split('\n')
-                    .filter(Boolean)
-                    .map((line, i) => {
-                      const { ruleId, severity, message } =
-                        parseViolationLine(line);
-                      const sev = severity || 'info';
-                      return (
-                        <div
-                          key={`${p.id}-desc-${i}`}
-                          className="apme-assess-finding-row"
-                        >
-                          {ruleId ? (
-                            <RuleId
-                              ruleId={ruleId}
-                              onRuleClick={toggleRuleFilter}
-                            />
-                          ) : null}
-                          {(ruleId || severity) && (
-                            <Badge
-                              size="small"
-                              style={{ color: severityColor(severityClass(sev, ruleId)) }}
-                            >
-                              {severityDisplayLabel(sev, ruleId)}
-                            </Badge>
-                          )}
-                          {!isAiGate && (
-                            <Badge size="small" style={{ color: fixColor('auto') }}>
-                              Rule-based fix
-                            </Badge>
-                          )}
-                          <span className="apme-assess-finding-msg">
-                            {message}
-                          </span>
-                        </div>
-                      );
-                    })}
-                </div>
-              )}
+              {findings}
               {(p.diff_hunk || p.before_text || p.after_text) && (
                 <div className="apme-proposal-diff">
                   <DiffView
@@ -562,7 +538,14 @@ export function ProposalReviewPanel({
           ),
         };
       }),
-    [actionable, isAiGate, feedbackEnabled, toggleRuleFilter],
+    [
+      actionable,
+      isAiGate,
+      feedbackEnabled,
+      toggleRuleFilter,
+      findingsByLocation,
+      groupByLocation,
+    ],
   );
 
   const hasNarrowedFilters =
@@ -614,6 +597,38 @@ export function ProposalReviewPanel({
     return pendingIds.filter((id) => visible.has(id));
   }, [filteredActionableItems, pendingIds]);
 
+  const locationGroups = useMemo(
+    () => (groupByLocation ? groupProposalItems(filteredActionableItems) : null),
+    [groupByLocation, filteredActionableItems],
+  );
+  const visibleLocationDecisions = useMemo(() => {
+    const grouped = new Map<string, NodeDecision>();
+    for (const [key, items] of locationGroups ?? []) {
+      const decision = decisions.get(items[0]!.id);
+      if (
+        decision &&
+        items.every((item) => decisions.get(item.id) === decision)
+      ) {
+        grouped.set(key, decision);
+      }
+    }
+    return grouped;
+  }, [decisions, locationGroups]);
+  const visiblePendingCount = locationGroups
+    ? Array.from(locationGroups.values()).filter((items) =>
+        items.some((item) => effectiveDecision(item.id, decisions) === 'pending'),
+      ).length
+    : visiblePendingIds.length;
+
+  const decideLocation = (key: string, decision: NodeDecision) => {
+    const ids = new Set(locationGroups?.get(key)?.map((item) => item.id));
+    const targets = actionable.filter((proposal) => ids.has(proposal.id));
+    setDecisionForIds(
+      [...ids, ...targets.flatMap((proposal) => descendantProposalIds(proposal, actionable))],
+      decision,
+    );
+  };
+
   const acceptRemaining = useCallback(() => {
     setDecisionForIds(visiblePendingIds, 'accepted');
   }, [visiblePendingIds, setDecisionForIds]);
@@ -624,24 +639,29 @@ export function ProposalReviewPanel({
 
   const explanationItems: NodeReviewItem[] = useMemo(
     () =>
-      explanationOnly.map((p) => ({
-        id: p.id,
-        title: proposalNodeTitle(p),
-        hasDetail: !!p.explanation,
-        className: 'apme-proposal-declined',
-        meta: (
-          <>
-            <RuleId ruleId={p.rule_id} />
-            <Badge style={{ color: 'var(--bui-fg-secondary)' }} size="small">
-              No visible diff
-            </Badge>
-          </>
-        ),
-        detail: p.explanation ? (
-          <div className="apme-proposal-explanation">{p.explanation}</div>
-        ) : undefined,
-      })),
-    [explanationOnly],
+      explanationOnly.map((p) => {
+        const detail = isAiGate
+          ? p.explanation && (
+              <div className="apme-proposal-explanation">{p.explanation}</div>
+            )
+          : renderProposalFindings(p, false, toggleRuleFilter);
+        return {
+          id: p.id,
+          title: proposalNodeTitle(p),
+          hasDetail: Boolean(detail),
+          className: 'apme-proposal-declined',
+          meta: (
+            <>
+              {isAiGate && <RuleId ruleId={p.rule_id} />}
+              <Badge style={{ color: 'var(--bui-fg-secondary)' }} size="small">
+                No visible diff
+              </Badge>
+            </>
+          ),
+          detail,
+        };
+      }),
+    [explanationOnly, isAiGate, toggleRuleFilter],
   );
 
   const declinedItems: NodeReviewItem[] = useMemo(
@@ -678,7 +698,7 @@ export function ProposalReviewPanel({
         options: DECISION_FILTER_ORDER.map((d) => ({
           id: d,
           label: DECISION_FILTER_LABELS[d],
-          count: decisionCounts[d],
+          count: inventory[d].locations,
           selected: decisionFilters.has(d),
           onToggle: () =>
             setDecisionFilters((prev) => toggleInFilterSet(prev, d)),
@@ -711,7 +731,7 @@ export function ProposalReviewPanel({
       },
     ],
     [
-      decisionCounts,
+      inventory,
       decisionFilters,
       presentSeverities,
       presentNodeTypes,
@@ -777,15 +797,12 @@ export function ProposalReviewPanel({
         {actionable.length > 0 ? (
           pendingCount > 0 ? (
             <>
-              Every location starts undecided. Next stays disabled until you
-              Accept or Decline each one. Decided rows collapse. Accept
-              remaining / Decline remaining only apply to currently visible rows
-              — widen filters to decide the rest, or Clear to reset and expand
-              again.
+              Bulk actions apply to visible undecided locations. Clear resets
+              your decisions.
             </>
           ) : (
             <>
-              All visible fixes are decided. Next to continue with your accepted
+              All fixes are decided. Select Next to continue with your accepted
               changes.
             </>
           )
@@ -827,18 +844,29 @@ export function ProposalReviewPanel({
         filteredActionableItems.length === 0
           ? undefined
           : {
-              items: filteredActionableItems,
+              items: locationGroups
+                ? proposalLocationRows(locationGroups)
+                : filteredActionableItems,
               ariaLabel: isAiGate ? 'AI proposals' : 'Rule-based fix proposals',
               decisionMode: true,
-              decisions,
-              onDecisionChange: handleDecisionChange,
+              decisions: locationGroups ? visibleLocationDecisions : decisions,
+              onDecisionChange: locationGroups ? decideLocation : handleDecisionChange,
               resetKey: `${gateKey}|${ruleFilters.join(',')}`,
               defaultExpanded: true,
               showExpandControls: true,
               onAcceptRemaining: acceptRemaining,
               onDeclineRemaining: declineRemaining,
-              pendingCount: visiblePendingIds.length,
+              acceptRemainingLabel: hasNarrowedFilters
+                ? 'Accept filtered'
+                : undefined,
+              declineRemainingLabel: hasNarrowedFilters
+                ? 'Decline filtered'
+                : undefined,
+              pendingCount: visiblePendingCount,
               onClearDecisions: clearDecisions,
+              canClearDecisions: filteredActionableItems.some(
+                (item) => effectiveDecision(item.id, decisions) !== 'pending',
+              ),
             }
       }
       afterBody={

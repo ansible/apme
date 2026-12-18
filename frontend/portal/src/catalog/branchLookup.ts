@@ -182,7 +182,8 @@ async function fetchGithubDefaultBranch(
   owner: string,
   repo: string,
   token?: string,
-): Promise<{ defaultBranch?: string; status: number }> {
+  signal?: AbortSignal,
+): Promise<{ defaultBranch?: string; isPublic?: boolean; status: number }> {
   const response = await fetch(
     `${apiBaseUrl}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(
       repo,
@@ -193,16 +194,41 @@ async function fetchGithubDefaultBranch(
         ...authHeaders(token),
       },
       redirect: "manual",
+      signal,
     },
   );
   if (!response.ok) {
     return { status: response.status };
   }
-  const data = (await response.json()) as { default_branch?: string };
+  const data = (await response.json()) as {
+    default_branch?: string;
+    private?: boolean;
+  };
   return {
     status: response.status,
     defaultBranch: data.default_branch?.trim() || undefined,
+    isPublic: data.private === false,
   };
+}
+
+/** Verify public visibility without sending SCM credentials. */
+export async function isPublicGitHubRepository(
+  repoUrl: string,
+): Promise<boolean> {
+  try {
+    const { host, owner, repo } = parseGitRepoUrl(repoUrl);
+    if (host !== "github.com") return false;
+    const result = await fetchGithubDefaultBranch(
+      "https://api.github.com",
+      owner,
+      repo,
+      undefined,
+      AbortSignal.timeout(4000),
+    );
+    return result.isPublic === true;
+  } catch {
+    return false;
+  }
 }
 
 async function githubBranchExists(

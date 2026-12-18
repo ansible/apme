@@ -83,6 +83,12 @@ try {
                         "frontend/packages/ui-workflow/dist/shared/colors",
                     ),
                 ],
+                "@apme/ui-workflow/graph": [
+                    join(
+                        root,
+                        "frontend/packages/ui-workflow/dist/graph/index.d.ts",
+                    ),
+                ],
                 "@apme/backstage-plugin": [
                     join(
                         root,

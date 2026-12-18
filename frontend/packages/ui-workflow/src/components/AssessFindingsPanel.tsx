@@ -39,6 +39,8 @@ import {
 
 export interface AssessFindingsPanelProps {
   findings: AssessFinding[];
+  /** Whether finding cards start expanded. */
+  defaultExpanded?: boolean;
   /**
    * Live Assess CTA. When omitted, the panel is read-only (Activity history).
    */
@@ -328,6 +330,7 @@ function presentNodeTypeOptions(findings: AssessFinding[]): FindingNodeType[] {
 
 export function AssessFindingsPanel({
   findings,
+  defaultExpanded = true,
   onRemediate,
   onCancel,
   remediating,
@@ -674,6 +677,7 @@ export function AssessFindingsPanel({
       <ReviewStepShell
         title={title}
         description={inventoryDescription}
+        detailsLabel={onRemediate ? 'Findings and filters' : undefined}
         onCancel={onCancel}
         next={
           onRemediate
@@ -703,7 +707,7 @@ export function AssessFindingsPanel({
                 items: nodeItems,
                 ariaLabel:
                   view === 'flat' ? 'Findings (flat)' : 'Findings by location',
-                defaultExpanded: true,
+                defaultExpanded,
                 showExpandControls: true,
                 resetKey: `assess-${view}-${filteredFindings.length}-${groups.length}-${sevFilters.size}-${fixFilters.size}-${nodeTypeFilters.size}-${ruleFilters.join(',')}`,
               }

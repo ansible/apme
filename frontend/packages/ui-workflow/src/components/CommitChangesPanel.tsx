@@ -15,6 +15,7 @@ import {
 } from '@backstage/ui';
 import { RiExternalLinkLine } from '@remixicon/react';
 import { WorkflowNextBar } from './WorkflowNextBar';
+import { WorkflowReviewDisclosure } from './WorkflowReviewDisclosure';
 import { toPrFilesDiffUrl } from '../utils/prDiffUrl';
 
 export interface CommitSubmitOptions {
@@ -43,6 +44,8 @@ export interface CommitChangesPanelProps {
   prUrl?: string | null;
   /** Host controls beside the pull request action after a successful push. */
   hostShipActions?: ReactNode;
+  /** Read-only review of the current scan before pushing. */
+  runReview?: ReactNode;
 }
 
 export function CommitChangesPanel({
@@ -55,6 +58,7 @@ export function CommitChangesPanel({
   error,
   prUrl: existingPrUrl,
   hostShipActions,
+  runReview,
 }: CommitChangesPanelProps) {
   const defaultBranch = useMemo(
     () => `apme/remediate-${(scanId ?? 'fix').slice(0, 8)}`,
@@ -108,8 +112,8 @@ export function CommitChangesPanel({
   const submitLabel = createPr ? 'Commit & open PR' : 'Commit & push';
 
   return (
-    <Card style={{ marginBottom: 16 }}>
-      <CardBody>
+    <Card className="apme-workflow-review-card" style={{ marginBottom: 16 }}>
+      <CardBody className="apme-workflow-review-content">
         <div className="apme-review-step-header" style={{ marginBottom: 16 }}>
           <div className="apme-review-step-header__text">
             <h3 style={{ marginTop: 0 }}>{commitHeading}</h3>
@@ -218,6 +222,7 @@ export function CommitChangesPanel({
             </Flex>
           </div>
         )}
+        {runReview && <WorkflowReviewDisclosure>{runReview}</WorkflowReviewDisclosure>}
       </CardBody>
     </Card>
   );

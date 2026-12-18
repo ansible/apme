@@ -39,6 +39,7 @@ import { ApmePortalSettingsStore } from "./apmePortalSettingsStore";
 import { jsonBody } from "./jsonBody";
 import { resolveIntegrationScmToken } from "./resolveIntegrationScmToken";
 import { assertUserScmReadAccess } from "./scmReadAccess";
+import { isPublicGitHubRepository } from "./branchLookup";
 import { proxyProjectOperation } from "./gatewayOperationProxy";
 import { createRequireSettingsManageMiddleware } from "./requireSettingsManage";
 import { createRequireSettingsViewMiddleware } from "./requireSettingsView";
@@ -117,20 +118,24 @@ export async function createRouter(options: RouterOptions): Promise<Router> {
     if (project.has_scm_token) {
       return {};
     }
+    if (manual && purpose === "clone") {
+      const userScmToken = scmReadTokenFromRequest(req);
+      if (!userScmToken && (await isPublicGitHubRepository(project.repo_url))) {
+        return {};
+      }
+      await assertUserScmReadAccess({
+        rootConfig,
+        logger,
+        repoUrl: project.repo_url,
+        token: userScmToken,
+      });
+    }
     const scmToken = await resolveIntegrationScmToken({
       rootConfig,
       logger,
       repoUrl: project.repo_url,
       purpose,
     });
-    if (scmToken && manual && purpose === "clone") {
-      await assertUserScmReadAccess({
-        rootConfig,
-        logger,
-        repoUrl: project.repo_url,
-        token: scmReadTokenFromRequest(req),
-      });
-    }
     return scmToken
       ? {
           scmToken,
@@ -876,6 +881,13 @@ export async function createRouter(options: RouterOptions): Promise<Router> {
         return;
       }
       throw error;
+    }
+    if (req.query.check_public_access === "1" && !project.has_scm_token) {
+      res.json({
+        ...project,
+        public_scm_access: await isPublicGitHubRepository(project.repo_url),
+      });
+      return;
     }
     res.json(project);
   });

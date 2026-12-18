@@ -92,7 +92,13 @@ async def _seed_project_with_manifest(
             )
         )
         db.add(
-            ScanCollection(scan_id="scan-" + project_id, fqcn="community.general", version="8.0.0", source="specified")
+            ScanCollection(
+                scan_id="scan-" + project_id,
+                fqcn="community.general",
+                version="8.0.0",
+                source="specified",
+                repository="community",
+            )
         )
         db.add(
             ScanCollection(scan_id="scan-" + project_id, fqcn="ansible.netcommon", version="6.1.0", source="dependency")
@@ -111,7 +117,9 @@ async def test_report_fix_with_manifest_persists() -> None:
     manifest = common_pb2.ProjectManifest(
         ansible_core_version="2.16.3",
         collections=[
-            common_pb2.CollectionRef(fqcn="community.general", version="8.0.0", source="specified"),
+            common_pb2.CollectionRef(
+                fqcn="community.general", version="8.0.0", source="specified", repository="community"
+            ),
             common_pb2.CollectionRef(fqcn="ansible.netcommon", version="6.1.0", source="dependency"),
         ],
         python_packages=[
@@ -148,6 +156,7 @@ async def test_report_fix_with_manifest_persists() -> None:
         fqcns = {c.fqcn for c in colls}
         assert "community.general" in fqcns
         assert "ansible.netcommon" in fqcns
+        assert {c.fqcn: c.repository for c in colls} == {"community.general": "community", "ansible.netcommon": ""}
 
         p_result = await db.execute(select(ScanPythonPackage).where(ScanPythonPackage.scan_id == "scan-m1"))
         pkgs = list(p_result.scalars().all())
@@ -228,8 +237,10 @@ async def test_project_dependencies_endpoint(client: AsyncClient) -> None:
     data = resp.json()
     assert data["ansible_core_version"] == "2.16.3"
     assert len(data["collections"]) == 2
-    fqcns = {c["fqcn"] for c in data["collections"]}
-    assert "community.general" in fqcns
+    assert {c["fqcn"]: c["repository"] for c in data["collections"]} == {
+        "community.general": "community",
+        "ansible.netcommon": "",
+    }
     assert len(data["python_packages"]) == 2
     assert len(data["requirements_files"]) == 2
     assert "ansible-core v2.16.3" in data["dependency_tree"]

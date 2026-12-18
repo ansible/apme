@@ -688,6 +688,29 @@ describe("catalog-backend-module-apme router" + " (part 2)", () => {
     expect(response.body).toEqual(project);
   });
 
+  it("checks public visibility for the authorized project on a scan lookup", async () => {
+    mockApmeService.getProjectByRepoUrl.mockResolvedValueOnce({
+      id: "proj-main",
+      repo_url: "https://github.com/acme/terrible-playbook",
+      branch: "main",
+      has_scm_token: false,
+    });
+    (global.fetch as jest.Mock)
+      .mockReset()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ private: false })));
+    const response = await request(app).get("/apme/lookup").query({
+      repo_url: "https://github.com/acme/terrible-playbook",
+      branch: "main",
+      check_public_access: "1",
+    });
+    expect(response.status).toBe(200);
+    expect(response.body.public_scm_access).toBe(true);
+    expect(global.fetch).toHaveBeenCalledWith(
+      "https://api.github.com/repos/acme/terrible-playbook",
+      expect.objectContaining({ redirect: "manual" }),
+    );
+  });
+
   it("conceals a project lookup when its catalog resource is inaccessible", async () => {
     mockApmeService.getProjectByRepoUrl.mockResolvedValueOnce({
       id: "private-project",
@@ -698,9 +721,10 @@ describe("catalog-backend-module-apme router" + " (part 2)", () => {
       new NotAllowedError("Repository access denied"),
     );
     const response = await request(app).get(
-      "/apme/lookup?repo_url=https%3A%2F%2Fgithub.com%2Facme%2Fprivate",
+      "/apme/lookup?repo_url=https%3A%2F%2Fgithub.com%2Facme%2Fprivate&check_public_access=1",
     );
     expect(response.status).toBe(404);
     expect(response.body).toEqual({ error: "Project not found" });
+    expect(global.fetch).not.toHaveBeenCalled();
   });
 });

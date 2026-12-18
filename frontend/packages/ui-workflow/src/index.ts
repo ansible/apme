@@ -86,6 +86,10 @@ export type {
 } from './types/operation';
 
 export { AI_MODEL_STORAGE_KEY } from './shared/constants';
+export {
+  collectionInclusion,
+  collectionRepositoryLabel,
+} from './shared/dependencyLabels';
 export { RuleId } from './shared/RuleId';
 export { FeedbackModal, type FeedbackPayload } from './shared/FeedbackModal';
 export {
@@ -110,6 +114,7 @@ export {
 } from './components/DiffView';
 
 export { toPrFilesDiffUrl } from './utils/prDiffUrl';
+export { needsCommitStep } from './remediation/workflowSteps';
 export {
   violationToFinding,
   type FindingSource,

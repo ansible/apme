@@ -25,12 +25,17 @@ import {
 import { configApiRef, useApi, useApiHolder } from "@backstage/core-plugin-api";
 import { scmAuthApiRef } from "@backstage/integration-react";
 import { Progress, ResponseErrorPanel } from "@backstage/core-components";
+import { makeStyles } from "@material-ui/core";
 import { Button, Card, CardBody, Flex, FlexItem } from "@patternfly/react-core";
 import "@patternfly/react-core/dist/styles/base.css";
 import {
   ApmeApiProvider,
   CheckOptionsForm,
+  fetchProjectOperationState,
+  LIVE_OPERATION_STATUSES,
+  needsCommitStep,
   ProjectWorkflowPanel,
+  useApmeApi,
   useProjectWorkflow,
   type ProjectWorkflowController,
 } from "@apme/ui-workflow";
@@ -42,6 +47,7 @@ import { useResolveApmeProject } from "../../hooks/useResolveApmeProject";
 import { useProjectSummary } from "../../hooks/useProjectSummary";
 import { useSyncPatternFlyTheme } from "../../hooks/useSyncPatternFlyTheme";
 import { resolveDefaultAnsibleVersionForScan } from "../../utils/resolveDefaultAnsibleVersionForScan";
+import { resolveRepositoryScanScmToken } from "../../utils/resolveScanScmToken";
 
 /** Until @apme/ui-workflow types include showCollections (ansible/apme#622). */
 type PortalCheckOptionsFormProps = ComponentProps<typeof CheckOptionsForm> & {
@@ -53,6 +59,34 @@ import { resolvePostPushDevSpacesUrl } from "../../utils/resolvePostPushDevSpace
 import { ApmeUnavailable } from "../ApmeUnavailable";
 import { EditInDevSpacesButton } from "../EditInDevSpacesButton";
 import { PreviewLabelRow } from "../PreviewChip";
+
+const useWorkflowStyles = makeStyles((theme) => ({
+  workflow: {
+    "& .apme-operation-wizard .apme-workflow-footer": {
+      backgroundColor: theme.palette.background.paper,
+      backgroundImage: "none",
+      borderColor: theme.palette.divider,
+      boxShadow: "none",
+    },
+    "& .apme-operation-wizard .apme-workflow-review-card": {
+      backgroundColor: theme.palette.background.paper,
+      border: `1px solid ${theme.palette.divider}`,
+      borderRadius: theme.shape.borderRadius,
+    },
+    "& .apme-operation-wizard .apme-workflow-review-content": {
+      paddingInline: theme.spacing(2),
+    },
+    "& .apme-operation-wizard .apme-review-inventory-box": {
+      backgroundColor: theme.palette.background.default,
+    },
+    "& .apme-progress-track": {
+      backgroundColor: theme.palette.action.selected,
+    },
+    "& .apme-progress-fill, & .apme-progress-activity": {
+      backgroundColor: theme.palette.primary.main,
+    },
+  },
+}));
 
 export interface ApmeEntityTabProps {
   /** Reserved — fleet drill-down targets Quality activity, not this tab. */
@@ -68,7 +102,9 @@ export interface ApmeEntityTabProps {
  * ``sessionTabVisible``).
  */
 function WorkflowBody({ projectId }: Readonly<{ projectId: string }>) {
+  const classes = useWorkflowStyles();
   const apmeApi = useApi(apmeApiRef);
+  const workflowApi = useApmeApi();
   const configApi = useApi(configApiRef);
   const portalAiEnabled = useApmeAiEnabled();
   const [ansibleVersion, setAnsibleVersion] = useState("");
@@ -76,6 +112,7 @@ function WorkflowBody({ projectId }: Readonly<{ projectId: string }>) {
   const [enableAi, setEnableAi] = useState(portalAiEnabled);
   const [autoApplyTier1, setAutoApplyTier1] = useState(false);
   const [starting, setStarting] = useState(false);
+  const [canResume, setCanResume] = useState(false);
   /** Remediation branch captured from the last successful createPR/push. */
   const [pushedBranchName, setPushedBranchName] = useState<string | null>(null);
 
@@ -119,7 +156,34 @@ function WorkflowBody({ projectId }: Readonly<{ projectId: string }>) {
     getAiModel,
   });
 
-  const { sessionTabVisible, isRunning, startScan, cancel, dismiss } = workflow;
+  const {
+    sessionTabVisible,
+    isRunning,
+    startScan,
+    cancel,
+    dismiss,
+    resumeSession,
+  } = workflow;
+
+  useEffect(() => {
+    setCanResume(false);
+    if (sessionTabVisible) return undefined;
+
+    const controller = new AbortController();
+    void fetchProjectOperationState(projectId, workflowApi, controller.signal)
+      .then((operation) => {
+        if (!controller.signal.aborted && operation) {
+          setCanResume(
+            LIVE_OPERATION_STATUSES.has(operation.status) ||
+              (operation.status === "completed" && needsCommitStep(operation)),
+          );
+        }
+      })
+      .catch(() => {
+        // A failed resume lookup should leave the scan form usable.
+      });
+    return () => controller.abort();
+  }, [projectId, sessionTabVisible, workflowApi]);
 
   const createPRWithCapture = useCallback(
     async (options?: Parameters<ProjectWorkflowController["createPR"]>[0]) => {
@@ -181,12 +245,15 @@ function WorkflowBody({ projectId }: Readonly<{ projectId: string }>) {
 
   if (sessionTabVisible) {
     return (
-      <ProjectWorkflowPanel
-        workflow={workflowForPanel}
-        enableAi={portalAiEnabled && enableAi}
-        feedbackEnabled={false}
-        hostShipActions={hostShipActions}
-      />
+      <div className={classes.workflow}>
+        <ProjectWorkflowPanel
+          workflow={workflowForPanel}
+          enableAi={portalAiEnabled && enableAi}
+          feedbackEnabled={false}
+          hostShipActions={hostShipActions}
+          wizardNavigation
+        />
+      </div>
     );
   }
 
@@ -269,6 +336,15 @@ function WorkflowBody({ projectId }: Readonly<{ projectId: string }>) {
             >
               Scan
             </Button>
+            {canResume && (
+              <Button
+                variant="secondary"
+                isDisabled={starting}
+                onClick={resumeSession}
+              >
+                Resume workflow
+              </Button>
+            )}
             {isRunning ? (
               <Button variant="link" onClick={() => void cancel()}>
                 Cancel
@@ -290,11 +366,13 @@ export const ApmeEntityTab = (_props: ApmeEntityTabProps) => {
   useSyncPatternFlyTheme();
 
   const apiHolder = useApiHolder();
+  const apmeApi = useApi(apmeApiRef);
   const scmAuthApi = apiHolder.get(scmAuthApiRef);
   const {
     adapter,
     projectId,
     repoUrl,
+    branch,
     manualRegistration,
     hasScmToken,
     error,
@@ -302,13 +380,7 @@ export const ApmeEntityTab = (_props: ApmeEntityTabProps) => {
   } = useResolveApmeProject();
 
   const portalAdapter = useMemo(() => {
-    if (
-      !adapter ||
-      !scmAuthApi ||
-      !repoUrl ||
-      !manualRegistration ||
-      hasScmToken
-    ) {
+    if (!adapter || !repoUrl || !manualRegistration || hasScmToken) {
       return adapter;
     }
     return {
@@ -325,23 +397,30 @@ export const ApmeEntityTab = (_props: ApmeEntityTabProps) => {
           (init?.method ?? "GET").toUpperCase() === "POST" &&
           path.endsWith("/operation")
         ) {
-          const credentials = await scmAuthApi.getCredentials({
-            url: repoUrl,
-          });
-          const token = credentials.token?.trim();
-          if (!token) {
-            throw new Error(
-              "SCM read access is required to scan this repository",
-            );
+          const token = await resolveRepositoryScanScmToken(
+            repoUrl,
+            branch,
+            apmeApi,
+            scmAuthApi,
+          );
+          if (token) {
+            const headers = new Headers(init?.headers);
+            headers.set("X-SCM-Token", token);
+            return adapter.fetch(input, { ...init, headers });
           }
-          const headers = new Headers(init?.headers as HeadersInit | undefined);
-          headers.set("X-SCM-Token", token);
-          return adapter.fetch(input, { ...init, headers });
         }
         return adapter.fetch(input, init);
       },
     };
-  }, [adapter, scmAuthApi, repoUrl, manualRegistration, hasScmToken]);
+  }, [
+    adapter,
+    apmeApi,
+    scmAuthApi,
+    repoUrl,
+    branch,
+    manualRegistration,
+    hasScmToken,
+  ]);
 
   if (unavailable) {
     return <ApmeUnavailable />;
@@ -355,7 +434,7 @@ export const ApmeEntityTab = (_props: ApmeEntityTabProps) => {
 
   return (
     <ApmeApiProvider adapter={portalAdapter}>
-      <WorkflowBody projectId={projectId} />
+      <WorkflowBody key={projectId} projectId={projectId} />
     </ApmeApiProvider>
   );
 };

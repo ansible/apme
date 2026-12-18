@@ -70,14 +70,16 @@ describe("getFixTypeColorTokens", () => {
 });
 
 describe("getDependencySourceTokens", () => {
-  it("includes learned and dependency source keys", () => {
-    const light = getDependencySourceTokens("light");
-    expect(light.learned.text).toBe(
-      getFixTypeColorTokens("light").auto.inlineText,
-    );
-    expect(getDependencySourceTokens("dark").learned.text).toBe(
-      getFixTypeColorTokens("dark").auto.inlineText,
-    );
+  it("uses orange for Detected, green for Declared, and blue for Dependency", () => {
+    for (const mode of ["light", "dark"] as const) {
+      const tokens = getDependencySourceTokens(mode);
+      const severity = getSeverityColorTokens(mode);
+      expect(tokens.learned.text).toBe(severity.high.inlineText);
+      expect(tokens.specified.text).toBe(
+        getFixTypeColorTokens(mode).auto.inlineText,
+      );
+      expect(tokens.dependency.text).toBe(severity.low.inlineText);
+    }
   });
 });
 

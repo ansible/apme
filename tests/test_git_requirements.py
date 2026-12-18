@@ -275,7 +275,9 @@ def test_git_and_galaxy_wheels_share_a_dependency_resolver(tmp_path: Path, monke
         ("custom", "2.0.0", {}),
     ):
         filename, content = collection_to_wheel(
-            {"namespace": "demo", "name": name, "version": version, "dependencies": dependencies}, {}
+            {"namespace": "demo", "name": name, "version": version, "dependencies": dependencies},
+            {},
+            repository="validated" if name == "common" else "",
         )
         package_path = index / "simple-local" / f"ansible-collection-demo-{name}"
         package_path.mkdir(parents=True)
@@ -305,6 +307,10 @@ def test_git_and_galaxy_wheels_share_a_dependency_resolver(tmp_path: Path, monke
     collection = venv_module._venv_site_packages(venv_root) / "ansible_collections/demo/custom"
     assert (collection / "plugins/modules/example.py").read_bytes() == b"# Git snapshot"
     assert (collection / "requirements.txt").read_bytes() == b"git-private-package==1.0.0\n"
+    assert venv_module.list_collection_repositories(venv_root) == {
+        ("demo.custom", "1.2.3"): "git",
+        ("demo.common", "1.0.0"): "validated",
+    }
 
 
 @pytest.mark.parametrize("from_runtime", [False, True])  # type: ignore[untyped-decorator]

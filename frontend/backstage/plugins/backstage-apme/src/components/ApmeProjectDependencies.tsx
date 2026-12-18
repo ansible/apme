@@ -1,7 +1,7 @@
 /* Copyright Red Hat. Licensed under the Apache License, Version 2.0. */
 import { ApmeButton as Button } from "./layout";
 import { ApmeTable } from "./layout";
-import { useCallback, useState } from "react";
+import { lazy, Suspense, useCallback, useState } from "react";
 import {
   Cell,
   Column,
@@ -15,14 +15,23 @@ import {
 import { getProjectDependencies } from "@apme/client";
 import type { ApmeApiAdapter } from "@apme/client/transport";
 import {
+  collectionInclusion,
+  collectionRepositoryLabel,
+} from "@apme/ui-workflow";
+import {
   dependencySourceColor,
   licenseStatusColor,
 } from "@apme/ui-workflow/colors";
 import { DataStatus, PageControls } from "./DataStatus";
-import { DependencyDiagram } from "./DependencyDiagram";
 import { useLoad } from "./useLoad";
 import { DependencyFindings } from "./DependencyFindings";
 import { ApmeProjectSbom } from "./ApmeProjectSbom";
+
+const DependencyDiagram = lazy(() =>
+  import("@apme/ui-workflow/graph").then((module) => ({
+    default: module.DependencyDiagram,
+  })),
+);
 
 export interface ApmeProjectDependenciesProps {
   projectId: string;
@@ -73,11 +82,25 @@ function ApmeProjectDependenciesContent({
   const dependencies = state.value;
   const query = search.trim().toLowerCase();
   const collections =
-    dependencies?.collections.filter((item) =>
-      `${item.fqcn} ${item.version} ${item.license ?? ""} ${item.supplier ?? ""}`
-        .toLowerCase()
-        .includes(query),
-    ) ?? [];
+    dependencies?.collections
+      .map((item) => ({
+        ...item,
+        repositoryLabel: collectionRepositoryLabel(item.repository),
+        inclusion: collectionInclusion(item.source),
+      }))
+      .filter((item) =>
+        [
+          item.fqcn,
+          item.version,
+          item.repositoryLabel,
+          item.inclusion?.label ?? "Unknown",
+          item.license,
+          item.supplier,
+        ]
+          .join(" ")
+          .toLowerCase()
+          .includes(query),
+      ) ?? [];
   const packages =
     dependencies?.python_packages.filter((item) =>
       `${item.name} ${item.version} ${item.license ?? ""} ${item.supplier ?? ""}`
@@ -119,7 +142,7 @@ function ApmeProjectDependenciesContent({
             adapter={adapter}
             canAcknowledge={canAcknowledge}
           >
-            {(renderIssues) => (
+            {(renderFindings) => (
               <>
                 <Text as="h4" variant="title-x-small">
                   Collections ({collections.length})
@@ -129,9 +152,10 @@ function ApmeProjectDependenciesContent({
                     <Column isRowHeader>Collection</Column>
                     <Column>Version</Column>
                     <Column>Source</Column>
+                    <Column>Included via</Column>
                     <Column>License</Column>
                     <Column>Supplier</Column>
-                    <Column>Issues</Column>
+                    <Column>Review findings</Column>
                   </TableHeader>
                   <TableBody
                     items={collections
@@ -150,13 +174,15 @@ function ApmeProjectDependenciesContent({
                       <Row id={item.id}>
                         <Cell>{item.fqcn}</Cell>
                         <Cell>{item.version}</Cell>
+                        <Cell>{item.repositoryLabel}</Cell>
                         <Cell>
                           <span
                             style={{
                               color: dependencySourceColor(item.source),
                             }}
+                            title={item.inclusion?.description}
                           >
-                            {item.source}
+                            {item.inclusion?.label ?? "Unknown"}
                           </span>
                         </Cell>
                         <Cell>
@@ -166,7 +192,7 @@ function ApmeProjectDependenciesContent({
                           />
                         </Cell>
                         <Cell>{item.supplier || "Not recorded"}</Cell>
-                        <Cell>{renderIssues("collection", item.fqcn)}</Cell>
+                        <Cell>{renderFindings("collection", item.fqcn)}</Cell>
                       </Row>
                     )}
                   </TableBody>
@@ -188,7 +214,7 @@ function ApmeProjectDependenciesContent({
                     <Column>Version</Column>
                     <Column>License</Column>
                     <Column>Supplier</Column>
-                    <Column>Issues</Column>
+                    <Column>CVEs</Column>
                   </TableHeader>
                   <TableBody
                     items={packages
@@ -214,7 +240,7 @@ function ApmeProjectDependenciesContent({
                           />
                         </Cell>
                         <Cell>{item.supplier || "Not recorded"}</Cell>
-                        <Cell>{renderIssues("python", item.name)}</Cell>
+                        <Cell>{renderFindings("python", item.name)}</Cell>
                       </Row>
                     )}
                   </TableBody>
@@ -242,7 +268,11 @@ function ApmeProjectDependenciesContent({
               </>
             )}
           </DependencyFindings>
-          <DependencyDiagram dependencies={dependencies} />
+          <Suspense
+            fallback={<Text role="status">Loading dependency graph…</Text>}
+          >
+            <DependencyDiagram dependencies={dependencies} />
+          </Suspense>
         </>
       )}
     </Flex>

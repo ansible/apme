@@ -46,7 +46,7 @@ def _build_git_wheel(fqcn: str, contents: dict[str, bytes]) -> LocalCollectionWh
     # Only validated fields enter wheel headers. Ansible reads the original
     # collection metadata, which is retained with the collection files.
     normalized = normalize_source_collection_metadata(metadata, fqcn)
-    filename, content = collection_to_wheel(normalized, contents, resolve_python_requirements=False)
+    filename, content = collection_to_wheel(normalized, contents, resolve_python_requirements=False, repository="git")
     return LocalCollectionWheel(
         filename,
         content,

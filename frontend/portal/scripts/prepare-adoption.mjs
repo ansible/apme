@@ -1,5 +1,5 @@
 /* Copyright Red Hat. Licensed under the Apache License, Version 2.0. */
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
     mkdirSync,
     mkdtempSync,
@@ -44,6 +44,26 @@ const portal = resolve(
         "../ansible-backstage-plugins",
 );
 const output = resolve(values.output);
+const repositoryOverviewPatch = readFileSync(
+    new URL("../patches/repository-overview.patch", import.meta.url),
+    "utf8",
+);
+const checkOverviewPatch = (...options) => {
+    const result = spawnSync(
+        "git",
+        ["-C", portal, "apply", "--check", ...options],
+        { input: repositoryOverviewPatch, encoding: "utf8" },
+    );
+    if (result.error) throw result.error;
+    return result;
+};
+const overviewCheck = checkOverviewPatch();
+const includeOverviewPatch = overviewCheck.status === 0;
+if (!includeOverviewPatch && checkOverviewPatch("--reverse").status !== 0) {
+    throw new Error(
+        `Cannot apply the repository overview changes to ${portal}: ${overviewCheck.stderr.trim()}`,
+    );
+}
 const packageUrl = (name) => {
     const file = packageFiles.get(name);
     return values.artifacts
@@ -239,7 +259,7 @@ changes.set(
 );
 const staging = mkdtempSync(join(tmpdir(), "apme-portal-adoption-"));
 try {
-    let patch = "";
+    let patch = includeOverviewPatch ? repositoryOverviewPatch : "";
     for (const [file, content] of changes) {
         const before = join(staging, "before", file);
         const after = join(staging, "after", file);

@@ -5,12 +5,40 @@
 import { ConfigReader } from "@backstage/config";
 import { InputError } from "@backstage/errors";
 import {
+  isPublicGitHubRepository,
   lastPathSegment,
   parseGitRepoUrl,
   validateRepoBranch,
 } from "./branchLookup";
 
 describe("branchLookup", () => {
+  it("accepts only explicitly public GitHub metadata obtained without credentials", async () => {
+    const request = jest
+      .spyOn(global, "fetch")
+      .mockResolvedValueOnce(new Response(JSON.stringify({ private: false })))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ private: true })))
+      .mockResolvedValueOnce(new Response(null, { status: 404 }));
+    try {
+      const githubUrl = "https://github.com/acme/repo.git";
+      await expect(isPublicGitHubRepository(githubUrl)).resolves.toBe(true);
+      await expect(isPublicGitHubRepository(githubUrl)).resolves.toBe(false);
+      await expect(isPublicGitHubRepository(githubUrl)).resolves.toBe(false);
+      await expect(
+        isPublicGitHubRepository("https://gitlab.com/acme/repo"),
+      ).resolves.toBe(false);
+      expect(request).toHaveBeenCalledTimes(3);
+      expect(request).toHaveBeenCalledWith(
+        "https://api.github.com/repos/acme/repo",
+        expect.objectContaining({
+          headers: { Accept: "application/vnd.github+json" },
+          redirect: "manual",
+        }),
+      );
+    } finally {
+      request.mockRestore();
+    }
+  });
+
   describe("parseGitRepoUrl", () => {
     it("parses GitHub URLs", () => {
       expect(

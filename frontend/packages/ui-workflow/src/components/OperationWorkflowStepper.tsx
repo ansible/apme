@@ -5,29 +5,24 @@
  * numbered/check badges, label beside each step, → connectors.
  */
 
-import { useRef, type CSSProperties, type ReactNode } from 'react';
+import { type CSSProperties, type ReactNode } from 'react';
 import { Card, CardBody } from '@backstage/ui';
 import { RiCheckLine } from '@remixicon/react';
 import { LoadingIndicator } from './WorkflowProgress';
 import type { ProjectOperationState } from '../hooks/useProjectOperationState';
-import {
-  emptyWorkflowLatch,
-  resolveCurrentWorkflowStep,
-  shouldIncludeAiSteps,
-  updateWorkflowLatch,
-  type WorkflowLatch,
-  type WorkflowStepId,
-  workflowStepDefs,
+import type {
+  WorkflowStepDef,
+  WorkflowStepId,
 } from '../remediation/workflowSteps';
 
 export interface OperationWorkflowStepperProps {
   state: ProjectOperationState;
-  /** User opted into AI for this run (Activity options). */
-  enableAi?: boolean;
-  /** Gate 2 apply step acknowledged — advance to Create branch. */
-  aiApplyFinished?: boolean;
-  /** Commit step finished / skipped (or PR already exists). */
-  commitFinished?: boolean;
+  /** Step definitions from the owning panel, so remounts cannot drift. */
+  steps: WorkflowStepDef[];
+  /** Current live step from the owning panel's latch. */
+  currentStep: WorkflowStepId;
+  selectedStep?: WorkflowStepId;
+  onSelectStep?: (step: WorkflowStepId) => void;
 }
 
 const SPINNING_STEPS = new Set<WorkflowStepId>([
@@ -35,7 +30,7 @@ const SPINNING_STEPS = new Set<WorkflowStepId>([
   'apply_findings',
   'tier1_applied',
   'ai_escalation',
-  'ai_applied',
+  'ai_proposals',
   'commit',
 ]);
 
@@ -149,32 +144,13 @@ function badgeContent(
 
 export function OperationWorkflowStepper({
   state,
-  enableAi = false,
-  aiApplyFinished = false,
-  commitFinished = false,
+  steps,
+  currentStep,
+  selectedStep,
+  onSelectStep,
 }: OperationWorkflowStepperProps) {
-  const includeAi = shouldIncludeAiSteps(enableAi, state);
-  const latchRef = useRef<WorkflowLatch>(emptyWorkflowLatch());
-  const opIdRef = useRef(state.operation_id);
-
-  if (opIdRef.current !== state.operation_id) {
-    opIdRef.current = state.operation_id;
-    latchRef.current = emptyWorkflowLatch();
-  }
-  latchRef.current = updateWorkflowLatch(latchRef.current, state, includeAi);
-  const defs = workflowStepDefs(includeAi, {
-    skipTier1: latchRef.current.tier1GateSkipped,
-  });
-  const currentId = resolveCurrentWorkflowStep(
-    state,
-    includeAi,
-    latchRef.current,
-    {
-      aiApplyFinished,
-      commitFinished,
-    },
-  );
-  const activeIndex = defs.findIndex((d) => d.id === currentId);
+  const currentId = currentStep;
+  const activeIndex = steps.findIndex((d) => d.id === currentId);
   const failed = state.status === 'failed' || state.status === 'expired';
 
   return (
@@ -185,13 +161,14 @@ export function OperationWorkflowStepper({
           role="navigation"
           aria-label="Remediation workflow progress"
         >
-          {defs.map((step, index) => {
+          {steps.map((step, index) => {
             const isComplete =
               index < activeIndex ||
               (currentId === 'complete' && index === activeIndex && !failed);
             const isActive = index === activeIndex && !isComplete;
             const isPending = index > activeIndex;
             const isSpinning =
+              !onSelectStep &&
               isActive &&
               SPINNING_STEPS.has(step.id) &&
               (state.status === 'queued' ||
@@ -200,17 +177,8 @@ export function OperationWorkflowStepper({
                 state.status === 'applying' ||
                 state.status === 'submitting_pr');
 
-            return (
-              <span
-                key={step.id}
-                style={styles.step}
-                aria-current={isActive ? 'step' : undefined}
-              >
-                {index > 0 && (
-                  <span style={styles.arrow} aria-hidden>
-                    →
-                  </span>
-                )}
+            const badgeAndLabel = (
+              <>
                 <span
                   style={badgeStyle(isComplete, isActive, failed && isActive)}
                   aria-label={`${step.label}${isComplete ? ', completed' : isActive ? ', current' : ', pending'}`}
@@ -220,6 +188,31 @@ export function OperationWorkflowStepper({
                 <span style={labelStyle(isActive, isPending)}>
                   {step.label}
                 </span>
+              </>
+            );
+            return (
+              <span key={step.id} style={styles.step}>
+                {index > 0 && (
+                  <span style={styles.arrow} aria-hidden>
+                    →
+                  </span>
+                )}
+                {onSelectStep && !isPending ? (
+                  <button
+                    type="button"
+                    aria-label={`${step.label}${isComplete ? ', completed' : isActive ? ', current' : ''}`}
+                    aria-current={isActive ? 'step' : undefined}
+                    aria-pressed={selectedStep === step.id}
+                    className="apme-workflow-step-button"
+                    onClick={() => onSelectStep(step.id)}
+                  >
+                    {badgeAndLabel}
+                  </button>
+                ) : (
+                  <span aria-current={isActive ? 'step' : undefined}>
+                    {badgeAndLabel}
+                  </span>
+                )}
               </span>
             );
           })}

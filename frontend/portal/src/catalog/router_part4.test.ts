@@ -562,6 +562,37 @@ describe("catalog-backend-module-apme router" + " (part 4)", () => {
     });
   });
 
+  it("starts a Quality scan of a verified public repository without forwarding SCM credentials", async () => {
+    authorizeProjectOperation.mockResolvedValueOnce({
+      repo_url: "https://github.com/acme/terrible-playbook",
+      has_scm_token: false,
+      manual: true,
+    });
+    const fetchMock = jest.mocked(global.fetch);
+    fetchMock
+      .mockReset()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ private: false })))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ operation_id: "scan-1" }), {
+          status: 201,
+        }),
+      );
+
+    await request(app)
+      .post("/apme/projects/proj-1/operation")
+      .send({ action: "check" })
+      .expect(201);
+
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      "https://api.github.com/repos/acme/terrible-playbook",
+      expect.objectContaining({ redirect: "manual" }),
+    );
+    const requestInit = fetchMock.mock.calls[1][1];
+    expect(requestInit?.headers).not.toHaveProperty("X-SCM-Token");
+    expect(JSON.parse(String(requestInit?.body))).toEqual({ action: "check" });
+  });
+
   it("strips a body read-proof token before forwarding the operation", async () => {
     authorizeProjectOperation.mockResolvedValueOnce({
       repo_url: "https://github.com/acme/terrible-playbook",

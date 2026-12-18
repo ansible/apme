@@ -83,6 +83,7 @@ function ApmeProjectFindingsContent({
           {findings.length > 0 ? (
             <AssessFindingsPanel
               findings={findings}
+              defaultExpanded={false}
               resolveRuleHref={resolveRuleHref}
               description="Findings from the latest check."
             />

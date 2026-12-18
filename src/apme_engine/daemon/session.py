@@ -203,6 +203,7 @@ class SessionState:
         venv_path: Session venv root path for convergence validator calls.
         ansible_core_version: Ansible-core version from session venv (ADR-040).
         installed_collections: ``(fqcn, version, source, license, supplier)`` tuples from session venv (ADR-040).
+        collection_repositories: Installer provenance by collection identity and version.
         installed_packages: ``(name, version, license, supplier)`` tuples from session venv (ADR-040).
         dependency_tree: Raw ``uv pip tree`` output (ADR-040).
         requirements_files: Requirement file paths found in project (ADR-040).
@@ -313,6 +314,7 @@ class SessionState:
     venv_path: str = ""
     ansible_core_version: str = ""
     installed_collections: list[tuple[str, str, str, str, str]] = field(default_factory=list)
+    collection_repositories: dict[tuple[str, str], str] = field(default_factory=dict)
     installed_packages: list[tuple[str, str, str, str]] = field(default_factory=list)
     dependency_tree: str = ""
     requirements_files: list[str] = field(default_factory=list)

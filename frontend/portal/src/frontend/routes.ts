@@ -1,5 +1,6 @@
 import { createExternalRouteRef } from "@backstage/frontend-plugin-api";
 
-export const apmeTemplatesRouteRef = createExternalRouteRef({
-  defaultTarget: "portal-scaffolder.root",
+export const apmeEeBuilderRouteRef = createExternalRouteRef({
+  defaultTarget: "scaffolder.selectedTemplate",
+  params: ["namespace", "templateName"],
 });

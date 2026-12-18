@@ -65,6 +65,7 @@ from apme_engine.venv_manager.venv_collections import (
 from apme_engine.venv_manager.venv_collections import (
     _requirements_hash as _requirements_hash,
 )
+from galaxy_proxy.collection_repository import COLLECTION_REPOSITORY_FILE, repository_label
 from galaxy_proxy.naming import fqcn_to_python
 
 logger = logging.getLogger("apme.venv")
@@ -1145,6 +1146,34 @@ def list_installed_collections(venv_dir: Path) -> list[tuple[str, str, str, str]
             lic, supplier = _read_collection_metadata(coll_dir, ns)
             collections.append((fqcn, version, lic, supplier))
     return sorted(collections)
+
+
+def list_collection_repositories(venv_dir: Path) -> dict[tuple[str, str], str]:
+    """Read installer provenance for collections in the active environment.
+
+    Args:
+        venv_dir: Virtual environment containing the installed collections.
+
+    Returns:
+        Repository labels keyed by collection name and installed version.
+    """
+    try:
+        site_packages = _venv_site_packages(venv_dir)
+    except FileNotFoundError:
+        return {}
+    repositories: dict[tuple[str, str], set[str]] = {}
+    for marker in site_packages.glob(f"ansible_collection_*.dist-info/{COLLECTION_REPOSITORY_FILE}"):
+        try:
+            info = json.loads(marker.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(info, dict):
+            continue
+        fqcn, version = info.get("fqcn"), info.get("version")
+        label = repository_label(info.get("repository"))
+        if isinstance(fqcn, str) and isinstance(version, str) and label:
+            repositories.setdefault((fqcn, version), set()).add(label)
+    return {identity: next(iter(labels)) for identity, labels in repositories.items() if len(labels) == 1}
 
 
 _DEFAULT_TTL = 3600

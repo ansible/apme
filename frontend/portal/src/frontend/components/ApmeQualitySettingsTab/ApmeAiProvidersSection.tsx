@@ -795,7 +795,7 @@ export const ApmeAiProvidersSection = ({
                 Available models
               </Typography>
               <Typography variant="body2" className={classes.sectionHint}>
-                Read-only list from Primary (same source as the Quality tab AI
+                Read-only list from Primary (same source as the Scan tab AI
                 toggle). Edit providers above to change available models.
               </Typography>
               <Box className={classes.modelChipsRow}>

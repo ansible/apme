@@ -23,6 +23,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from galaxy_proxy.collection_repository import downloaded_repositories
+
 logger = logging.getLogger(__name__)
 
 
@@ -114,11 +116,13 @@ class DownloadResult:
         tarball_paths: Paths to downloaded ``.tar.gz`` files.
         failed_specs: Collection specs that could not be downloaded.
         stderr: Combined stderr output from the subprocess.
+        repositories: Confirmed repository labels by tarball basename.
     """
 
     tarball_paths: list[Path] = field(default_factory=list)
     failed_specs: list[str] = field(default_factory=list)
     stderr: str = ""
+    repositories: dict[str, str] = field(default_factory=dict)
 
 
 def write_temp_ansible_cfg(
@@ -483,6 +487,7 @@ async def download_collections(
         )
         stderr_text = stderr_bytes.decode("utf-8", errors="replace")
         stdout_text = stdout_bytes.decode("utf-8", errors="replace")
+        repositories = downloaded_repositories(stdout_text, ((server.name, server.url) for server in servers or []))
 
         stub_prefixes = tuple(f"{fqcn.replace('.', '-')}-" for fqcn in provided or {})
         tarballs = [path for path in _find_tarballs(download_dir) if not path.name.startswith(stub_prefixes)]
@@ -498,11 +503,12 @@ async def download_collections(
                 tarball_paths=tarballs,
                 failed_specs=failed,
                 stderr=stderr_text or stdout_text,
+                repositories=repositories,
             )
 
         logger.info("galaxy_backend_response operation=download status=200 tarballs=%d", len(tarballs))
         status = "ok"
-        return DownloadResult(tarball_paths=tarballs, stderr=stderr_text)
+        return DownloadResult(tarball_paths=tarballs, stderr=stderr_text, repositories=repositories)
 
     except TimeoutError:
         status = "timeout"

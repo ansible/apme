@@ -49,7 +49,6 @@ describe('workflowStepDefs', () => {
       'tier1_applied',
       'ai_escalation',
       'ai_proposals',
-      'ai_applied',
       'commit',
       'complete',
     ]);
@@ -185,7 +184,6 @@ describe('resolveCurrentWorkflowStep', () => {
     const latch = updateWorkflowLatch(emptyWorkflowLatch(), state, true);
     expect(resolveCurrentWorkflowStep(state, true, latch)).toBe('ai_proposals');
     expect(latch.seenGate2Review).toBe(true);
-    expect(latch.pastAiReview).toBe(false);
   });
 
   it('uses AI proposals while applying when Gate 2 payloads beat status_changed', () => {
@@ -213,7 +211,7 @@ describe('resolveCurrentWorkflowStep', () => {
     expect(resolveCurrentWorkflowStep(state, true, latch)).toBe('ai_proposals');
   });
 
-  it('uses AI applied while applying after Gate 2 approve', () => {
+  it('keeps AI proposals current while applying after Gate 2 approve', () => {
     let latch = emptyWorkflowLatch();
     const review = baseState({
       status: 'awaiting_approval',
@@ -231,11 +229,10 @@ describe('resolveCurrentWorkflowStep', () => {
     latch = updateWorkflowLatch(latch, review, true);
     const applying = baseState({ status: 'applying', scan_type: 'remediate' });
     latch = updateWorkflowLatch(latch, applying, true);
-    expect(resolveCurrentWorkflowStep(applying, true, latch)).toBe('ai_applied');
-    expect(latch.pastAiApplied).toBe(true);
+    expect(resolveCurrentWorkflowStep(applying, true, latch)).toBe('ai_proposals');
   });
 
-  it('uses AI applied while applying after Gate 2 approve even if proposals linger', () => {
+  it('keeps AI proposals current while applying after Gate 2 approve even if proposals linger', () => {
     let latch = emptyWorkflowLatch();
     const review = baseState({
       status: 'awaiting_approval',
@@ -257,11 +254,10 @@ describe('resolveCurrentWorkflowStep', () => {
       proposals: review.proposals,
     });
     latch = updateWorkflowLatch(latch, applying, true);
-    expect(resolveCurrentWorkflowStep(applying, true, latch)).toBe('ai_applied');
-    expect(latch.pastAiApplied).toBe(true);
+    expect(resolveCurrentWorkflowStep(applying, true, latch)).toBe('ai_proposals');
   });
 
-  it('lands on AI applied when completed after Gate 2 until acknowledged', () => {
+  it('goes straight to Create branch when AI fixes finish applying', () => {
     let latch = emptyWorkflowLatch();
     latch = updateWorkflowLatch(
       latch,
@@ -301,10 +297,7 @@ describe('resolveCurrentWorkflowStep', () => {
       },
     });
     latch = updateWorkflowLatch(latch, completed, true);
-    expect(resolveCurrentWorkflowStep(completed, true, latch)).toBe('ai_applied');
-    expect(
-      resolveCurrentWorkflowStep(completed, true, latch, { aiApplyFinished: true }),
-    ).toBe('commit');
+    expect(resolveCurrentWorkflowStep(completed, true, latch)).toBe('commit');
   });
 
   it('lands on Commit when completed with remediations', () => {
@@ -372,7 +365,7 @@ describe('resolveCurrentWorkflowStep', () => {
     ).toBe('complete');
   });
 
-  it('does not mark AI review/applied on completed when Gate 2 was skipped', () => {
+  it('does not mark AI proposal review on completed when Gate 2 was skipped', () => {
     const state = baseState({
       status: 'completed',
       scan_type: 'remediate',
@@ -391,8 +384,7 @@ describe('resolveCurrentWorkflowStep', () => {
     });
     const latch = updateWorkflowLatch(emptyWorkflowLatch(), state, true);
     expect(latch.pastAiEscalation).toBe(true);
-    expect(latch.pastAiReview).toBe(false);
-    expect(latch.pastAiApplied).toBe(false);
+    expect(latch.seenGate2Review).toBe(false);
   });
 });
 
@@ -603,11 +595,9 @@ describe('edge cases', () => {
       true,
     );
     expect(latch.seenGate2Review).toBe(true);
-    expect(latch.pastAiReview).toBe(false);
 
     // Applying after Gate 2 approve
     latch = updateWorkflowLatch(latch, baseState({ status: 'applying', scan_type: 'remediate' }), true);
-    expect(latch.pastAiApplied).toBe(true);
 
     // Completed
     latch = updateWorkflowLatch(
@@ -620,8 +610,6 @@ describe('edge cases', () => {
       true,
     );
     expect(latch.pastAiEscalation).toBe(true);
-    expect(latch.pastAiReview).toBe(true);
-    expect(latch.pastAiApplied).toBe(true);
   });
 
   it('mixed tier2 proposals (AI + post-AI deterministic) are recognized as aiGate', () => {
@@ -634,7 +622,6 @@ describe('edge cases', () => {
     });
     const latch = updateWorkflowLatch(emptyWorkflowLatch(), state, true);
     expect(latch.seenGate2Review).toBe(true);
-    expect(latch.pastAiReview).toBe(false);
     expect(resolveCurrentWorkflowStep(state, true, latch)).toBe('ai_proposals');
   });
 
@@ -648,7 +635,7 @@ describe('edge cases', () => {
     latch = updateWorkflowLatch(latch, baseState({ status: 'failed' }), true);
     expect(latch.pastTier1Review).toBe(true);
     expect(latch.pastAiEscalation).toBe(false);
-    expect(latch.pastAiReview).toBe(false);
+    expect(latch.seenGate2Review).toBe(false);
   });
 
   it('infers seenGate2Review on completed after AI triage produced fixes', () => {
@@ -670,7 +657,7 @@ describe('edge cases', () => {
     });
     const latch = updateWorkflowLatch(emptyWorkflowLatch(), completed, true);
     expect(latch.seenGate2Review).toBe(true);
-    expect(resolveCurrentWorkflowStep(completed, true, latch)).toBe('ai_applied');
+    expect(resolveCurrentWorkflowStep(completed, true, latch)).toBe('commit');
   });
 
   it('completed with no AI activity does not mark ai steps (AI-enabled but no triage)', () => {
@@ -681,7 +668,6 @@ describe('edge cases', () => {
     });
     const latch = updateWorkflowLatch(emptyWorkflowLatch(), state, true);
     expect(latch.pastAiEscalation).toBe(false);
-    expect(latch.pastAiReview).toBe(false);
-    expect(latch.pastAiApplied).toBe(false);
+    expect(latch.seenGate2Review).toBe(false);
   });
 });

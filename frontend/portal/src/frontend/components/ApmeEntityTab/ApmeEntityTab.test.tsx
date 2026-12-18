@@ -13,6 +13,7 @@ import { ApmeEntityTab } from "./ApmeEntityTab";
 
 const mockUseApmeAiEnabled = jest.fn(() => false);
 const mockUseProjectWorkflow = jest.fn();
+const mockFetchOperation = jest.fn();
 
 jest.mock("../../hooks/useApmeEnabled", () => ({
   useApmeAiEnabled: () => mockUseApmeAiEnabled(),
@@ -30,6 +31,7 @@ const mockUseResolveApmeProject = jest.fn(() => ({
   adapter: {},
   projectId: "proj-1",
   repoUrl: null,
+  branch: "main",
   manualRegistration: false,
   hasScmToken: false,
   error: null,
@@ -64,7 +66,15 @@ jest.mock("../PreviewChip", () => ({
 let capturedAdapter: unknown;
 
 jest.mock("@apme/ui-workflow", () => ({
-  ProjectWorkflowPanel: () => <div data-testid="workflow-panel" />,
+  ProjectWorkflowPanel: ({
+    wizardNavigation,
+  }: {
+    wizardNavigation?: boolean;
+  }) => <div data-testid="workflow-panel" data-wizard={wizardNavigation} />,
+  fetchProjectOperationState: (...args: unknown[]) =>
+    mockFetchOperation(...args),
+  LIVE_OPERATION_STATUSES: new Set(["awaiting_approval"]),
+  useApmeApi: () => capturedAdapter,
   ApmeApiProvider: ({
     adapter,
     children,
@@ -114,6 +124,7 @@ describe("ApmeEntityTab", () => {
     isRunning: false,
     isStarting: false,
     startScan: jest.fn(),
+    resumeSession: jest.fn(),
     cancel: jest.fn(),
     dismiss: jest.fn(),
     createPR: jest.fn(),
@@ -127,6 +138,7 @@ describe("ApmeEntityTab", () => {
       adapter: {},
       projectId: "proj-1",
       repoUrl: null,
+      branch: "main",
       manualRegistration: false,
       hasScmToken: false,
       error: null,
@@ -134,6 +146,7 @@ describe("ApmeEntityTab", () => {
     });
     mockUseApmeAiEnabled.mockReturnValue(false);
     mockUseProjectWorkflow.mockReturnValue(workflowStub);
+    mockFetchOperation.mockResolvedValue(null);
     getProject.mockResolvedValue({
       id: "proj-1",
       name: "demo-repo",
@@ -145,8 +158,8 @@ describe("ApmeEntityTab", () => {
     });
   });
 
-  function renderTab() {
-    return render(
+  function tab() {
+    return (
       <TestApiProvider
         apis={[
           [apmeApiRef, { getProject }],
@@ -159,8 +172,12 @@ describe("ApmeEntityTab", () => {
         ]}
       >
         <ApmeEntityTab />
-      </TestApiProvider>,
+      </TestApiProvider>
     );
+  }
+
+  function renderTab() {
+    return render(tab());
   }
 
   function latestCheckOptions() {
@@ -183,6 +200,29 @@ describe("ApmeEntityTab", () => {
     renderTab();
     expect(await screen.findByText("demo-repo")).toBeInTheDocument();
     expect(screen.getByTestId("show-collections")).toHaveTextContent("false");
+  });
+
+  it("resumes an available operation in the navigable scan workflow", async () => {
+    mockFetchOperation.mockResolvedValue({ status: "awaiting_approval" });
+    workflowStub.resumeSession.mockImplementationOnce(() => {
+      mockUseProjectWorkflow.mockReturnValue({
+        ...workflowStub,
+        sessionTabVisible: true,
+      });
+    });
+    const { rerender } = renderTab();
+
+    const resume = await screen.findByRole("button", {
+      name: "Resume workflow",
+    });
+    fireEvent.click(resume);
+    expect(workflowStub.resumeSession).toHaveBeenCalledTimes(1);
+    expect(workflowStub.startScan).not.toHaveBeenCalled();
+    rerender(tab());
+    expect(screen.getByTestId("workflow-panel")).toHaveAttribute(
+      "data-wizard",
+      "true",
+    );
   });
 
   it("hides AI options and forces checkOptions AI flags false when portal AI is disabled", async () => {
@@ -242,61 +282,83 @@ describe("ApmeEntityTab", () => {
     });
   });
 
-  it("wraps manual repository operations with a caller SCM token when no stored token exists", async () => {
-    const adapter = { fetch: jest.fn(async () => ({ ok: true }) as Response) };
-    mockUseResolveApmeProject.mockReturnValue({
-      adapter,
-      projectId: "proj-1",
-      repoUrl: "https://github.com/example/demo",
-      manualRegistration: true,
-      hasScmToken: false,
-      error: null,
-      unavailable: false,
-    });
-    const getCredentials = jest.fn(async () => ({
-      token: "caller-scm-token",
-      headers: {},
-    }));
-    render(
-      <TestApiProvider
-        apis={[
-          [apmeApiRef, { getProject }],
-          [
-            configApiRef,
-            new ConfigReader({
-              ansible: { apme: { enableAi: false }, devSpaces: {} },
-            }),
-          ],
-          [scmAuthApiRef, { getCredentials }],
-        ]}
-      >
-        <ApmeEntityTab />
-      </TestApiProvider>,
-    );
-    await screen.findByText("demo-repo");
+  it.each([true, false])(
+    "checks public access before requesting caller SCM credentials (public=%s)",
+    async (publicAccess) => {
+      const adapter = {
+        fetch: jest.fn(async () => ({ ok: true }) as Response),
+      };
+      mockUseResolveApmeProject.mockReturnValue({
+        adapter,
+        projectId: "proj-1",
+        repoUrl: "https://github.com/example/demo",
+        branch: "release",
+        manualRegistration: true,
+        hasScmToken: false,
+        error: null,
+        unavailable: false,
+      });
+      const getCredentials = jest.fn(async () => ({
+        token: "caller-scm-token",
+        headers: {},
+      }));
+      const getProjectByRepoUrl = jest.fn(async () => ({
+        public_scm_access: publicAccess,
+      }));
+      render(
+        <TestApiProvider
+          apis={[
+            [apmeApiRef, { getProject, getProjectByRepoUrl }],
+            [
+              configApiRef,
+              new ConfigReader({
+                ansible: { apme: { enableAi: false }, devSpaces: {} },
+              }),
+            ],
+            [scmAuthApiRef, { getCredentials }],
+          ]}
+        >
+          <ApmeEntityTab />
+        </TestApiProvider>,
+      );
+      await screen.findByText("demo-repo");
 
-    const wrapped = capturedAdapter as typeof adapter;
-    expect(wrapped).not.toBe(adapter);
-    await wrapped.fetch(
-      "http://localhost:7007/api/catalog/apme/projects/proj-1/operation",
-      { method: "POST" },
-    );
+      const wrapped = capturedAdapter as typeof adapter;
+      expect(wrapped).not.toBe(adapter);
+      await wrapped.fetch(
+        "http://localhost:7007/api/catalog/apme/projects/proj-1/operation",
+        { method: "POST" },
+      );
 
-    expect(getCredentials).toHaveBeenCalledWith({
-      url: "https://github.com/example/demo",
-    });
-    expect(adapter.fetch).toHaveBeenCalledWith(
-      "http://localhost:7007/api/catalog/apme/projects/proj-1/operation",
-      expect.objectContaining({
-        method: "POST",
-        headers: expect.any(Headers),
-      }),
-    );
-    const call = (adapter.fetch as jest.Mock).mock.calls[0];
-    expect((call[1].headers as Headers).get("X-SCM-Token")).toBe(
-      "caller-scm-token",
-    );
-  });
+      expect(getProjectByRepoUrl).toHaveBeenCalledWith(
+        "https://github.com/example/demo",
+        "release",
+        { checkPublicAccess: true },
+      );
+      if (publicAccess) {
+        expect(getCredentials).not.toHaveBeenCalled();
+        expect(adapter.fetch).toHaveBeenCalledWith(
+          "http://localhost:7007/api/catalog/apme/projects/proj-1/operation",
+          { method: "POST" },
+        );
+        return;
+      }
+      expect(getCredentials).toHaveBeenCalledWith({
+        url: "https://github.com/example/demo",
+      });
+      expect(adapter.fetch).toHaveBeenCalledWith(
+        "http://localhost:7007/api/catalog/apme/projects/proj-1/operation",
+        expect.objectContaining({
+          method: "POST",
+          headers: expect.any(Headers),
+        }),
+      );
+      const call = (adapter.fetch as jest.Mock).mock.calls[0];
+      expect((call[1].headers as Headers).get("X-SCM-Token")).toBe(
+        "caller-scm-token",
+      );
+    },
+  );
 
   it("skips caller SCM authentication when the project has a stored token", async () => {
     const adapter = { fetch: jest.fn() };
@@ -304,6 +366,7 @@ describe("ApmeEntityTab", () => {
       adapter,
       projectId: "proj-1",
       repoUrl: "https://github.com/example/demo",
+      branch: "main",
       manualRegistration: true,
       hasScmToken: true,
       error: null,

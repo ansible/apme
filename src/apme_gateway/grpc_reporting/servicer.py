@@ -700,6 +700,7 @@ def _add_manifest(db: AsyncSession, scan_id: str, manifest: object) -> None:
                 source=c.source or "unknown",
                 license=c.license,
                 supplier=c.supplier,
+                repository=c.repository,
             )
         )
     seen_pkg_names: set[str] = set()

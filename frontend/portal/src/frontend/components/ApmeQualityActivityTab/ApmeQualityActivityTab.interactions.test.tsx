@@ -292,9 +292,7 @@ describe("ApmeQualityActivityTab interactions and edge cases", () => {
 
   it("shows an empty activity list and does not auto-open for a rule with no scans", async () => {
     renderTab("/?rule=L001");
-    expect(
-      await screen.findByText(/No quality activity recorded yet/),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(/No scan history yet/)).toBeInTheDocument();
     expect(getActivityDetail).not.toHaveBeenCalled();
   });
 
@@ -322,7 +320,7 @@ describe("ApmeQualityActivityTab interactions and edge cases", () => {
         screen.getByRole("button", { name: "Close activity detail" }),
       );
       expect(
-        await screen.findByText(/No quality activity recorded yet/),
+        await screen.findByText(/No scan history yet/),
       ).toBeInTheDocument();
       expect(screen.getByTestId("query")).toHaveTextContent("?keep=yes");
       expect(
@@ -338,7 +336,7 @@ describe("ApmeQualityActivityTab interactions and edge cases", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Close activity detail" }),
     );
-    expect(await screen.findByText("Quality activity (0)")).toBeInTheDocument();
+    expect(await screen.findByText("Scan history (0)")).toBeInTheDocument();
   });
 
   it("ignores an obsolete successful detail response after switching activities", async () => {
@@ -362,12 +360,12 @@ describe("ApmeQualityActivityTab interactions and edge cases", () => {
     getActivityDetail.mockReturnValue(pending.promise);
     renderTab("/?activity=old");
     fireEvent.click(screen.getByRole("button", { name: "Activity list" }));
-    await screen.findByText("Quality activity (0)");
+    await screen.findByText("Scan history (0)");
     await act(async () => {
       pending.reject(new Error("Obsolete failure"));
     });
     expect(screen.queryByText("Obsolete failure")).not.toBeInTheDocument();
-    expect(screen.getByText("Quality activity (0)")).toBeInTheDocument();
+    expect(screen.getByText("Scan history (0)")).toBeInTheDocument();
   });
 
   it("opens the newest scan for a rule even when activities arrive out of order", async () => {

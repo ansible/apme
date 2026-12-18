@@ -94,6 +94,7 @@ function ProjectWorkflow({
           workflow={workflow}
           enableAi={aiAvailable && enableAi}
           feedbackEnabled={feedbackEnabled}
+          wizardNavigation
           onViewDetails={onViewDetails}
           hostShipActions={hostShipActions}
         />

@@ -26,7 +26,7 @@ import {
 } from "@ansible/portal-extension-api/alpha";
 import { apmeApiFactory } from "./api/apmeApiFactory";
 import { apmeManifest } from "./apmeManifest";
-import { apmeTemplatesRouteRef } from "./routes";
+import { apmeEeBuilderRouteRef } from "./routes";
 import { normalizeRepoUrlFromEntity } from "../common/repositoryIdentity";
 import {
   apmeQualityScanWorkflowId,
@@ -139,7 +139,7 @@ export const apmeScanAction = EntityActionBlueprint.make({
 
 const apmePlugin: FrontendPlugin = createFrontendPlugin({
   pluginId: "apme",
-  externalRoutes: { templates: apmeTemplatesRouteRef },
+  externalRoutes: { eeBuilder: apmeEeBuilderRouteRef },
   routes: { qualityScan: apmeQualityScanRouteRef },
   extensions: [
     PageBlueprint.make({
@@ -361,23 +361,23 @@ const apmePlugin: FrontendPlugin = createFrontendPlugin({
         capabilityId: capability.id,
         entryPointId: overviewEntry.id,
         attachment: "entity.overview.secondary",
-        detailsEntryPointId: qualityEntry.id,
+        detailsEntryPointId: activityEntry.id,
         ...entityGates,
         loader: async ({ entity, openDetails }) => {
           const [
-            { ApmeRepositoryOverviewCard },
+            { NativeApmeRepositoryOverviewCard },
             { DefaultBranchDevSpacesLink },
           ] = await Promise.all([
-            import("./components/ApmeRepositoryOverviewCard/ApmeRepositoryOverviewCard"),
+            import("./components/ApmeRepositoryOverviewCard/NativeApmeRepositoryOverviewCard"),
             import("./components/EditInDevSpacesButton/EditInDevSpacesButton"),
           ]);
           return compatWrapper(
             <>
-              <ApmeRepositoryOverviewCard
-                context={{ entity }}
-                onOpenQuality={openDetails}
-                onOpenLatestScan={openDetails}
-                navigationDisabled={!openDetails}
+              <NativeApmeRepositoryOverviewCard
+                entity={entity}
+                qualityTabId={qualityEntry.id}
+                historyTabId={activityEntry.id}
+                openDetails={openDetails}
               />
               <DefaultBranchDevSpacesLink entity={entity} />
             </>,

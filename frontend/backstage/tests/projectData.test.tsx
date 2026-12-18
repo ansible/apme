@@ -74,7 +74,8 @@ const deps: ProjectDependencies = {
     {
       fqcn: "ansible.posix",
       version: "2.1",
-      source: "galaxy",
+      source: "learned",
+      repository: "community",
       license: "GPL-3.0",
       supplier: "Ansible",
     },
@@ -168,7 +169,14 @@ it("keeps findings visible when refresh fails", async () => {
       <ApmeProjectFindings projectId="p1" adapter={adapter(fetch)} />
     </BUIProvider>,
   );
-  await screen.findAllByRole("button", { name: "L050" });
+  const location = await screen.findByRole("button", {
+    name: `Expand ${finding.path}`,
+  });
+  expect(location).toHaveAttribute("aria-expanded", "false");
+  fireEvent.click(location);
+  expect(
+    screen.getAllByRole("button", { name: "L050" }).length,
+  ).toBeGreaterThan(0);
 
   fireEvent.click(screen.getByRole("button", { name: "Refresh findings" }));
 
@@ -194,7 +202,22 @@ it("keeps dependency inventory visible when refresh fails", async () => {
       <ApmeProjectDependencies projectId="p1" adapter={adapter(fetch)} />
     </BUIProvider>,
   );
-  await screen.findByRole("grid", { name: "Project collections" });
+  const table = await screen.findByRole("grid", {
+    name: "Project collections",
+  });
+  expect(
+    within(table).getByRole("columnheader", { name: "Source" }),
+  ).toBeTruthy();
+  expect(
+    within(table).getByRole("columnheader", { name: "Included via" }),
+  ).toBeTruthy();
+  expect(
+    within(table).getByRole("gridcell", { name: "Community" }),
+  ).toBeTruthy();
+  expect(
+    within(table).getByTitle("Detected from references in the playbook")
+      .textContent,
+  ).toBe("Detected");
 
   fireEvent.click(screen.getByRole("button", { name: "Refresh dependencies" }));
 
@@ -464,7 +487,8 @@ it("pages dependency tables locally and searches without repeating the Gateway r
           collections: Array.from({ length: 30 }, (_, index) => ({
             fqcn: `test.collection${index}`,
             version: "1",
-            source: "galaxy",
+            source: index === 29 ? "specified" : "dependency",
+            repository: index === 29 ? "certified" : undefined,
           })),
         }),
   );
@@ -488,6 +512,17 @@ it("pages dependency tables locally and searches without repeating the Gateway r
   });
   expect(within(table).getByText("test.collection2")).toBeTruthy();
   expect(within(table).queryByText("test.collection1")).toBeNull();
+  expect(
+    within(table).getAllByRole("gridcell", { name: "Unknown" }).length,
+  ).toBeGreaterThan(0);
+  fireEvent.change(screen.getByLabelText("Search dependencies"), {
+    target: { value: "certified" },
+  });
+  expect(within(table).getByText("test.collection29")).toBeTruthy();
+  expect(
+    within(table).getByRole("gridcell", { name: "Declared" }),
+  ).toBeTruthy();
+  expect(within(table).queryByText("test.collection2")).toBeNull();
   expect(fetch).toHaveBeenCalledTimes(2);
   expect(
     fetch.mock.calls.filter(([url]) => String(url).endsWith("/dependencies")),
@@ -513,6 +548,9 @@ it("keeps acknowledged findings opt-in and requests a sentinel row for finding p
   await screen.findByText("All findings on this page are acknowledged.");
   fireEvent.click(
     screen.getByRole("checkbox", { name: "Show acknowledged findings" }),
+  );
+  fireEvent.click(
+    screen.getByRole("button", { name: `Expand ${finding.path}` }),
   );
   expect(
     screen.getAllByRole("button", { name: "L050" }).length,

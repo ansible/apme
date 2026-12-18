@@ -94,7 +94,13 @@ export function useApmeProjectContext(entity: Entity): ApmeProjectContext {
     useAsyncRetry(async () => {
       if (!project?.id || (project.scan_count ?? 0) === 0) return null;
       return apmeApi.getProjectDependencies(project.id);
-    }, [project?.id, project?.scan_count, apmeApi, refreshKey]);
+    }, [
+      project?.id,
+      project?.latest_scan?.scan_id,
+      project?.scan_count,
+      apmeApi,
+      refreshKey,
+    ]);
 
   const refreshViolations = useCallback(() => {
     setRefreshKey((k) => k + 1);

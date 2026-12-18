@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AssessFindingsPanel } from "@apme/ui-workflow";
@@ -37,6 +37,38 @@ const findings: AssessFinding[] = [
 ];
 
 describe("AssessFindingsPanel rule filter", () => {
+  it("keeps live findings and filters collapsed while leaving Next available", async () => {
+    const user = userEvent.setup();
+    const onRemediate = vi.fn();
+    render(
+      <AssessFindingsPanel findings={findings} onRemediate={onRemediate} />,
+    );
+
+    const disclosure = screen.getByRole("button", {
+      name: "Findings and filters",
+    });
+    expect(disclosure).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByLabelText("Findings inventory")).toBeVisible();
+    expect(
+      screen.queryByRole("group", { name: "Filter by severity" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "L050" }),
+    ).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    expect(onRemediate).toHaveBeenCalledOnce();
+
+    await user.click(disclosure);
+    expect(disclosure).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByLabelText("Filter by rule ID")).toBeVisible();
+    expect(screen.getByText("needs FQCN")).toBeVisible();
+    await user.click(disclosure);
+    expect(
+      screen.queryByRole("button", { name: "L050" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Next" })).toBeEnabled();
+  });
+
   it("filters to selected rule via typeahead and shows count title", async () => {
     const user = userEvent.setup();
     render(<AssessFindingsPanel findings={findings} />);

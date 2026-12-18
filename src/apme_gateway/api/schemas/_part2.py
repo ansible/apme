@@ -246,9 +246,10 @@ class CollectionRefSchema(BaseModel):  # type: ignore[misc]
     Attributes:
         fqcn: Fully-qualified collection name.
         version: Installed version string.
-        source: Origin — galaxy, local, or git.
+        source: How the collection was included — specified, learned, or dependency.
         license: SPDX license identifier or name from collection metadata.
         supplier: Author or namespace from collection metadata.
+        repository: Installer-observed repository label, or empty when unavailable.
         license_status: Open-source classification for legal-risk display.
     """
 
@@ -257,6 +258,7 @@ class CollectionRefSchema(BaseModel):  # type: ignore[misc]
     source: str
     license: str = ""
     supplier: str = ""
+    repository: str = ""
     license_status: Literal["open-source", "proprietary", "unknown"] = "unknown"
 
 
