@@ -1,7 +1,7 @@
 /*
  * Copyright Red Hat
  *
- * Repo detail Quality activity — SPA project Activity list/detail (US-007).
+ * Repository scan history and scan details (US-007).
  */
 
 import {
@@ -197,7 +197,7 @@ function ActivityList({
   if (activities.length === 0) {
     return (
       <div style={{ padding: 24, textAlign: "center", opacity: 0.6 }}>
-        No quality activity recorded yet. Run a scan from the Quality tab.
+        No scan history yet. Run a scan from the Scan tab.
       </div>
     );
   }
@@ -331,10 +331,12 @@ function ActivityList({
 
 function ActivityDetailView({
   detail,
+  isLatest,
   onBack,
   ruleFilter,
 }: Readonly<{
   detail: ActivityDetail;
+  isLatest: boolean;
   onBack: () => void;
   ruleFilter?: string;
 }>) {
@@ -345,9 +347,10 @@ function ActivityDetailView({
         alignItems={{ default: "alignItemsFlexStart" }}
       >
         <FlexItem>
-          <div style={{ fontSize: 18, fontWeight: 600 }}>
+          <h2 style={{ fontSize: 18, fontWeight: 600, margin: 0 }}>
+            {isLatest ? "Last scan" : "Past scan"} –{" "}
             {displayType(detail.scan_type)}
-          </div>
+          </h2>
           <div style={{ opacity: 0.7, marginTop: 4 }}>
             {new Date(detail.created_at).toLocaleString()} ·{" "}
             {detail.total_violations} violations
@@ -422,6 +425,15 @@ function QualityActivityBody({ projectId }: Readonly<{ projectId: string }>) {
   });
 
   const [activities, setActivities] = useState<Activity[] | null>(null);
+  const latestActivity = useMemo(
+    () =>
+      activities &&
+      [...activities].sort(
+        (a, b) =>
+          new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
+      )[0],
+    [activities],
+  );
   const [detailResult, setDetailResult] = useState<{
     activityId: string;
     detail: ActivityDetail | null;
@@ -472,17 +484,11 @@ function QualityActivityBody({ projectId }: Readonly<{ projectId: string }>) {
       activityId ||
       !ruleFilter ||
       dismissedAutoOpenRule.current === ruleFilter ||
-      !activities?.length
+      !latestActivity
     )
       return;
-    const latest = [...activities].sort(
-      (a, b) =>
-        new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
-    )[0];
-    if (latest) {
-      openActivity(latest.scan_id, true);
-    }
-  }, [activityId, ruleFilter, activities, openActivity]);
+    openActivity(latestActivity.scan_id, true);
+  }, [activityId, ruleFilter, latestActivity, openActivity]);
 
   useEffect(() => {
     if (!activityId) {
@@ -537,6 +543,7 @@ function QualityActivityBody({ projectId }: Readonly<{ projectId: string }>) {
       detailBody = (
         <ActivityDetailView
           detail={currentDetail.detail}
+          isLatest={latestActivity?.scan_id === activityId}
           onBack={backToList}
           ruleFilter={ruleFilter}
         />
@@ -569,7 +576,7 @@ function QualityActivityBody({ projectId }: Readonly<{ projectId: string }>) {
             alignItems={{ default: "alignItemsCenter" }}
           >
             <div style={{ fontSize: 18, fontWeight: 600 }}>
-              Quality activity ({activities?.length ?? 0})
+              Scan history ({activities?.length ?? 0})
             </div>
             <EditInDevSpacesButton url={devSpacesUrl} />
           </Flex>

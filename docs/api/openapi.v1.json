@@ -550,7 +550,7 @@
         "type": "object"
       },
       "CollectionRefSchema": {
-        "description": "A collection discovered in a project's session venv.\n\nAttributes:\n    fqcn: Fully-qualified collection name.\n    version: Installed version string.\n    source: Origin \u2014 galaxy, local, or git.\n    license: SPDX license identifier or name from collection metadata.\n    supplier: Author or namespace from collection metadata.\n    license_status: Open-source classification for legal-risk display.",
+        "description": "A collection discovered in a project's session venv.\n\nAttributes:\n    fqcn: Fully-qualified collection name.\n    version: Installed version string.\n    source: How the collection was included \u2014 specified, learned, or dependency.\n    license: SPDX license identifier or name from collection metadata.\n    supplier: Author or namespace from collection metadata.\n    repository: Installer-observed repository label, or empty when unavailable.\n    license_status: Open-source classification for legal-risk display.",
         "properties": {
           "fqcn": {
             "title": "Fqcn",
@@ -569,6 +569,11 @@
               "unknown"
             ],
             "title": "License Status",
+            "type": "string"
+          },
+          "repository": {
+            "default": "",
+            "title": "Repository",
             "type": "string"
           },
           "source": {

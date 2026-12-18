@@ -76,18 +76,23 @@ Run authorization/lifecycle regressions with `tox -e portal-unit`, native UI and
 frontend regressions with `tox -e portal-unit -- --frontend`, and clean tarball
 installation/browser/backend/type checks with `tox -e portal-pack-smoke`.
 
-Prepare Portal's cutover patch from a clean checkout of the CI revision and
-the downloaded release assets.
+Generate and apply Portal's cutover patch from a clean checkout of the CI
+revision and the downloaded release assets. Run the commands from APME with
+`APME_PORTAL_CHECKOUT` set to the Portal worktree you intend to build.
 
 ```sh
-tox -e portal-adoption -- --version X.Y.Z --release-dir "$release_dir"
-git -C "$APME_PORTAL_CHECKOUT" apply --check /path/to/apme/dist/portal-adoption.patch
+portal_adoption_patch="$PWD/dist/portal-adoption.patch"
+tox -e portal-adoption -- --version X.Y.Z --release-dir "$release_dir" &&
+  git -C "$APME_PORTAL_CHECKOUT" apply --check "$portal_adoption_patch" &&
+  git -C "$APME_PORTAL_CHECKOUT" apply "$portal_adoption_patch"
 ```
 
 The patch selects the native frontend feature and both backend modules in the
 source app, updates its composition tests, and removes the obsolete catalog
-compatibility test, workspace globs, and dynamic overlay entries. All catalog UI
-contributions use the Portal SDK blueprints in `src/frontend/alpha.tsx`.
+compatibility test, workspace globs, and dynamic overlay entries. It also
+places **Last Scan Status** above **About** and moves **View in source** into
+**Actions** in the repository overview. All catalog UI contributions use the
+Portal SDK blueprints in `src/frontend/alpha.tsx`.
 For a rehearsal, run `portal-pack-smoke`
 and generate the patch with
 `--version 0.0.0-portal --artifacts dist/portal-packages`. In the isolated
@@ -95,6 +100,24 @@ Portal worktree, apply the patch, remove `workspaces/apme`, regenerate
 `yarn.lock`, then run an immutable install and the host composition and build
 checks. The rehearsal lockfile contains local paths. Generate a release patch
 and lockfile from the published tarballs for the production cutover.
+
+### Repository overview update
+
+The Portal host owns the overview layout and the **Actions** menu. To ship
+those changes on their own, apply the repository overview patch to the Portal
+source checkout used for the target deployment. Run these commands from APME.
+
+```sh
+portal_overview_patch="$PWD/frontend/portal/patches/repository-overview.patch"
+git -C "$APME_PORTAL_CHECKOUT" apply --check "$portal_overview_patch" &&
+  git -C "$APME_PORTAL_CHECKOUT" apply "$portal_overview_patch"
+```
+
+Build and deploy Portal from the patched source, including its automation
+content plugin and extension host. Verify on a Git repository overview that
+**Actions** contains **View in source** and the APME status card appears above
+**About** when it is enabled. The full adoption patch includes this update
+automatically when the host checkout still needs it.
 
 ### Release cutover
 

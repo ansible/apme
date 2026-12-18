@@ -1,9 +1,9 @@
 import "@testing-library/jest-dom";
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { useApi } from "@backstage/core-plugin-api";
 import { scmAuthApiRef } from "@backstage/integration-react";
 import { catalogApiRef } from "@backstage/plugin-catalog-react";
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import { useAsync } from "react-use";
 import { useLocation, useSearchParams } from "react-router-dom";
 import { compatWrapper } from "@backstage/core-compat-api";
@@ -34,10 +34,20 @@ import {
 import apmePlugin from "./alpha";
 import { apmeApiRef } from "./api/ApmeApi";
 
+// These tests mount the full plugin surface (discovery, entity page, tabs) and
+// wait on several sequential findBy* assertions, which brushes jest's 5s
+// default per-test timeout on loaded CI runners.
+jest.setTimeout(20_000);
+
 function ApiProbe() {
   const api = useApi(apmeApiRef);
   const { value } = useAsync(() => api.getHealth(), [api]);
   return <div>APME API database: {value?.database}</div>;
+}
+
+function EntityLocationProbe() {
+  const [params] = useSearchParams();
+  return <output data-testid="entity-location">{params.toString()}</output>;
 }
 
 jest.mock("./components/EntityQualityTab", () => ({
@@ -157,16 +167,24 @@ jest.mock(
   () => ({
     ApmeRepositoryOverviewCard: ({
       context,
-      onOpenQuality,
+      onOpenLatestScan,
       navigationDisabled,
+      scanAction,
     }: {
       context: { entity: { metadata: { name: string } } };
-      onOpenQuality?: () => void;
+      onOpenLatestScan?: (scanId: string) => void;
       navigationDisabled?: boolean;
+      scanAction?: ReactNode;
     }) => (
-      <button disabled={navigationDisabled} onClick={onOpenQuality}>
-        APME summary: {context.entity.metadata.name}
-      </button>
+      <>
+        <button
+          disabled={navigationDisabled}
+          onClick={() => onOpenLatestScan?.("last-scan")}
+        >
+          APME summary: {context.entity.metadata.name}
+        </button>
+        {scanAction}
+      </>
     ),
   }),
 );
@@ -368,6 +386,7 @@ describe("APME NFS entry point", () => {
         compatWrapper(
           <>
             <ApiProbe />
+            <EntityLocationProbe />
             <NativeCatalogHeaderActions
               contentType="playbook-repository"
               templatePath={(namespace, name) =>
@@ -422,6 +441,9 @@ describe("APME NFS entry point", () => {
     expect(
       await screen.findByText("APME Quality: my-repo", {}, { timeout: 5000 }),
     ).toBeTruthy();
+    expect(
+      screen.getByRole("tab", { name: "Scan", exact: true }),
+    ).toHaveAttribute("aria-selected", "true");
     expect(await screen.findByText("Filters: R001/quality")).toBeTruthy();
     expect(
       await screen.findByText("APME API database: connected"),
@@ -432,18 +454,19 @@ describe("APME NFS entry point", () => {
       "href",
       "/self-service/create/templates/default/apme-register-git-repository",
     );
-    fireEvent.click(
-      await screen.findByRole("tab", { name: "Quality activity" }),
-    );
+    fireEvent.click(await screen.findByRole("tab", { name: "Scan history" }));
     expect(await screen.findByText("APME activity: my-repo")).toBeTruthy();
     fireEvent.click(await screen.findByRole("tab", { name: "Dependencies" }));
     expect(await screen.findByText("APME dependencies: my-repo")).toBeTruthy();
     fireEvent.click(
       await screen.findByRole("button", { name: "APME summary: my-repo" }),
     );
-    expect(screen.getByRole("tab", { name: "Quality" })).toHaveAttribute(
+    expect(screen.getByRole("tab", { name: "Scan history" })).toHaveAttribute(
       "aria-selected",
       "true",
+    );
+    expect(screen.getByTestId("entity-location")).toHaveTextContent(
+      "tab=apme.quality-assessment.quality-activity-tab&activity=last-scan",
     );
     expect(
       await screen.findByRole("link", { name: "Open in Dev Spaces" }),
@@ -474,6 +497,39 @@ describe("APME NFS entry point", () => {
       url: "https://github.com/acme/my-repo",
     });
     expect(execute).toHaveBeenCalledWith("apme.quality.scan", {
+      subject: { entityRef: "component:default/my-repo" },
+      input: { scmToken: "user-scm-token" },
+    });
+
+    execute.mockClear();
+    execute.mockRejectedValueOnce(new Error("Scan request failed"));
+    fireEvent.click(await screen.findByRole("button", { name: "Return" }));
+    fireEvent.click(await screen.findByRole("tab", { name: "Dependencies" }));
+    const overview = await screen.findByRole("region", {
+      name: "Last Scan Status",
+    });
+    const startScan = within(overview).getByRole("button", {
+      name: "Start Scan",
+    });
+    expect(startScan).toHaveClass("MuiButton-containedPrimary");
+    fireEvent.click(startScan);
+    expect(await within(overview).findByRole("alert")).toHaveTextContent(
+      "Could not confirm that the scan started.",
+    );
+    expect(screen.getByRole("tab", { name: "Dependencies" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    fireEvent.click(
+      within(overview).getByRole("button", { name: "Start Scan" }),
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("entity-location")).toHaveTextContent(
+        /^tab=apme\.quality-assessment\.quality-tab$/,
+      ),
+    );
+    expect(execute).toHaveBeenCalledTimes(2);
+    expect(execute).toHaveBeenLastCalledWith("apme.quality.scan", {
       subject: { entityRef: "component:default/my-repo" },
       input: { scmToken: "user-scm-token" },
     });

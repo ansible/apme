@@ -53,9 +53,9 @@ const nodeColors: Readonly<Record<string, Color>> = {
 };
 
 const dependencySources = {
-  specified: 'blue',
-  dependency: 'amber',
-  learned: 'green',
+  specified: 'green',
+  dependency: 'blue',
+  learned: 'orange',
   galaxy: 'blue',
   local: 'amber',
   git: 'green',

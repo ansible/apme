@@ -356,6 +356,13 @@ async def test_startup_upgrades_existing_postgresql_schema_once() -> None:
         await conn.execute(text("DROP TABLE apme_schema_migrations"))
         await conn.execute(text("ALTER TABLE projects DROP COLUMN normalized_repo_url"))
         await conn.execute(text("ALTER TABLE scans DROP COLUMN pr_url"))
+        await conn.execute(text("ALTER TABLE scan_collections DROP COLUMN repository"))
+        await conn.execute(
+            text(
+                "INSERT INTO scan_collections (scan_id, fqcn, version, source, license, supplier) "
+                "VALUES ('scan-1', 'ansible.posix', '2.2.0', 'specified', '', '')"
+            )
+        )
         await conn.execute(text("DROP INDEX uq_notifications_scan_id_type"))
         await conn.execute(
             text(
@@ -369,13 +376,14 @@ async def test_startup_upgrades_existing_postgresql_schema_once() -> None:
     await close_db()
     await init_db(url)
     async with get_engine().begin() as conn:
-        assert list(await conn.scalars(text("SELECT version FROM apme_schema_migrations"))) == [1]
+        assert list(await conn.scalars(text("SELECT version FROM apme_schema_migrations ORDER BY version"))) == [1, 2]
         project = (
             await conn.execute(text("SELECT name, normalized_repo_url FROM projects WHERE id = 'old-project'"))
         ).one()
         assert tuple(project) == ("Old project", "https://example.com/team/repo")
         scan = (await conn.execute(text("SELECT project_id, pr_url FROM scans WHERE scan_id = 'scan-1'"))).one()
         assert tuple(scan) == ("old-project", None)
+        assert await conn.scalar(text("SELECT repository FROM scan_collections WHERE scan_id = 'scan-1'")) == ""
         assert (
             await conn.scalar(
                 text(
@@ -391,7 +399,7 @@ async def test_startup_upgrades_existing_postgresql_schema_once() -> None:
     await close_db()
     await init_db(url)
     async with get_engine().begin() as conn:
-        assert list(await conn.scalars(text("SELECT version FROM apme_schema_migrations"))) == [1]
+        assert list(await conn.scalars(text("SELECT version FROM apme_schema_migrations ORDER BY version"))) == [1, 2]
         assert await conn.scalar(text("SELECT normalized_repo_url FROM projects")) == "changed-after-upgrade"
 
     async with get_session() as db:

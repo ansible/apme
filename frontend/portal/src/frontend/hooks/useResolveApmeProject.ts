@@ -25,6 +25,7 @@ export type ResolveApmeProjectState = {
   adapter: ApmeApiAdapter | null;
   projectId: string | null;
   repoUrl: string | null;
+  branch: string;
   manualRegistration: boolean;
   hasScmToken: boolean;
   error: Error | null;
@@ -128,6 +129,7 @@ export function useResolveApmeProject(): ResolveApmeProjectState {
     adapter,
     projectId,
     repoUrl: repoUrl ?? null,
+    branch,
     manualRegistration,
     hasScmToken,
     error,

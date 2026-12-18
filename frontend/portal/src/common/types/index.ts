@@ -77,6 +77,8 @@ export interface Project {
   last_scanned_at?: string;
   scm_provider?: string;
   has_scm_token: boolean;
+  /** Server-verified public visibility, included on scan access lookups. */
+  public_scm_access?: boolean;
   last_scanned_commit?: string;
   has_new_commits: boolean;
   active_operation?: ActiveOperationSummary | string | null;
@@ -527,11 +529,15 @@ export interface ActivityDetail extends Activity {
   proposals: ActivityProposalSummary[];
 }
 
+type LicenseStatus = "open-source" | "proprietary" | "unknown";
+
 export interface CollectionRef {
   fqcn: string;
   version: string;
   source: string;
+  repository?: string;
   license?: string;
+  license_status?: LicenseStatus;
   supplier?: string;
 }
 
@@ -539,6 +545,7 @@ export interface PythonPackageRef {
   name: string;
   version: string;
   license?: string;
+  license_status?: LicenseStatus;
   supplier?: string;
 }
 

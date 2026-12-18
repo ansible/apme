@@ -43,7 +43,7 @@ export function DependencyFindings({
   adapter: ApmeApiAdapter;
   canAcknowledge?: boolean;
   children: (
-    renderIssues: (kind: DependencyKind, name: string) => ReactNode,
+    renderFindings: (kind: DependencyKind, name: string) => ReactNode,
   ) => ReactNode;
 }) {
   const load = useCallback(
@@ -66,7 +66,7 @@ export function DependencyFindings({
           throw new Error("Unexpected findings response.");
         if (offset >= MAX_FINDINGS_TO_SCAN && page.length)
           throw new Error(
-            `Dependency issue counts are unavailable because this project has more than ${MAX_FINDINGS_TO_SCAN.toLocaleString()} findings.`,
+            `Dependency finding counts are unavailable because this project has more than ${MAX_FINDINGS_TO_SCAN.toLocaleString()} findings.`,
           );
         const fresh = page.filter((finding) => !seen.has(finding.id));
         if (page.length && !fresh.length)
@@ -120,7 +120,7 @@ export function DependencyFindings({
       setPending(undefined);
     }
   }
-  function issueButton(kind: DependencyKind, name: string) {
+  function findingButton(kind: DependencyKind, name: string) {
     if (!state.value)
       return (
         <Text color="secondary">
@@ -130,16 +130,18 @@ export function DependencyFindings({
     const findings = findingsForDependency(all, kind, name);
     const count = findings.filter((finding) => !finding.suppressed).length;
     const acknowledged = findings.length - count;
-    if (!findings.length) return <Text color="secondary">0 issues</Text>;
+    const singular = kind === "python" ? "CVE" : "finding";
+    const plural = kind === "python" ? "CVEs" : "findings";
+    if (!findings.length) return <Text color="secondary">0 {plural}</Text>;
     return (
       <Button
         variant="tertiary"
         className="apme-table-link apme-issue-count"
         data-has-issues={count > 0}
-        aria-label={`View issues for ${name}: ${count} open, ${acknowledged} acknowledged`}
+        aria-label={`View ${plural} for ${name}: ${count} open, ${acknowledged} acknowledged`}
         onPress={() => open(name, kind)}
       >
-        {count} {count === 1 ? "issue" : "issues"}
+        {count} {count === 1 ? singular : plural}
         {acknowledged ? ` · ${acknowledged} acknowledged` : ""}
       </Button>
     );
@@ -187,7 +189,7 @@ export function DependencyFindings({
         <div className="apme-dependency-summary">
           <Text>
             {active.length} open dependency{" "}
-            {active.length === 1 ? "issue" : "issues"} ·{" "}
+            {active.length === 1 ? "finding" : "findings"} ·{" "}
             {all.length - active.length} acknowledged
           </Text>
           {all.length > 0 && (
@@ -203,11 +205,11 @@ export function DependencyFindings({
             isDisabled={state.loading}
             onPress={state.reload}
           >
-            Refresh issues
+            Refresh findings
           </Button>
         </div>
       )}
-      {children(issueButton)}
+      {children(findingButton)}
       {currentTarget && (
         <Dialog
           width="min(70rem, calc(100vw - 32px))"

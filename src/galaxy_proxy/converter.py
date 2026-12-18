@@ -10,6 +10,7 @@ from typing import Any
 
 import yaml
 
+from galaxy_proxy.collection_repository import COLLECTION_REPOSITORY_FILE, repository_label
 from galaxy_proxy.metadata import (
     galaxy_to_metadata_with_python_deps,
     generate_record,
@@ -22,21 +23,26 @@ from galaxy_proxy.naming import dist_info_dirname, wheel_filename
 GALAXY_META_FILES = {"FILES.json"}
 
 
-def tarball_to_wheel(tarball_data: bytes) -> tuple[str, bytes]:
+def tarball_to_wheel(tarball_data: bytes, *, repository: str = "") -> tuple[str, bytes]:
     """Convert a Galaxy collection tarball to a Python wheel.
 
     Args:
         tarball_data: Raw bytes of the .tar.gz archive.
+        repository: Repository label from the resolver.
 
     Returns:
         A tuple of (wheel_filename, wheel_bytes).
     """
     galaxy, contents = _extract_tarball(tarball_data)
-    return collection_to_wheel(galaxy, contents)
+    return collection_to_wheel(galaxy, contents, repository=repository)
 
 
 def collection_to_wheel(
-    galaxy: dict[str, Any], contents: dict[str, bytes], *, resolve_python_requirements: bool = True
+    galaxy: dict[str, Any],
+    contents: dict[str, bytes],
+    *,
+    resolve_python_requirements: bool = True,
+    repository: str = "",
 ) -> tuple[str, bytes]:
     """Package collection metadata and validated relative files into a wheel.
 
@@ -44,6 +50,7 @@ def collection_to_wheel(
         galaxy: Collection metadata used to generate wheel metadata.
         contents: Files relative to the collection root.
         resolve_python_requirements: Convert requirements.txt to wheel metadata. Otherwise keep the file as content.
+        repository: Repository label from the installer, independent of author metadata.
 
     Returns:
         Wheel filename and bytes.
@@ -65,6 +72,19 @@ def collection_to_wheel(
     record_entries: list[tuple[str, str, int]] = []
     wheel_buf = io.BytesIO()
 
+    metadata_files = [
+        ("METADATA", metadata_content.encode()),
+        ("WHEEL", wheel_content.encode()),
+        ("top_level.txt", top_level_content.encode()),
+    ]
+    if label := repository_label(repository):
+        metadata_files.append(
+            (
+                COLLECTION_REPOSITORY_FILE,
+                json.dumps({"fqcn": f"{namespace}.{name}", "version": version, "repository": label}).encode(),
+            )
+        )
+
     with zipfile.ZipFile(wheel_buf, "w", zipfile.ZIP_DEFLATED) as zf:
         for relative_path, data in sorted(contents.items()):
             if relative_path == "requirements.txt" and resolve_python_requirements:
@@ -73,11 +93,7 @@ def collection_to_wheel(
             zf.writestr(arc_path, data)
             record_entries.append((arc_path, sha256_digest(data), len(data)))
 
-        for meta_name, meta_content in [
-            ("METADATA", metadata_content.encode()),
-            ("WHEEL", wheel_content.encode()),
-            ("top_level.txt", top_level_content.encode()),
-        ]:
+        for meta_name, meta_content in metadata_files:
             arc_path = f"{dist_info}/{meta_name}"
             zf.writestr(arc_path, meta_content)
             record_entries.append((arc_path, sha256_digest(meta_content), len(meta_content)))

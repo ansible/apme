@@ -33,7 +33,7 @@ export const apmeManifest: PluginManifest = {
       displayName: "Repository Quality Assessment",
       description:
         "Content quality scanning, violation review, and activity history for playbook repositories. " +
-        "Adds fleet-level and per-entity quality tabs, an overview quality card, " +
+        "Adds a fleet-level Quality tab, repository Scan tabs, an overview quality card, " +
         "and a violations column to the repository catalog.",
       appliesToContentTypes: [CONTENT_TYPES.PLAYBOOK_REPOSITORY],
       entryPoints: [
@@ -63,39 +63,39 @@ export const apmeManifest: PluginManifest = {
             targetSlot: "catalog.tabs",
           },
         },
-        // Entity detail: Quality tab (violations breakdown)
+        // Entity detail: Scan tab
         {
           id: "apme.quality-assessment.quality-tab",
           kind: "entity-tab",
           surface: "entity-page",
           appliesToContentTypes: [CONTENT_TYPES.PLAYBOOK_REPOSITORY],
-          label: "Quality",
+          label: "Scan",
           order: 10,
           launches: {
             type: "slot",
             targetSlot: "entity.detail.tabs",
           },
         },
-        // Entity detail: Quality Activity tab (scan history)
+        // Entity detail: Scan history tab
         {
           id: "apme.quality-assessment.quality-activity-tab",
           kind: "entity-tab",
           surface: "entity-page",
           appliesToContentTypes: [CONTENT_TYPES.PLAYBOOK_REPOSITORY],
-          label: "Quality activity",
+          label: "Scan history",
           order: 15,
           launches: {
             type: "slot",
             targetSlot: "entity.detail.tabs",
           },
         },
-        // Entity detail: Overview sidebar quality summary card
+        // Entity detail: Overview sidebar scan status card
         {
           id: "apme.quality-assessment.overview-card",
           kind: "overview-slot",
           surface: "entity-page",
           appliesToContentTypes: [CONTENT_TYPES.PLAYBOOK_REPOSITORY],
-          label: "Quality summary",
+          label: "Last Scan Status",
           order: 10,
           launches: {
             type: "slot",

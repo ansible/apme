@@ -8,6 +8,7 @@
 
 import {
   useCallback,
+  useContext,
   useId,
   useEffect,
   useMemo,
@@ -23,6 +24,8 @@ import {
   ToggleButton,
 } from '@backstage/ui';
 import { RiArrowDownSLine, RiArrowRightSLine } from '@remixicon/react';
+import { createPortal } from 'react-dom';
+import { WorkflowNavigationContext } from './WorkflowNextBar';
 
 /** Per-node gate decision. ``ignored`` reserved for rule-based fix noqa. */
 export type NodeDecision = 'accepted' | 'declined' | 'pending' | 'ignored';
@@ -75,6 +78,8 @@ export interface NodeReviewListProps {
    * Shown after Accept remaining / Decline remaining when any row is decided.
    */
   onClearDecisions?: () => void;
+  /** A grouped row can contain decisions even when its selections differ. */
+  canClearDecisions?: boolean;
   /** Override Accept toggle label (e.g. Include for AI escalation). */
   acceptLabel?: string;
   /** Override Decline toggle label (e.g. Skip for AI escalation). */
@@ -116,11 +121,13 @@ export function NodeReviewList({
   onDeclineRemaining,
   pendingCount,
   onClearDecisions,
+  canClearDecisions,
   acceptLabel = 'Accept',
   declineLabel = 'Decline',
   acceptRemainingLabel = 'Accept remaining',
   declineRemainingLabel = 'Decline remaining',
 }: NodeReviewListProps) {
+  const navigation = useContext(WorkflowNavigationContext);
   const listId = useId();
   const expandables = useMemo(() => expandableIds(items), [items]);
   const itemKey = useMemo(() => items.map((i) => i.id).join('\0'), [items]);
@@ -212,7 +219,8 @@ export function NodeReviewList({
       onClearDecisions != null) &&
     items.length > 0;
   const showToolbar =
-    (showExpandControls && expandables.length > 0) || showDecisionBulk;
+    (showExpandControls && expandables.length > 0) ||
+    (!navigation && showDecisionBulk);
   const remainingDisabled = pendingCount != null ? pendingCount === 0 : false;
   const remainingLabel =
     pendingCount != null && pendingCount > 0 ? ` (${pendingCount})` : '';
@@ -222,8 +230,55 @@ export function NodeReviewList({
     setExpanded(new Set(expandables));
   }, [onClearDecisions, expandables]);
 
+  const bulkActions = showDecisionBulk && (
+    <Flex gap="2" align="center" className="apme-workflow-bulk-actions">
+      {onAcceptRemaining && (
+        <Button
+          variant="tertiary"
+          size="small"
+          isDisabled={remainingDisabled}
+          onPress={onAcceptRemaining}
+        >
+          {acceptRemainingLabel}
+          {remainingLabel}
+        </Button>
+      )}
+      {onAcceptRemaining && onDeclineRemaining && (
+        <span style={{ opacity: 0.35 }}>|</span>
+      )}
+      {onDeclineRemaining && (
+        <Button
+          variant="tertiary"
+          size="small"
+          isDisabled={remainingDisabled}
+          onPress={onDeclineRemaining}
+        >
+          {declineRemainingLabel}
+          {remainingLabel}
+        </Button>
+      )}
+      {onClearDecisions &&
+        (onAcceptRemaining != null || onDeclineRemaining != null) && (
+          <span style={{ opacity: 0.35 }}>|</span>
+        )}
+      {onClearDecisions && (
+        <Button
+          variant="tertiary"
+          size="small"
+          isDisabled={!(canClearDecisions ?? decidedCount > 0)}
+          onPress={handleClear}
+        >
+          Clear
+        </Button>
+      )}
+    </Flex>
+  );
+
   return (
     <div>
+      {navigation?.bulk &&
+        bulkActions &&
+        createPortal(bulkActions, navigation.bulk)}
       {showToolbar && (
         <Flex
           justify="between"
@@ -254,49 +309,7 @@ export function NodeReviewList({
               </>
             )}
           </Flex>
-          {showDecisionBulk && (
-            <Flex gap="2" align="center">
-              {onAcceptRemaining && (
-                <Button
-                  variant="tertiary"
-                  size="small"
-                  isDisabled={remainingDisabled}
-                  onPress={onAcceptRemaining}
-                >
-                  {acceptRemainingLabel}
-                  {remainingLabel}
-                </Button>
-              )}
-              {onAcceptRemaining && onDeclineRemaining && (
-                <span style={{ opacity: 0.35 }}>|</span>
-              )}
-              {onDeclineRemaining && (
-                <Button
-                  variant="tertiary"
-                  size="small"
-                  isDisabled={remainingDisabled}
-                  onPress={onDeclineRemaining}
-                >
-                  {declineRemainingLabel}
-                  {remainingLabel}
-                </Button>
-              )}
-              {onClearDecisions &&
-                (onAcceptRemaining != null || onDeclineRemaining != null) && (
-                  <span style={{ opacity: 0.35 }}>|</span>
-                )}
-              {onClearDecisions && (
-                <Button
-                  variant="tertiary"
-                  size="small"
-                  isDisabled={decidedCount === 0}
-                  onPress={handleClear}
-                >
-                  Clear
-                </Button>
-              )}
-            </Flex>
-          )}
+          {!navigation && bulkActions}
         </Flex>
       )}
 

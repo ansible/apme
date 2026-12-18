@@ -14,6 +14,7 @@ const nodeProposals: OperationProposal[] = [
     tier: 1,
     confidence: 1,
     diff_hunk: "@@ -1 +1 @@\n-old\n+new",
+    explanation: "[native:L026|high]: Use the full module name",
     status: "proposed",
   },
   {
@@ -30,13 +31,15 @@ const nodeProposals: OperationProposal[] = [
 ];
 
 describe("ProposalReviewPanel", () => {
-  it("renders per-node cards from path and multi-rule chips", () => {
+  it("shows rule chips in the proposal details without repeating them in the header", async () => {
+    const user = userEvent.setup();
     render(
       <ProposalReviewPanel proposals={nodeProposals} onApprove={vi.fn()} />,
     );
     expect(screen.getByText("playbook.yml::tasks[0]")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "L026" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "M001" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "L001" })).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: /Expand all/i }),
     ).toBeInTheDocument();
@@ -44,6 +47,11 @@ describe("ProposalReviewPanel", () => {
       screen.getByRole("button", { name: /Collapse all/i }),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^Next$/i })).toBeDisabled();
+    await user.click(
+      screen.getByRole("button", { name: "Collapse playbook.yml::tasks[0]" }),
+    );
+    expect(screen.queryByRole("button", { name: "L026" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "M001" })).toBeNull();
   });
 
   it("Next sends only accepted proposal ids", async () => {
@@ -99,6 +107,27 @@ describe("ProposalReviewPanel", () => {
     await user.click(declineButtons[0]!);
     await user.click(screen.getByRole("button", { name: /Accept remaining/i }));
     await user.click(screen.getByRole("button", { name: /^Next$/i }));
+    expect(onApprove).toHaveBeenCalledWith(["t1-0001"]);
+  });
+
+  it("accepts only visible undecided proposals when a filter is active", async () => {
+    const user = userEvent.setup();
+    const onApprove = vi.fn();
+    render(
+      <ProposalReviewPanel proposals={nodeProposals} onApprove={onApprove} />,
+    );
+    await user.click(screen.getByRole("button", { name: "L001" }));
+    expect(
+      screen.queryByRole("button", { name: /Accept remaining/i }),
+    ).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Accept filtered (1)" }));
+    expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+
+    await user.click(screen.getByRole("button", { name: "Clear rule filters" }));
+    await user.click(
+      screen.getByRole("button", { name: "Decline remaining (1)" }),
+    );
+    await user.click(screen.getByRole("button", { name: "Next" }));
     expect(onApprove).toHaveBeenCalledWith(["t1-0001"]);
   });
 

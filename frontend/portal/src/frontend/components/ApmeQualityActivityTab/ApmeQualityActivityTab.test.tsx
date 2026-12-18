@@ -81,7 +81,7 @@ describe("ApmeQualityActivityTab", () => {
         session_id: "s1",
         project_path: "/demo",
         source: "portal",
-        created_at: new Date().toISOString(),
+        created_at: "2026-01-02T00:00:00Z",
         scan_type: "check",
         total_violations: 2,
         fixable: 1,
@@ -97,7 +97,7 @@ describe("ApmeQualityActivityTab", () => {
         session_id: "s2",
         project_path: "/demo",
         source: "portal",
-        created_at: new Date().toISOString(),
+        created_at: "2026-01-01T00:00:00Z",
         scan_type: "remediate",
         total_violations: 0,
         fixable: 0,
@@ -172,11 +172,9 @@ describe("ApmeQualityActivityTab", () => {
     );
   }
 
-  it("lists quality activity rows with sortable headers", async () => {
+  it("lists scan history rows with sortable headers", async () => {
     renderTab();
-    expect(
-      await screen.findByText(/Quality activity \(2\)/i),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(/Scan history \(2\)/i)).toBeInTheDocument();
     expect(getActivity).toHaveBeenCalledWith("proj-1");
     expect(screen.getByText("Type")).toBeInTheDocument();
     expect(screen.getByText(/Time/)).toBeInTheDocument();
@@ -202,13 +200,14 @@ describe("ApmeQualityActivityTab", () => {
   it("opens detail via ?activity= and closes with Close", async () => {
     renderTab("/?activity=scan-1");
     await expectActivityDetailLoaded();
+    expect(
+      await screen.findByRole("heading", { name: "Last scan – check" }),
+    ).toBeInTheDocument();
     expect(screen.getByTestId("assess-findings")).toHaveTextContent(
       "1 findings",
     );
     expect(getActivityDetail).toHaveBeenCalledWith("scan-1");
-    expect(
-      screen.queryByText(/Quality activity detail/i),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/Scan history detail/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Early access preview/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/^Acknowledge$/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/\bvia\b/i)).not.toBeInTheDocument();
@@ -217,7 +216,7 @@ describe("ApmeQualityActivityTab", () => {
       screen.getByRole("button", { name: /close activity detail/i }),
     );
     await waitFor(() => {
-      expect(screen.getByText(/Quality activity \(2\)/i)).toBeInTheDocument();
+      expect(screen.getByText(/Scan history \(2\)/i)).toBeInTheDocument();
     });
   });
 
@@ -276,6 +275,9 @@ describe("ApmeQualityActivityTab", () => {
     });
 
     renderTab("/?activity=scan-2");
+    expect(
+      await screen.findByRole("heading", { name: "Past scan – remediate" }),
+    ).toBeInTheDocument();
     expect(
       await screen.findByRole("link", { name: /view pr/i }),
     ).toHaveAttribute(

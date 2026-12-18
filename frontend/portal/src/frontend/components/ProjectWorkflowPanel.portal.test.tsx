@@ -9,6 +9,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { BUIProvider } from "@backstage/ui";
 import { MemoryRouter } from "react-router-dom";
@@ -113,6 +114,7 @@ function panel(workflow: ProjectWorkflowController, withActions = true) {
           workflow={workflow}
           enableAi={false}
           feedbackEnabled={false}
+          wizardNavigation
           hostShipActions={
             withActions ? <button>Open in Dev Spaces</button> : undefined
           }
@@ -157,6 +159,18 @@ describe("ProjectWorkflowPanel in the Portal host", () => {
       }),
     });
     render(panel(workflow));
+
+    const actions = within(
+      screen.getByRole("navigation", { name: "Workflow actions" }),
+    );
+    expect(
+      screen.getByText("View all findings and remediations").parentElement,
+    ).not.toHaveAttribute("open");
+    fireEvent.click(actions.getByRole("button", { name: "Back" }));
+    expect(
+      screen.queryByRole("button", { name: "Commit & open PR" }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(actions.getByRole("button", { name: "Next" }));
 
     const commit = screen.getByRole("button", { name: "Commit & open PR" });
     expect(

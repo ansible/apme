@@ -368,6 +368,7 @@ export function AiEscalationPanel({
       : includeCount === 0
         ? 'Skip AI escalation and finish remediation (no AI proposals).'
         : `Run AI on ${includeCount} location${includeCount !== 1 ? 's' : ''} (${includeFindings} finding${includeFindings !== 1 ? 's' : ''})${skipCount > 0 ? `; skip ${skipCount}` : ''}.`;
+  const sendingLabel = includeCount > 0 ? 'Sending to AI…' : 'Continuing…';
 
   const filterGroups: ReviewFilterGroup[] = useMemo(
     () => [
@@ -485,7 +486,7 @@ export function AiEscalationPanel({
         description={inventoryDescription}
         onCancel={onCancel}
         next={{
-          label: 'Next',
+          label: escalating ? sendingLabel : 'Next',
           summary: nextSummary,
           onNext: handleNext,
           isLoading: escalating,

@@ -275,8 +275,20 @@ def _upgrade_legacy_schema(conn: Connection) -> None:
     _migrate_rules_table(conn)
 
 
+def _add_collection_repository(conn: Connection) -> None:
+    """Keep historical scans readable with unknown repository provenance.
+
+    Args:
+        conn: Database connection for this migration.
+    """
+    conn.execute(text("ALTER TABLE scan_collections ADD COLUMN IF NOT EXISTS repository TEXT NOT NULL DEFAULT ''"))
+
+
 # Append new entries in version order. Applied versions are immutable.
-_SCHEMA_MIGRATIONS: tuple[tuple[int, Callable[[Connection], None]], ...] = ((1, _upgrade_legacy_schema),)
+_SCHEMA_MIGRATIONS: tuple[tuple[int, Callable[[Connection], None]], ...] = (
+    (1, _upgrade_legacy_schema),
+    (2, _add_collection_repository),
+)
 
 
 def initialize_schema(conn: Connection, *, reset: bool = False) -> None:

@@ -19,6 +19,12 @@ import { MOCK_PROJECTS } from "../../api/mock/fixtures";
 import { DependenciesTab, eeBuilderGuidance } from "./DependenciesTab";
 
 const mockTemplatesRoute = jest.fn();
+const eeBuilderRoute = jest.fn(
+  ({ namespace, templateName }: { namespace: string; templateName: string }) =>
+    `/create/templates/${namespace}/${templateName}`,
+);
+const eeBuilderLocation =
+  "/create/templates/default/ansible-execution-environment-builder-start-from-scratch";
 const mockGetEntityByRef = jest.fn();
 jest.mock("@backstage/frontend-plugin-api", () => ({
   ...jest.requireActual("@backstage/frontend-plugin-api"),
@@ -71,13 +77,16 @@ jest.mock("../ViolationDetailModal", () => ({
 }));
 
 function Location() {
-  const { pathname, search, state } = useLocation();
-  return (
-    <>
-      <output data-testid="location">{pathname + search}</output>
-      <output data-testid="navigation-state">{JSON.stringify(state)}</output>
-    </>
+  const { pathname, search } = useLocation();
+  return <output data-testid="location">{pathname + search}</output>;
+}
+
+function wizardFormData() {
+  const location = new URL(
+    screen.getByTestId("location").textContent!,
+    "http://localhost",
   );
+  return JSON.parse(location.searchParams.get("formData")!);
 }
 
 describe("DependenciesTab", () => {
@@ -146,18 +155,48 @@ describe("DependenciesTab", () => {
     state.dependencies = {
       ansible_core_version: "2.18",
       collections: [
-        { fqcn: "community.general", version: "9.0", source: "specified" },
-        { fqcn: "ansible.posix", version: "1.5", source: "learned" },
+        {
+          fqcn: "community.general",
+          version: "9.0",
+          source: "specified",
+          license: "GPL-3.0-or-later",
+          license_status: "open-source",
+        },
+        {
+          fqcn: "ansible.posix",
+          version: "1.5",
+          source: "learned",
+          repository: "validated",
+        },
       ],
       python_packages: [
-        { name: "requests", version: "1.0" },
-        { name: "safe-package", version: "2.0" },
+        {
+          name: "requests",
+          version: "1.0",
+          license: "Apache-2.0",
+          license_status: "open-source",
+        },
+        {
+          name: "safe-package",
+          version: "2.0",
+          license: "LicenseRef-Acme",
+          license_status: "proprietary",
+        },
       ],
       requirements_files: [],
       dependency_tree: "",
     };
     state.violations = [violation, pythonViolation];
   };
+
+  it("refreshes the displayed scan dependencies on request", () => {
+    dependencies();
+    mount();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Refresh dependencies" }),
+    );
+    expect(state.refresh).toHaveBeenCalledTimes(1);
+  });
 
   it.each(["loading", "dependenciesLoading", "violationsLoading"] as const)(
     "shows progress during %s",
@@ -204,7 +243,7 @@ describe("DependenciesTab", () => {
 
   it("opens Portal EE Builder with every collection and Python package from the scan", async () => {
     dependencies();
-    mockTemplatesRoute.mockReturnValue(() => "/self-service");
+    mockTemplatesRoute.mockReturnValue(eeBuilderRoute);
     state.dependencies!.collections.push({
       fqcn: "namespace.transitive",
       version: "",
@@ -219,30 +258,24 @@ describe("DependenciesTab", () => {
       }),
     );
 
-    expect(screen.getByTestId("location")).toHaveTextContent(
-      "/self-service/create/templates/default/ansible-execution-environment-builder-start-from-scratch",
-    );
-    expect(
-      JSON.parse(screen.getByTestId("navigation-state").textContent!),
-    ).toEqual({
-      initialFormData: {
-        collections: [
-          { name: "community.general", version: "9.0" },
-          { name: "ansible.posix", version: "1.5" },
-          { name: "namespace.transitive" },
-        ],
-        advancedConfiguration: {
-          specifyRequirements: true,
-          pythonRequirements: [
-            "requests==1.0",
-            "safe-package==2.0",
-            "unpinned",
-          ],
-        },
-        publishAndBuild: {
-          publishToSCM: true,
-          buildExecutionEnvironment: true,
-        },
+    expect(eeBuilderRoute).toHaveBeenCalledWith({
+      namespace: "default",
+      templateName: "ansible-execution-environment-builder-start-from-scratch",
+    });
+    expect(screen.getByTestId("location")).toHaveTextContent(eeBuilderLocation);
+    expect(wizardFormData()).toEqual({
+      collections: [
+        { name: "community.general", version: "9.0" },
+        { name: "ansible.posix", version: "1.5" },
+        { name: "namespace.transitive" },
+      ],
+      advancedConfiguration: {
+        specifyRequirements: true,
+        pythonRequirements: ["requests==1.0", "safe-package==2.0", "unpinned"],
+      },
+      publishAndBuild: {
+        publishToSCM: true,
+        buildExecutionEnvironment: true,
       },
     });
   });
@@ -258,7 +291,7 @@ describe("DependenciesTab", () => {
 
   it("hides the build action when the EE template is unavailable", async () => {
     dependencies();
-    mockTemplatesRoute.mockReturnValue(() => "/self-service");
+    mockTemplatesRoute.mockReturnValue(eeBuilderRoute);
     mockGetEntityByRef.mockResolvedValue(undefined);
     mount();
     await waitFor(() =>
@@ -273,7 +306,7 @@ describe("DependenciesTab", () => {
 
   it("recovers from a rejected catalog lookup instead of hiding the action", async () => {
     dependencies();
-    mockTemplatesRoute.mockReturnValue(() => "/self-service");
+    mockTemplatesRoute.mockReturnValue(eeBuilderRoute);
     mockGetEntityByRef
       .mockRejectedValueOnce(new Error("catalog unavailable"))
       .mockResolvedValue({ kind: "Template" });
@@ -289,14 +322,12 @@ describe("DependenciesTab", () => {
       }),
     );
     expect(mockGetEntityByRef).toHaveBeenCalledTimes(2);
-    expect(screen.getByTestId("location")).toHaveTextContent(
-      "/self-service/create/templates/default/ansible-execution-environment-builder-start-from-scratch",
-    );
+    expect(screen.getByTestId("location")).toHaveTextContent(eeBuilderLocation);
   });
 
   it("does not pin the scanner's ansible-core as a Python requirement", async () => {
     dependencies();
-    mockTemplatesRoute.mockReturnValue(() => "/self-service");
+    mockTemplatesRoute.mockReturnValue(eeBuilderRoute);
     state.dependencies!.python_packages.unshift(
       { name: "ansible-core", version: "2.18.3" },
       { name: "Ansible_Core", version: "2.17.0" },
@@ -309,16 +340,16 @@ describe("DependenciesTab", () => {
       }),
     );
 
-    expect(
-      JSON.parse(screen.getByTestId("navigation-state").textContent!)
-        .initialFormData.advancedConfiguration.pythonRequirements,
-    ).toEqual(["requests==1.0", "safe-package==2.0"]);
+    expect(wizardFormData().advancedConfiguration.pythonRequirements).toEqual([
+      "requests==1.0",
+      "safe-package==2.0",
+    ]);
   });
 
   it("hands off a Python-only inventory to the wizard", async () => {
     dependencies();
     state.dependencies!.collections = [];
-    mockTemplatesRoute.mockReturnValue(() => "/self-service");
+    mockTemplatesRoute.mockReturnValue(eeBuilderRoute);
     mount();
 
     fireEvent.click(
@@ -327,19 +358,15 @@ describe("DependenciesTab", () => {
       }),
     );
 
-    expect(
-      JSON.parse(screen.getByTestId("navigation-state").textContent!),
-    ).toEqual({
-      initialFormData: {
-        collections: [],
-        advancedConfiguration: {
-          specifyRequirements: true,
-          pythonRequirements: ["requests==1.0", "safe-package==2.0"],
-        },
-        publishAndBuild: {
-          publishToSCM: true,
-          buildExecutionEnvironment: true,
-        },
+    expect(wizardFormData()).toEqual({
+      collections: [],
+      advancedConfiguration: {
+        specifyRequirements: true,
+        pythonRequirements: ["requests==1.0", "safe-package==2.0"],
+      },
+      publishAndBuild: {
+        publishToSCM: true,
+        buildExecutionEnvironment: true,
       },
     });
   });
@@ -389,18 +416,61 @@ describe("DependenciesTab", () => {
     });
   });
 
-  it("renders both dependency tables, source labels, and violation summaries", () => {
+  it("renders both dependency tables with licenses and distinct finding labels", () => {
     dependencies();
+    state.dependencies!.collections.push({
+      fqcn: "namespace.transitive",
+      version: "1.0",
+      source: "dependency",
+      license: "MIT",
+    });
     mount();
-    expect(screen.getByText("Collections (2)")).toBeInTheDocument();
+    expect(screen.getByText("Collections (3)")).toBeInTheDocument();
     expect(screen.getByText("Python packages (2)")).toBeInTheDocument();
     expect(screen.getByText("community.general")).toBeInTheDocument();
-    expect(screen.getByText("requests")).toBeInTheDocument();
-    expect(screen.getByText("learned")).toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: "requests" })).toBeInTheDocument();
+    expect(screen.getByText("Declared")).toHaveStyle({ color: "#21683b" });
+    expect(screen.getByText("Detected")).toHaveStyle({ color: "#963e00" });
+    expect(screen.getByText("Dependency")).toHaveStyle({ color: "#155fa9" });
+    expect(screen.getByText("Validated")).toBeInTheDocument();
+    expect(
+      screen.getAllByRole("columnheader", { name: "License" }),
+    ).toHaveLength(2);
+    expect(screen.getByText("GPL-3.0-or-later")).toBeInTheDocument();
+    expect(screen.getByText("Apache-2.0")).toBeInTheDocument();
+    expect(screen.getByText("Not recorded")).toBeInTheDocument();
+    expect(screen.getByText("LicenseRef-Acme")).toHaveAttribute(
+      "title",
+      "This dependency is not open source. Review its license with legal before use.",
+    );
+    expect(
+      screen.getByRole("columnheader", { name: "Review findings" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("columnheader", { name: "CVEs" }),
+    ).toBeInTheDocument();
     fireEvent.keyDown(screen.getByRole("button", { name: "quality scan" }), {
       key: "Enter",
     });
     expect(screen.getByTestId("location")).toHaveTextContent("tab=quality");
+  });
+
+  it("shows the recorded Python dependencies as a diagram and as text", async () => {
+    dependencies();
+    const tree = "requests v1.0\n└── certifi v2025.1.31";
+    state.dependencies!.dependency_tree = tree;
+    mount();
+    const diagram = await screen.findByRole("region", {
+      name: "Dependency graph visualization",
+    });
+    expect(diagram.querySelectorAll("path.graph-edge.dependency")).toHaveLength(
+      1,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Text tree" }));
+    expect(
+      screen.getByRole("region", { name: "Recorded dependency tree" })
+        .textContent,
+    ).toBe(tree);
   });
 
   it("opens collection findings using the keyboard and refreshes only after the dialog closes", () => {
@@ -427,7 +497,9 @@ describe("DependenciesTab", () => {
       mockChanged?.();
     });
     expect(state.refreshViolations).toHaveBeenCalledTimes(1);
-    const row = screen.getByText("requests").closest("tr") as HTMLElement;
+    const row = screen
+      .getByRole("cell", { name: "requests" })
+      .closest("tr") as HTMLElement;
     fireEvent.click(within(row).getByRole("button"));
     expect(
       screen.getByRole("dialog", { name: "requests" }),

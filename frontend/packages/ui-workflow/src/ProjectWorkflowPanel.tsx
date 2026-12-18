@@ -13,6 +13,8 @@ export interface ProjectWorkflowPanelProps {
   workflow: ProjectWorkflowController;
   enableAi: boolean;
   feedbackEnabled: boolean;
+  /** Enable the navigable step bar and sticky actions. */
+  wizardNavigation?: boolean;
   /** Host navigation for "View details" on completed ops. */
   onViewDetails?: (scanId: string) => void;
   /** Host controls shown after a successful push, or beside a completed PR. */
@@ -23,6 +25,7 @@ export function ProjectWorkflowPanel({
   workflow,
   enableAi,
   feedbackEnabled,
+  wizardNavigation = false,
   onViewDetails,
   hostShipActions,
 }: ProjectWorkflowPanelProps) {
@@ -150,6 +153,7 @@ export function ProjectWorkflowPanel({
         onCreatePR={createPR}
         onDismiss={dismiss}
         feedbackEnabled={feedbackEnabled}
+        wizardNavigation={wizardNavigation}
         enableAi={enableAi}
         hostShipActions={hostShipActions}
         onViewDetails={onViewDetails}

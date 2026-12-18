@@ -22,7 +22,7 @@ import {
 import { registerOrResolveApmeProject } from "../common/registerOrResolveApmeProject";
 import { resolveIntegrationScmToken } from "./resolveIntegrationScmToken";
 import { assertUserScmReadAccess } from "./scmReadAccess";
-import { parseGitRepoUrl } from "./branchLookup";
+import { isPublicGitHubRepository, parseGitRepoUrl } from "./branchLookup";
 import type { RepositoryOperationAuthorizer } from "./projectOperationAuthorization";
 
 export function registerApmeOperations(options: {
@@ -110,21 +110,16 @@ export function registerApmeOperations(options: {
       }
       const ansibleVersion = await options.resolveScanVersion(project.id);
       const enableAi = await options.resolveEnableAi();
-      const scmToken = project.has_scm_token
-        ? undefined
-        : await resolveIntegrationScmToken({
-            rootConfig: options.rootConfig,
-            logger: options.logger,
-            repoUrl,
-          });
       const manual =
         entity.metadata.annotations?.["ansible.io/registration-method"] ===
         "manual";
-      if (manual && scmToken) {
+      let userScmToken: string | undefined;
+      let publicAccess = false;
+      if (manual && !project.has_scm_token) {
         const provided = input as
           | { scmToken?: unknown; token?: unknown; scm_token?: unknown }
           | undefined;
-        const userScmToken =
+        userScmToken =
           typeof provided?.scmToken === "string"
             ? provided.scmToken
             : typeof provided?.token === "string"
@@ -132,13 +127,26 @@ export function registerApmeOperations(options: {
               : typeof provided?.scm_token === "string"
                 ? provided.scm_token
                 : undefined;
-        await assertUserScmReadAccess({
-          rootConfig: options.rootConfig,
-          logger: options.logger,
-          repoUrl,
-          token: userScmToken,
-        });
+        publicAccess =
+          !userScmToken?.trim() && (await isPublicGitHubRepository(repoUrl));
+        if (!publicAccess) {
+          await assertUserScmReadAccess({
+            rootConfig: options.rootConfig,
+            logger: options.logger,
+            repoUrl,
+            token: userScmToken,
+          });
+        }
       }
+      const integrationToken =
+        project.has_scm_token || publicAccess
+          ? undefined
+          : await resolveIntegrationScmToken({
+              rootConfig: options.rootConfig,
+              logger: options.logger,
+              repoUrl,
+            });
+      const scmToken = integrationToken ?? userScmToken;
       if (options.manualProvider?.isTrackingStopped(entity)) {
         throw new NotFoundError("Repository is no longer tracked by Portal");
       }
@@ -146,7 +154,11 @@ export function registerApmeOperations(options: {
         ansibleVersion,
         enableAi,
         ...(scmToken
-          ? { scmToken, scmTokenRepoUrl: repoUrl, scmTokenFallback: true }
+          ? {
+              scmToken,
+              scmTokenRepoUrl: repoUrl,
+              scmTokenFallback: Boolean(integrationToken),
+            }
           : {}),
         userIdentity: { userEntityRef: context.userEntityRef },
       });

@@ -22,6 +22,35 @@ from galaxy_proxy.collection_downloader import (
     download_collections,
     write_temp_ansible_cfg,
 )
+from galaxy_proxy.collection_repository import downloaded_repositories
+
+
+def test_downloaded_repositories_uses_artifact_origin() -> None:
+    """Identify Hub and public Galaxy artifacts and omit ambiguous origins."""
+    servers = [
+        ("private_hub", "https://hub.example.com/api/galaxy/"),
+        ("first_choice", "https://hub.example.com/api/galaxy/content/rh-certified/"),
+        ("second_choice", "https://hub.example.com/api/galaxy/content/rh-validated/"),
+        ("certified", "https://console.redhat.com/api/automation-hub/content/published/"),
+    ]
+    log = "\n".join(
+        f"Downloading {url} to /tmp/collection"
+        for url in [
+            "https://hub.example.com/pulp/content/rh-certified/example-one-1.0.0.tar.gz?token=secret",
+            "https://hub.example.com/api/galaxy/content/rh-validated/example-two-1.0.0.tar.gz",
+            "https://galaxy.ansible.com/api/v3/artifacts/example-three-1.0.0.tar.gz",
+            "https://galaxy.ansible.com/api/v3/artifacts/example-four-1.0.0.tar.gz",
+            "https://unconfigured.example.com/example-four-1.0.0.tar.gz",
+            "https://console.redhat.com/api/automation-hub/v3/plugin/ansible/content/published/"
+            "ansible-controller-4.8.14.tar.gz",
+        ]
+    )
+    assert downloaded_repositories(log, servers) == {
+        "example-one-1.0.0.tar.gz": "certified",
+        "example-two-1.0.0.tar.gz": "validated",
+        "example-three-1.0.0.tar.gz": "community",
+        "ansible-controller-4.8.14.tar.gz": "certified",
+    }
 
 
 @pytest.mark.parametrize(  # type: ignore[untyped-decorator]
@@ -273,7 +302,12 @@ class TestDownloadCollections:
 
         mock_process = AsyncMock()
         mock_process.returncode = 0
-        mock_process.communicate = AsyncMock(return_value=(b"OK", b""))
+        mock_process.communicate = AsyncMock(
+            return_value=(
+                b"Downloading https://galaxy.ansible.com/api/v3/community-general-9.0.0.tar.gz to /tmp/collection",
+                b"",
+            )
+        )
 
         tarball = download_dir / "community-general-9.0.0.tar.gz"
 
@@ -291,6 +325,7 @@ class TestDownloadCollections:
         assert len(result.tarball_paths) == 1
         assert result.tarball_paths[0].name == "community-general-9.0.0.tar.gz"
         assert result.failed_specs == []
+        assert result.repositories == {tarball.name: "community"}
 
     @pytest.mark.asyncio  # type: ignore[untyped-decorator]
     async def test_dependency_download_leaves_dependency_resolution_to_ansible_galaxy(self, tmp_path: Path) -> None:

@@ -198,6 +198,7 @@ export function GraphVisualization({ data, variant = 'content' }: Props) {
 
     const container = svg.append('g').attr('class', 'graph-content');
     const zoomBehavior = d3.zoom<SVGSVGElement, unknown>()
+      .extent([[0, 0], [W, H]])
       .scaleExtent([0.02, 4])
       .on('zoom', (ev) => container.attr('transform', ev.transform));
     svg.call(zoomBehavior);

@@ -5,12 +5,13 @@ import { AuthorizeResult } from "@backstage/plugin-permission-common";
 import type { IApmeService } from "../common/index";
 import { PortalOperations } from "@ansible/portal-plugin-node";
 import { registerApmeOperations } from "./operations";
-import { validateRepoBranch } from "./branchLookup";
+import { isPublicGitHubRepository, validateRepoBranch } from "./branchLookup";
 import { assertUserScmReadAccess } from "./scmReadAccess";
 
 jest.mock("./branchLookup", () => ({
   ...jest.requireActual("./branchLookup"),
   validateRepoBranch: jest.fn(),
+  isPublicGitHubRepository: jest.fn(),
 }));
 jest.mock("./scmReadAccess", () => ({
   assertUserScmReadAccess: jest.fn(),
@@ -93,6 +94,7 @@ describe("APME scan operation", () => {
       { result: AuthorizeResult.ALLOW },
     ]);
     getEntityByRef.mockResolvedValue(entity);
+    jest.mocked(isPublicGitHubRepository).mockReset().mockResolvedValue(false);
     authorizeRepositoryOperation.mockReset().mockResolvedValue(undefined);
     jest
       .mocked(assertUserScmReadAccess)
@@ -287,6 +289,30 @@ describe("APME scan operation", () => {
       });
     },
   );
+
+  it("starts a scan for a publicly readable manual repository without caller or integration credentials", async () => {
+    getEntityByRef.mockResolvedValue(manualEntity);
+    getProjectByRepoUrl.mockResolvedValue({
+      id: "trusted-project",
+      has_scm_token: false,
+    });
+    jest.mocked(isPublicGitHubRepository).mockResolvedValue(true);
+    await registry().execute(
+      "apme.quality.scan",
+      { subject },
+      context,
+      permissions,
+    );
+    expect(isPublicGitHubRepository).toHaveBeenCalledWith(
+      "https://github.com/acme/repo",
+    );
+    expect(assertUserScmReadAccess).not.toHaveBeenCalled();
+    expect(triggerScan).toHaveBeenCalledWith("trusted-project", {
+      ansibleVersion: "2.16",
+      enableAi: false,
+      userIdentity: { userEntityRef: "user:acme/alice" },
+    });
+  });
 
   it("denies scanning a manually registered repository when SCM read access is denied", async () => {
     getEntityByRef.mockResolvedValue(manualEntity);

@@ -87,7 +87,29 @@ describe("ApmeScanWorkflowPage", () => {
     expect(getProjectByRepoUrl).toHaveBeenCalledWith(
       "https://github.com/acme/repo",
       "main",
+      { checkPublicAccess: true },
     );
+    expect(getCredentials).not.toHaveBeenCalled();
+    expect(execute).toHaveBeenCalledWith("apme.quality.scan", {
+      subject: { entityRef: "repo" },
+    });
+  });
+
+  it("starts a public repository scan without opening an SCM sign-in", async () => {
+    const execute = jest.fn(async () => ({}));
+    const getCredentials = jest.fn();
+    const getProjectByRepoUrl = jest.fn(async () => ({
+      id: "proj-1",
+      has_scm_token: false,
+      public_scm_access: true,
+    }));
+    renderPage([
+      [portalOperationsApiRef, { execute }],
+      [apmeApiRef, { getProjectByRepoUrl } as unknown as ApmeApi],
+      [scmAuthApiRef, { getCredentials }],
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: "Start scan" }));
+    expect(await screen.findByText("Scan started.")).toBeInTheDocument();
     expect(getCredentials).not.toHaveBeenCalled();
     expect(execute).toHaveBeenCalledWith("apme.quality.scan", {
       subject: { entityRef: "repo" },
@@ -141,6 +163,25 @@ describe("ApmeScanWorkflowPage", () => {
       "SCM authentication is unavailable for this repository",
     );
     expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("starts a scan without an SCM token when the repository has no gateway project", async () => {
+    const execute = jest.fn(async () => ({}));
+    const getCredentials = jest.fn(async () => ({ headers: {} }));
+    const getProjectByRepoUrl = jest.fn(async () => null);
+
+    renderPage([
+      [portalOperationsApiRef, { execute }],
+      [apmeApiRef, { getProjectByRepoUrl } as unknown as ApmeApi],
+      [scmAuthApiRef, { getCredentials }],
+    ]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Start scan" }));
+
+    expect(await screen.findByText("Scan started.")).toBeInTheDocument();
+    expect(execute).toHaveBeenCalledWith("apme.quality.scan", {
+      subject: { entityRef: "repo" },
+    });
   });
 
   it("does not require caller authentication for non-manual repositories", async () => {

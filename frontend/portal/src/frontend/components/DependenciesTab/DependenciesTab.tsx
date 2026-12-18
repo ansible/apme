@@ -5,6 +5,8 @@
  */
 
 import {
+  lazy,
+  Suspense,
   useCallback,
   useMemo,
   useRef,
@@ -25,12 +27,14 @@ import CheckCircleOutlineIcon from "@material-ui/icons/CheckCircleOutline";
 import HelpOutlineIcon from "@material-ui/icons/HelpOutline";
 import RefreshIcon from "@material-ui/icons/Refresh";
 import { useRouteRef } from "@backstage/frontend-plugin-api";
+import { licenseStatusColor } from "@apme/ui-workflow/colors";
+import { collectionRepositoryLabel } from "@apme/ui-workflow";
 import { useApi } from "@backstage/core-plugin-api";
 import { catalogApiRef } from "@backstage/plugin-catalog-react";
 import { useAsync } from "react-use";
 import type { EntityContributionContext } from "@ansible/portal-extension-api/alpha";
 import type { ProjectDependencies } from "../../../common/types";
-import { apmeTemplatesRouteRef } from "../../routes";
+import { apmeEeBuilderRouteRef } from "../../routes";
 import { useApmeProjectContext } from "../../hooks/useApmeProjectContext";
 import { ApmeUnavailable } from "../ApmeUnavailable";
 import {
@@ -50,6 +54,38 @@ import {
 import { useViolationAcknowledge } from "../../hooks/useViolationAcknowledge";
 import { useApmeColorTokens } from "../../hooks/useApmeColorTokens";
 import { ViolationDetailModal } from "../ViolationDetailModal";
+import { CollectionInclusion } from "../CollectionInclusion";
+
+const DependencyDiagram = lazy(() =>
+  import("@apme/ui-workflow/graph").then((module) => ({
+    default: module.DependencyDiagram,
+  })),
+);
+
+function LicenseCell({
+  license,
+  licenseStatus,
+}: {
+  license?: string;
+  licenseStatus?: string;
+}) {
+  const label = license || "Not recorded";
+  const color = licenseStatusColor(licenseStatus);
+  return (
+    <td>
+      {color ? (
+        <span
+          style={{ color, fontWeight: 600 }}
+          title="This dependency is not open source. Review its license with legal before use."
+        >
+          {label}
+        </span>
+      ) : (
+        label
+      )}
+    </td>
+  );
+}
 
 function activateOnKey(e: KeyboardEvent, action: () => void): void {
   if (e.key === "Enter" || e.key === " ") {
@@ -61,6 +97,7 @@ function activateOnKey(e: KeyboardEvent, action: () => void): void {
 const useStyles = makeStyles((theme) => ({
   root: {
     padding: "24px 0",
+    colorScheme: theme.palette.type,
   },
   sectionTitle: {
     fontSize: 14,
@@ -70,14 +107,6 @@ const useStyles = makeStyles((theme) => ({
   },
   sectionCard: {
     marginBottom: 24,
-  },
-  sourceBadge: {
-    fontSize: 10,
-    fontWeight: 600,
-    textTransform: "uppercase" as const,
-    padding: "1px 6px",
-    borderRadius: 3,
-    letterSpacing: 0.3,
   },
   noData: {
     display: "flex",
@@ -136,19 +165,22 @@ function BuildExecutionEnvironmentButton({
 }: {
   dependencies: ProjectDependencies;
 }) {
-  const templatesPath = useRouteRef(apmeTemplatesRouteRef)?.();
+  const templatePath = useRouteRef(apmeEeBuilderRouteRef)?.({
+    namespace: "default",
+    templateName: EE_BUILDER_TEMPLATE,
+  });
   const navigate = useNavigate();
   const catalog = useApi(catalogApiRef);
   // useAsync has no retry; bumping this counter re-runs the lookup effect.
   const [lookupAttempt, setLookupAttempt] = useState(0);
   const { value: template, error: templateError } = useAsync(
     async () =>
-      templatesPath
+      templatePath
         ? catalog.getEntityByRef(`template:default/${EE_BUILDER_TEMPLATE}`)
         : undefined,
-    [catalog, templatesPath, lookupAttempt],
+    [catalog, templatePath, lookupAttempt],
   );
-  if (!templatesPath) return null;
+  if (!templatePath) return null;
   if (templateError) {
     return (
       <Tooltip title="The EE Builder template lookup failed. Select to retry.">
@@ -176,26 +208,21 @@ function BuildExecutionEnvironmentButton({
       ({ name, version }) => (version ? `${name}==${version}` : name),
     );
 
-    navigate(
-      `${templatesPath}/create/templates/default/${EE_BUILDER_TEMPLATE}`,
-      {
-        state: {
-          initialFormData: {
-            collections,
-            ...(pythonRequirements.length > 0 && {
-              advancedConfiguration: {
-                specifyRequirements: true,
-                pythonRequirements,
-              },
-            }),
-            publishAndBuild: {
-              publishToSCM: true,
-              buildExecutionEnvironment: true,
-            },
-          },
+    const formData = {
+      collections,
+      ...(pythonRequirements.length > 0 && {
+        advancedConfiguration: {
+          specifyRequirements: true,
+          pythonRequirements,
         },
+      }),
+      publishAndBuild: {
+        publishToSCM: true,
+        buildExecutionEnvironment: true,
       },
-    );
+    };
+    const query = new URLSearchParams({ formData: JSON.stringify(formData) });
+    navigate({ pathname: templatePath, search: `?${query}` });
   };
 
   return (
@@ -347,6 +374,14 @@ export const DependenciesTab = ({ entity }: DependenciesTabProps) => {
         {(collections.length > 0 || pythonPkgs.length > 0) && (
           <BuildExecutionEnvironmentButton dependencies={ctx.dependencies} />
         )}
+        <Button
+          size="small"
+          variant="outlined"
+          startIcon={<RefreshIcon />}
+          onClick={ctx.refresh}
+        >
+          Refresh dependencies
+        </Button>
       </Box>
 
       <Box
@@ -400,14 +435,13 @@ export const DependenciesTab = ({ entity }: DependenciesTabProps) => {
                   <th>FQCN</th>
                   <th>Version</th>
                   <th>Source</th>
-                  <th style={{ textAlign: "right" }}>Violations</th>
+                  <th>Included via</th>
+                  <th>License</th>
+                  <th style={{ textAlign: "right" }}>Review findings</th>
                 </tr>
               </thead>
               <tbody>
                 {collections.map((c) => {
-                  const srcStyle =
-                    colorTokens.dependencySource[c.source] ??
-                    colorTokens.dependencySource.specified;
                   const vCount = collectionViolationCount(
                     activeViolations,
                     c,
@@ -442,25 +476,23 @@ export const DependenciesTab = ({ entity }: DependenciesTabProps) => {
                           {c.version}
                         </Typography>
                       </td>
+                      <td>{collectionRepositoryLabel(c.repository)}</td>
                       <td>
-                        <span
-                          className={classes.sourceBadge}
-                          style={{
-                            backgroundColor: srcStyle.background,
-                            color: srcStyle.text,
-                          }}
-                        >
-                          {c.source}
-                        </span>
+                        <CollectionInclusion source={c.source} />
                       </td>
+                      <LicenseCell
+                        license={c.license}
+                        licenseStatus={c.license_status}
+                      />
                       <td style={{ textAlign: "right" }}>
                         {vCount > 0 ? (
                           <button
                             type="button"
+                            aria-label={`View findings for ${c.fqcn}: ${vCount} open`}
                             onClick={() =>
                               setModalTarget({
                                 title: `${c.fqcn} ${c.version}`,
-                                subtitle: `${vCount} violation${vCount !== 1 ? "s" : ""}`,
+                                subtitle: `${vCount} review finding${vCount !== 1 ? "s" : ""}`,
                                 violations: matched,
                               })
                             }
@@ -468,7 +500,7 @@ export const DependenciesTab = ({ entity }: DependenciesTabProps) => {
                               activateOnKey(e, () =>
                                 setModalTarget({
                                   title: `${c.fqcn} ${c.version}`,
-                                  subtitle: `${vCount} violation${vCount !== 1 ? "s" : ""}`,
+                                  subtitle: `${vCount} review finding${vCount !== 1 ? "s" : ""}`,
                                   violations: matched,
                                 }),
                               )
@@ -526,7 +558,8 @@ export const DependenciesTab = ({ entity }: DependenciesTabProps) => {
               <tr>
                 <th>Package</th>
                 <th>Version</th>
-                <th style={{ textAlign: "right" }}>Violations</th>
+                <th>License</th>
+                <th style={{ textAlign: "right" }}>CVEs</th>
               </tr>
             </thead>
             <tbody>
@@ -565,14 +598,19 @@ export const DependenciesTab = ({ entity }: DependenciesTabProps) => {
                         {p.version}
                       </Typography>
                     </td>
+                    <LicenseCell
+                      license={p.license}
+                      licenseStatus={p.license_status}
+                    />
                     <td style={{ textAlign: "right" }}>
                       {vCount > 0 ? (
                         <button
                           type="button"
+                          aria-label={`View CVEs for ${p.name}: ${vCount} open`}
                           onClick={() =>
                             setModalTarget({
                               title: p.name,
-                              subtitle: `${vCount} violation${vCount !== 1 ? "s" : ""}`,
+                              subtitle: `${vCount} CVE${vCount !== 1 ? "s" : ""}`,
                               violations: matched,
                             })
                           }
@@ -580,7 +618,7 @@ export const DependenciesTab = ({ entity }: DependenciesTabProps) => {
                             activateOnKey(e, () =>
                               setModalTarget({
                                 title: p.name,
-                                subtitle: `${vCount} violation${vCount !== 1 ? "s" : ""}`,
+                                subtitle: `${vCount} CVE${vCount !== 1 ? "s" : ""}`,
                                 violations: matched,
                               }),
                             )
@@ -621,6 +659,16 @@ export const DependenciesTab = ({ entity }: DependenciesTabProps) => {
           </table>
         )}
       </ApmeOutlinedTableCard>
+
+      <Box mt={3}>
+        <Suspense
+          fallback={
+            <Typography role="status">Loading dependency graph…</Typography>
+          }
+        >
+          <DependencyDiagram dependencies={ctx.dependencies} />
+        </Suspense>
+      </Box>
 
       {modalTarget && (
         <ViolationDetailModal

@@ -4,10 +4,10 @@
  * Licensed under the Apache License, Version 2.0 (the "License");
  */
 
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import type { Entity } from "@backstage/catalog-model";
 import { useSearchParams } from "react-router-dom";
-import { makeStyles, useTheme } from "@material-ui/core";
+import { Card, makeStyles, useTheme } from "@material-ui/core";
 import { useApmeAiEnabled } from "../../hooks/useApmeEnabled";
 import { useApmeProjectContext } from "../../hooks/useApmeProjectContext";
 import { ApmeUnavailable } from "../ApmeUnavailable";
@@ -99,8 +99,9 @@ export interface ApmeRepositoryOverviewCardProps {
   context: { entity: Entity };
   /** NFS adapters supply host-owned navigation; legacy callers retain URL navigation. */
   onOpenQuality?: () => void;
-  onOpenLatestScan?: () => void;
+  onOpenLatestScan?: (scanId?: string) => void;
   navigationDisabled?: boolean;
+  scanAction?: ReactNode;
 }
 
 function hasNoQualityScans(
@@ -131,6 +132,7 @@ export const ApmeRepositoryOverviewCard = ({
   onOpenQuality,
   onOpenLatestScan,
   navigationDisabled = false,
+  scanAction,
 }: ApmeRepositoryOverviewCardProps) => {
   const classes = useStyles();
   const theme = useTheme();
@@ -155,15 +157,15 @@ export const ApmeRepositoryOverviewCard = ({
 
   const navigateToLastScan = () => {
     if (navigationDisabled) return;
+    const scanId = ctx.project?.latest_scan?.scan_id;
     if (onOpenLatestScan) {
-      onOpenLatestScan();
+      onOpenLatestScan(scanId);
       return;
     }
     const params = new URLSearchParams(searchParams);
     params.set("tab", "quality-activity");
     params.delete("category");
     params.delete("rule");
-    const scanId = ctx.project?.latest_scan?.scan_id;
     if (scanId) {
       params.set("activity", scanId);
     } else {
@@ -186,67 +188,78 @@ export const ApmeRepositoryOverviewCard = ({
     [ctx.violations, enableAi],
   );
 
-  if (ctx.loading || ctx.violationsLoading) {
-    return <ApmeRepositoryOverviewLoading />;
-  }
+  const renderStatus = () => {
+    if (ctx.loading || ctx.violationsLoading) {
+      return <ApmeRepositoryOverviewLoading />;
+    }
 
-  if (ctx.error && isApmeConnectionError(ctx.error.message)) {
-    return <ApmeUnavailable message={APME_GATEWAY_UNAVAILABLE_MESSAGE} />;
-  }
+    if (ctx.error && isApmeConnectionError(ctx.error.message)) {
+      return <ApmeUnavailable message={APME_GATEWAY_UNAVAILABLE_MESSAGE} />;
+    }
 
-  const reportedViolations =
-    ctx.project?.latest_scan?.total_violations ??
-    ctx.project?.total_violations ??
-    totalViolations;
+    const reportedViolations =
+      ctx.project?.latest_scan?.total_violations ??
+      ctx.project?.total_violations ??
+      totalViolations;
 
-  if (findingsUnavailable(ctx, totalViolations, reportedViolations)) {
+    if (findingsUnavailable(ctx, totalViolations, reportedViolations)) {
+      return (
+        <ApmeRepositoryOverviewFindingsUnavailable
+          navigationDisabled={navigationDisabled}
+          onViewDetails={
+            hasNoQualityScans(ctx.project)
+              ? navigateToQualityTab
+              : navigateToLastScan
+          }
+        />
+      );
+    }
+
+    if (hasNoQualityScans(ctx.project)) {
+      return (
+        <ApmeRepositoryOverviewNoScan
+          navigationDisabled={navigationDisabled}
+          repoUrl={ctx.repoUrl}
+          onOpenQuality={onOpenQuality}
+          onScan={navigateToQualityTab}
+        />
+      );
+    }
+
+    if (totalViolations === 0) {
+      return (
+        <ApmeRepositoryOverviewClean
+          classes={classes}
+          navigationDisabled={navigationDisabled}
+          colorTokens={colorTokens}
+          onOpenLatestScan={navigateToLastScan}
+        />
+      );
+    }
+
     return (
-      <ApmeRepositoryOverviewFindingsUnavailable
+      <ApmeRepositoryOverviewViolations
         classes={classes}
-        navigationDisabled={navigationDisabled}
-        onViewDetails={navigateToQualityTab}
-      />
-    );
-  }
-
-  if (hasNoQualityScans(ctx.project)) {
-    return (
-      <ApmeRepositoryOverviewNoScan
-        classes={classes}
-        navigationDisabled={navigationDisabled}
-        repoUrl={ctx.repoUrl}
-        onOpenQuality={onOpenQuality}
-        onScan={navigateToQualityTab}
-      />
-    );
-  }
-
-  if (totalViolations === 0) {
-    return (
-      <ApmeRepositoryOverviewClean
-        classes={classes}
-        navigationDisabled={navigationDisabled}
+        theme={theme}
         colorTokens={colorTokens}
+        navigationDisabled={navigationDisabled}
+        categoryMeta={CATEGORY_META}
+        totalViolations={totalViolations}
+        reportedViolations={reportedViolations}
+        fixable={fixable}
+        sevCounts={sevCounts}
+        catCounts={catCounts}
+        violations={ctx.violations}
+        rulesById={ctx.rulesById}
         onOpenLatestScan={navigateToLastScan}
       />
     );
-  }
+  };
 
   return (
-    <ApmeRepositoryOverviewViolations
-      classes={classes}
-      theme={theme}
-      colorTokens={colorTokens}
-      navigationDisabled={navigationDisabled}
-      categoryMeta={CATEGORY_META}
-      totalViolations={totalViolations}
-      reportedViolations={reportedViolations}
-      fixable={fixable}
-      sevCounts={sevCounts}
-      catCounts={catCounts}
-      violations={ctx.violations}
-      rulesById={ctx.rulesById}
-      onOpenLatestScan={navigateToLastScan}
-    />
+    <Card variant="outlined" className={classes.card}>
+      {renderStatus()}
+      {scanAction}
+    </Card>
   );
 };

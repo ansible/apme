@@ -58,6 +58,8 @@ export interface WorkflowProgressProps {
   label: string;
   /** Percentage from 0–100. Omit for indeterminate progress. */
   value?: number;
+  /** Show activity between reported milestones without advancing the value. */
+  showActivity?: boolean;
   className?: string;
   style?: CSSProperties;
 }
@@ -66,6 +68,7 @@ export interface WorkflowProgressProps {
 export function WorkflowProgress({
   label,
   value,
+  showActivity = false,
   className,
   style,
 }: WorkflowProgressProps) {
@@ -81,17 +84,36 @@ export function WorkflowProgress({
         {label}
       </span>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <progress
-          aria-labelledby={labelId}
-          max={100}
-          value={percentage}
-          style={{
-            width: '100%',
-            flex: 1,
-            accentColor: 'var(--bui-fg-info)',
-            borderRadius: 'var(--bui-radius-2)',
-          }}
-        />
+        {showActivity ? (
+          <div
+            className="apme-progress-track"
+            role="progressbar"
+            aria-labelledby={labelId}
+            aria-valuenow={percentage}
+          >
+            {percentage == null ? (
+              <span className="apme-progress-activity" aria-hidden="true" />
+            ) : (
+              <span
+                className="apme-progress-fill"
+                style={{ width: `${percentage}%` }}
+                aria-hidden="true"
+              />
+            )}
+          </div>
+        ) : (
+          <progress
+            aria-labelledby={labelId}
+            max={100}
+            value={percentage}
+            style={{
+              width: '100%',
+              flex: 1,
+              accentColor: 'var(--bui-fg-info)',
+              borderRadius: 'var(--bui-radius-2)',
+            }}
+          />
+        )}
         {percentage != null && (
           <span aria-hidden="true">{Math.round(percentage)}%</span>
         )}

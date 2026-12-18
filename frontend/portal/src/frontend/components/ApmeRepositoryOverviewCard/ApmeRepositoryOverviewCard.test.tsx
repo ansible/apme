@@ -6,12 +6,18 @@
 
 import "@testing-library/jest-dom";
 import type { ComponentProps } from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ThemeProvider, createTheme } from "@material-ui/core";
 import { MemoryRouter, Route, Routes, useSearchParams } from "react-router-dom";
 import type { Entity } from "@backstage/catalog-model";
+import { TestApiProvider } from "@backstage/test-utils";
+import { portalOperationsApiRef } from "@ansible/portal-extension-api";
+import { AuthorizeResult } from "@backstage/plugin-permission-common";
+import { permissionApiRef } from "@backstage/plugin-permission-react";
 import type { ApmeProjectContext } from "../../hooks/useApmeProjectContext";
 import type { Project, Violation } from "../../../common/types";
+import { apmeQualityScanOperation } from "../../../common/operations";
+import { ApmeOverviewScanButton } from "./ApmeOverviewScanButton";
 import { ApmeRepositoryOverviewCard } from "./ApmeRepositoryOverviewCard";
 import {
   ApmeRepositoryOverviewClean,
@@ -136,6 +142,30 @@ function SearchParamsProbe() {
   return <div data-testid="search-params">{searchParams.toString()}</div>;
 }
 
+it("hides Start Scan from users who lack scan permission", async () => {
+  const execute = jest.fn();
+  const authorize = jest
+    .fn()
+    .mockResolvedValue({ result: AuthorizeResult.DENY });
+  render(
+    <TestApiProvider
+      apis={[
+        [portalOperationsApiRef, { execute }],
+        [permissionApiRef, { authorize }],
+      ]}
+    >
+      <ApmeOverviewScanButton entity={entity} onScanAccepted={jest.fn()} />
+    </TestApiProvider>,
+  );
+  await waitFor(() =>
+    expect(authorize).toHaveBeenCalledWith({
+      permission: apmeQualityScanOperation.permission,
+    }),
+  );
+  expect(screen.queryByRole("button", { name: "Start Scan" })).toBeNull();
+  expect(execute).not.toHaveBeenCalled();
+});
+
 function renderCard(
   initialSearch = "?tab=overview",
   contextOverrides: Partial<ApmeProjectContext> = {},
@@ -179,8 +209,8 @@ describe("ApmeRepositoryOverviewCard", () => {
   it("uses host callbacks without altering legacy route parameters", () => {
     const open = jest.fn();
     renderCard("?portalFrontend=nfs", {}, { onOpenLatestScan: open });
-    fireEvent.click(screen.getByRole("button", { name: /quality summary/i }));
-    expect(open).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: /last scan status/i }));
+    expect(open).toHaveBeenCalledWith("scan-416");
     expect(screen.getByTestId("search-params")).toHaveTextContent(
       "portalFrontend=nfs",
     );
@@ -192,7 +222,7 @@ describe("ApmeRepositoryOverviewCard", () => {
       { project: null, violations: [] },
       { onOpenQuality: open },
     );
-    fireEvent.click(screen.getByRole("button", { name: "Open Quality" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open Scan" }));
     expect(open).toHaveBeenCalledTimes(1);
     expect(
       mockUseApmeProjectContext.mock.results[
@@ -223,6 +253,7 @@ describe("ApmeRepositoryOverviewCard", () => {
       }),
       violations: [],
     });
+    expect(screen.getByText("Last Scan Status")).toBeInTheDocument();
     expect(screen.getByText(/No quality scans yet/)).toBeInTheDocument();
     expect(
       screen.queryByText(/No violations detected/),
@@ -264,13 +295,37 @@ describe("ApmeRepositoryOverviewCard", () => {
 
     fireEvent.click(
       screen.getByRole("button", {
-        name: /quality summary — view latest scan details/i,
+        name: /last scan status — view latest scan details/i,
       }),
     );
 
     expect(screen.getByTestId("search-params")).toHaveTextContent(
       "tab=quality-activity&activity=scan-416",
     );
+  });
+
+  it("keeps the scan action in the card without opening details when activated", () => {
+    const startScan = jest.fn();
+    const openDetails = jest.fn();
+    renderCard(
+      "?tab=overview",
+      {},
+      {
+        onOpenLatestScan: openDetails,
+        scanAction: <button onClick={startScan}>Start Scan</button>,
+      },
+    );
+
+    const summary = screen.getByRole("button", {
+      name: /last scan status — view latest scan details/i,
+    });
+    const action = screen.getByRole("button", { name: "Start Scan" });
+    expect(summary.parentElement).toContainElement(action);
+    expect(summary).not.toContainElement(action);
+    fireEvent.keyDown(action, { key: "Enter" });
+    fireEvent.click(action);
+    expect(startScan).toHaveBeenCalledTimes(1);
+    expect(openDetails).not.toHaveBeenCalled();
   });
 
   it("navigates to quality activity list when latest_scan id is missing", () => {
@@ -284,7 +339,7 @@ describe("ApmeRepositoryOverviewCard", () => {
 
     fireEvent.click(
       screen.getByRole("button", {
-        name: /quality summary — view latest scan details/i,
+        name: /last scan status — view latest scan details/i,
       }),
     );
 
@@ -322,7 +377,7 @@ describe("ApmeRepositoryOverviewCard", () => {
     );
   });
 
-  it("opens the Quality tab from the unscanned Scan action", () => {
+  it("opens the Scan tab from the unscanned Scan action", () => {
     renderCard("?tab=overview", {
       project: null,
       violations: [],
@@ -343,7 +398,7 @@ describe("ApmeRepositoryOverviewCard", () => {
 
     fireEvent.click(
       screen.getByRole("button", {
-        name: /quality summary — view latest scan details/i,
+        name: /last scan status — view latest scan details/i,
       }),
     );
 
@@ -366,25 +421,25 @@ describe("ApmeRepositoryOverviewCard", () => {
     expect(screen.getByText(/temporarily unavailable/i)).toBeInTheDocument();
   });
 
-  it("opens Quality from View details when findings are unavailable", () => {
+  it("opens the latest scan from View details when findings are unavailable", () => {
     renderCard("?tab=overview", { violations: [] });
     fireEvent.click(screen.getByRole("button", { name: "View details" }));
     expect(screen.getByTestId("search-params")).toHaveTextContent(
-      "tab=quality",
+      "tab=quality-activity&activity=scan-416",
     );
   });
 
   it("uses host callback for View details when findings are unavailable", () => {
     const open = jest.fn();
-    renderCard("?tab=overview", { violations: [] }, { onOpenQuality: open });
+    renderCard("?tab=overview", { violations: [] }, { onOpenLatestScan: open });
     fireEvent.click(screen.getByRole("button", { name: "View details" }));
-    expect(open).toHaveBeenCalledTimes(1);
+    expect(open).toHaveBeenCalledWith("scan-416");
   });
 
   it("navigates from violations card via keyboard", () => {
     renderCard();
     const card = screen.getByRole("button", {
-      name: /quality summary — view latest scan details/i,
+      name: /last scan status — view latest scan details/i,
     });
     fireEvent.keyDown(card, { key: " " });
     expect(screen.getByTestId("search-params")).toHaveTextContent(
@@ -439,7 +494,6 @@ describe("ApmeRepositoryOverviewCardStates", () => {
     const onViewDetails = jest.fn();
     render(
       <ApmeRepositoryOverviewFindingsUnavailable
-        classes={stateClasses}
         navigationDisabled={false}
         onViewDetails={onViewDetails}
       />,
@@ -451,7 +505,6 @@ describe("ApmeRepositoryOverviewCardStates", () => {
   it("disables scan in no-scan state without repo URL", () => {
     render(
       <ApmeRepositoryOverviewNoScan
-        classes={stateClasses}
         navigationDisabled={false}
         repoUrl={null}
         onScan={jest.fn()}
@@ -473,7 +526,7 @@ describe("ApmeRepositoryOverviewCardStates", () => {
       </ThemeProvider>,
     );
     const card = screen.getByRole("button", {
-      name: /quality summary — view latest scan details/i,
+      name: /last scan status — view latest scan details/i,
     });
     fireEvent.keyDown(card, { key: "Enter" });
     expect(onOpenLatestScan).toHaveBeenCalledTimes(1);
@@ -551,7 +604,7 @@ describe("ApmeRepositoryOverviewCardStates", () => {
     expect(screen.getByText("Risk")).toBeInTheDocument();
 
     fireEvent.click(
-      screen.getByLabelText("Quality summary — view latest scan details"),
+      screen.getByLabelText("Last Scan Status — view latest scan details"),
     );
     expect(onOpenLatestScan).not.toHaveBeenCalled();
   });

@@ -110,13 +110,13 @@ it("loads every findings page before reporting complete dependency counts", asyn
     );
   });
   open(fetch);
-  await screen.findByText("2 open dependency issues · 0 acknowledged");
+  await screen.findByText("2 open dependency findings · 0 acknowledged");
   expect(
     fetch.mock.calls.some(([url]) => String(url).includes("offset=500")),
   ).toBe(true);
   fireEvent.click(
     screen.getByRole("button", {
-      name: "View issues for ansible.posix: 1 open, 0 acknowledged",
+      name: "View findings for ansible.posix: 1 open, 0 acknowledged",
     }),
   );
   await screen.findByText("Collection problem");
@@ -139,7 +139,7 @@ it("stops dependency counting at the documented project finding limit", async ()
   open(fetch);
 
   await screen.findByText(
-    "Dependency issue counts are unavailable because this project has more than 10,000 findings.",
+    "Dependency finding counts are unavailable because this project has more than 10,000 findings.",
   );
 
   const findingCalls = fetch.mock.calls.filter(([input]) =>
@@ -171,10 +171,10 @@ it("confirms project-wide rule scope before acknowledging CVEs and refreshes all
     return json(rows.map((row) => ({ ...row, suppressed: acknowledged })));
   });
   open(fetch, true);
-  await screen.findByText("2 open dependency issues · 0 acknowledged");
+  await screen.findByText("2 open dependency findings · 0 acknowledged");
   fireEvent.click(
     screen.getByRole("button", {
-      name: "View issues for requests: 1 open, 0 acknowledged",
+      name: "View CVEs for requests: 1 open, 0 acknowledged",
     }),
   );
   fireEvent.click(
@@ -192,7 +192,7 @@ it("confirms project-wide rule scope before acknowledging CVEs and refreshes all
   fireEvent.click(
     screen.getByRole("button", { name: "Confirm acknowledgment" }),
   );
-  await screen.findByText("0 open dependency issues · 2 acknowledged");
+  await screen.findByText("0 open dependency findings · 2 acknowledged");
   expect(fetch).toHaveBeenCalledWith(
     "/host/apme/suppressions",
     expect.objectContaining({
@@ -212,7 +212,7 @@ it("confirms project-wide rule scope before acknowledging CVEs and refreshes all
   await screen.findByText("Acknowledged");
 });
 
-it("keeps denied writes visible and leaves issue counts unchanged", async () => {
+it("keeps denied writes visible and leaves finding counts unchanged", async () => {
   const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) =>
     String(input).endsWith("/dependencies")
       ? json(inventory)
@@ -223,7 +223,7 @@ it("keeps denied writes visible and leaves issue counts unchanged", async () => 
   open(fetch, true);
   fireEvent.click(
     await screen.findByRole("button", {
-      name: "View issues for requests: 1 open, 0 acknowledged",
+      name: "View CVEs for requests: 1 open, 0 acknowledged",
     }),
   );
   fireEvent.click(
@@ -234,7 +234,7 @@ it("keeps denied writes visible and leaves issue counts unchanged", async () => 
   );
   await screen.findByText("Acknowledgment denied");
   expect(
-    screen.getByText("1 open dependency issue · 0 acknowledged"),
+    screen.getByText("1 open dependency finding · 0 acknowledged"),
   ).toBeTruthy();
 });
 
@@ -248,7 +248,7 @@ it("does not report unavailable findings as healthy dependencies", async () => {
   await screen.findByText("Findings unavailable");
   const table = screen.getByRole("grid", { name: "Project collections" });
   expect(within(table).getByText("Unavailable")).toBeTruthy();
-  expect(within(table).queryByText("0 issues")).toBeNull();
+  expect(within(table).queryByText("0 findings")).toBeNull();
 });
 
 it("aborts finding pagination when the dependency view is unmounted", async () => {
@@ -291,7 +291,7 @@ it("uses content-scoped acknowledgment when a dependency finding includes task Y
   open(fetch, true);
   fireEvent.click(
     await screen.findByRole("button", {
-      name: "View issues for ansible.posix: 1 open, 0 acknowledged",
+      name: "View findings for ansible.posix: 1 open, 0 acknowledged",
     }),
   );
   fireEvent.click(
@@ -303,7 +303,7 @@ it("uses content-scoped acknowledgment when a dependency finding includes task Y
   fireEvent.click(
     screen.getByRole("button", { name: "Confirm acknowledgment" }),
   );
-  await screen.findByText("0 open dependency issues · 1 acknowledged");
+  await screen.findByText("0 open dependency findings · 1 acknowledged");
   const saved = fetch.mock.calls.find(([, init]) => init?.method === "POST");
   expect(JSON.parse(String(saved?.[1]?.body))).toMatchObject({
     rule_id: "R108",
@@ -339,7 +339,7 @@ it.each(["adapter", "project"])(
     );
     fireEvent.click(
       await screen.findByRole("button", {
-        name: "View issues for requests: 1 open, 0 acknowledged",
+        name: "View CVEs for requests: 1 open, 0 acknowledged",
       }),
     );
     fireEvent.click(
@@ -375,8 +375,8 @@ it.each(["adapter", "project"])(
     ).toBeNull();
     await screen.findByText(
       changed === "project"
-        ? "1 open dependency issue · 0 acknowledged"
-        : "0 open dependency issues · 0 acknowledged",
+        ? "1 open dependency finding · 0 acknowledged"
+        : "0 open dependency findings · 0 acknowledged",
     );
     expect(
       oldFetch.mock.calls.every(

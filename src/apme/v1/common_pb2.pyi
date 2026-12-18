@@ -134,6 +134,7 @@ class CollectionRef:
     source: str
     license: str
     supplier: str
+    repository: str
     def __init__(
         self,
         *,
@@ -142,6 +143,7 @@ class CollectionRef:
         source: str = "",
         license: str = "",
         supplier: str = "",
+        repository: str = "",
         **kwargs: object,
     ) -> None: ...
 

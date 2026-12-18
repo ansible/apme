@@ -138,6 +138,7 @@ message CollectionRef {
   string source = 3;         // "specified", "learned", or "dependency"
   string license = 4;        // SPDX identifier (from MANIFEST.json or galaxy.yml)
   string supplier = 5;       // author/namespace (from galaxy.yml)
+  string repository = 6;     // installer-observed origin; empty when unavailable
 }
 
 message PythonPackageRef {

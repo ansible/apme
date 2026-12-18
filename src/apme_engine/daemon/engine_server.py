@@ -136,6 +136,7 @@ from apme_engine.venv_manager.session import (
     VenvSession,
     VenvSessionManager,
     get_dependency_tree,
+    list_collection_repositories,
     list_installed_collections,
     list_installed_packages,
 )
@@ -617,7 +618,14 @@ def _build_manifest(session: SessionState) -> ProjectManifest:
         ProjectManifest ready for embedding in FixCompletedEvent.
     """
     collections: list[CollectionRef] = [
-        CollectionRef(fqcn=fqcn, version=version, source=source, license=lic, supplier=sup)
+        CollectionRef(
+            fqcn=fqcn,
+            version=version,
+            source=source,
+            license=lic,
+            supplier=sup,
+            repository=session.collection_repositories.get((fqcn, version), ""),
+        )
         for fqcn, version, source, lic, sup in session.installed_collections
     ]
 
@@ -1448,7 +1456,7 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
 
             if not manifest_captured and venv_sess is not None:
                 manifest_captured = True
-                av, cols, pkgs, tree, reqs = await loop.run_in_executor(
+                av, cols, pkgs, tree, reqs, repositories = await loop.run_in_executor(
                     None,
                     lambda: (
                         venv_sess.ansible_version,
@@ -1460,10 +1468,12 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
                         list_installed_packages(venv_sess.venv_root),
                         get_dependency_tree(venv_sess.venv_root),
                         req_files,
+                        list_collection_repositories(venv_sess.venv_root),
                     ),
                 )
                 session.ansible_core_version = av
                 session.installed_collections = cols
+                session.collection_repositories = repositories
                 session.installed_packages = pkgs
                 session.dependency_tree = tree
                 session.requirements_files = reqs

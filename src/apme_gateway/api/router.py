@@ -978,6 +978,7 @@ async def project_dependencies_endpoint(project_id: str) -> ProjectDependencies:
                 source=c.source,
                 license=c.license,
                 supplier=c.supplier,
+                repository=c.repository,
                 license_status=classify_license(c.license),
             )
             for c in collections

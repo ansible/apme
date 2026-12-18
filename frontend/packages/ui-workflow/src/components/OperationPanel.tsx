@@ -38,11 +38,12 @@ import type { OperationProgress, OperationResult } from '../types/operation';
 import { needsCommitStep, resolveProposalReviewGate } from '../remediation';
 import {
   emptyWorkflowLatch,
+  resolveCurrentWorkflowStep,
   shouldIncludeAiSteps,
   updateWorkflowLatch,
+  workflowStepDefs,
   type WorkflowLatch,
 } from '../remediation/workflowSteps';
-import { AiAppliedPanel } from './AiAppliedPanel';
 import { OperationProgressPanel } from './OperationProgressPanel';
 import {
   ProposalReviewPanel,
@@ -52,6 +53,8 @@ import { OperationResultCard } from './OperationResultCard';
 import { AssessFindingsPanel } from './AssessFindingsPanel';
 import { AiEscalationPanel, type AiEscalateTarget } from './AiEscalationPanel';
 import { OperationWorkflowStepper } from './OperationWorkflowStepper';
+import { OperationWizard } from './OperationWizard';
+import { WorkflowRunReview } from './WorkflowRunReview';
 import {
   CommitChangesPanel,
   type CommitSubmitOptions,
@@ -71,6 +74,7 @@ export interface OperationPanelProps {
   feedbackEnabled?: boolean;
   /** Activity "Enable AI" — drives AI steps on the workflow tracker. */
   enableAi?: boolean;
+  wizardNavigation?: boolean;
   /** Host navigation for "View details" on completed operations. */
   onViewDetails?: (scanId: string) => void;
   /** Host controls for the commit and completion steps. */
@@ -101,25 +105,6 @@ function mapStatus(
   return (mapping[s] ?? s) as import('../types/operation').OperationStatus;
 }
 
-function withStepper(
-  state: ProjectOperationState,
-  enableAi: boolean,
-  body: ReactNode,
-  options: { commitFinished?: boolean; aiApplyFinished?: boolean } = {},
-): ReactNode {
-  return (
-    <div>
-      <OperationWorkflowStepper
-        state={state}
-        enableAi={enableAi}
-        commitFinished={options.commitFinished}
-        aiApplyFinished={options.aiApplyFinished}
-      />
-      {body}
-    </div>
-  );
-}
-
 export function OperationPanel({
   state,
   onApprove,
@@ -131,6 +116,7 @@ export function OperationPanel({
   onDismiss,
   feedbackEnabled,
   enableAi = false,
+  wizardNavigation = false,
   onViewDetails,
   hostShipActions,
 }: OperationPanelProps) {
@@ -141,19 +127,16 @@ export function OperationPanel({
   const [escalating, setEscalating] = useState(false);
   const [escalateError, setEscalateError] = useState<string | null>(null);
   const [commitFinished, setCommitFinished] = useState(false);
-  const [aiApplyFinished, setAiApplyFinished] = useState(false);
   const [localPrUrl, setLocalPrUrl] = useState<string | null>(null);
   const latchRef = useRef<WorkflowLatch>(emptyWorkflowLatch());
   const opIdRef = useRef(state?.operation_id);
 
   useEffect(() => {
     setCommitFinished(false);
-    setAiApplyFinished(false);
     setPrError(null);
     setBeginError(null);
     setEscalateError(null);
     setLocalPrUrl(null);
-    latchRef.current = emptyWorkflowLatch();
   }, [state?.operation_id]);
 
   useEffect(() => {
@@ -243,13 +226,44 @@ export function OperationPanel({
     latchRef.current = emptyWorkflowLatch();
   }
   latchRef.current = updateWorkflowLatch(latchRef.current, state, includeAi);
-  const stepperOpts = { commitFinished, aiApplyFinished };
+  const stepperOpts = { commitFinished };
+
+  function renderStep(body: ReactNode, options: { commitFinished?: boolean } = {}) {
+    if (!state) return null;
+    const steps = workflowStepDefs(includeAi, {
+      skipTier1: latchRef.current.tier1GateSkipped,
+    });
+    const currentStep = resolveCurrentWorkflowStep(
+      state, includeAi, latchRef.current, options,
+    );
+    if (wizardNavigation) {
+      return (
+        <OperationWizard
+          key={state.operation_id}
+          state={state}
+          enableAi={enableAi}
+          steps={steps}
+          currentStep={currentStep}
+        >
+          {body}
+        </OperationWizard>
+      );
+    }
+    return (
+      <div>
+        <OperationWorkflowStepper
+          state={state}
+          steps={steps}
+          currentStep={currentStep}
+        />
+        {body}
+      </div>
+    );
+  }
 
   if (shouldShowProposalReview(state)) {
     if (!state.proposals) {
-      return withStepper(
-        state,
-        enableAi,
+      return renderStep(
         <Card style={{ marginBottom: 16 }}>
           <CardBody style={{ textAlign: 'center', padding: '32px 24px' }}>
             <LoadingIndicator />
@@ -270,11 +284,10 @@ export function OperationPanel({
     // state.proposals is OperationProposal[] via the hook's Proposal alias —
     // pass through directly so new shared fields cannot be dropped here.
     const proposals = state.proposals;
-    return withStepper(
-      state,
-      enableAi,
+    return renderStep(
       <ProposalReviewPanel
         proposals={proposals}
+        assessedFindings={wizardNavigation ? state.findings : undefined}
         reviewGate={resolveProposalReviewGate(proposals, {
           enableAi,
           pastAiEscalation: (state.ai_triage_candidates?.length ?? 0) > 0,
@@ -290,10 +303,8 @@ export function OperationPanel({
   }
 
   if (RUNNING_STATUSES.has(status)) {
-    if (status === 'queued') {
-      return withStepper(
-        state,
-        enableAi,
+    if (status === 'queued' && !wizardNavigation) {
+      return renderStep(
         <Card style={{ marginBottom: 16 }}>
           <CardBody style={{ textAlign: 'center', padding: '32px 24px' }}>
             <LoadingIndicator />
@@ -319,22 +330,26 @@ export function OperationPanel({
       progress: p.progress ?? undefined,
       level: p.level ?? undefined,
     }));
+    const isProcessingAi =
+      status === 'applying' &&
+      resolveCurrentWorkflowStep(state, includeAi, latchRef.current) ===
+        'ai_escalation';
+    const label = status === 'queued' ? 'Starting operation...' : undefined;
 
-    return withStepper(
-      state,
-      enableAi,
+    return renderStep(
       <OperationProgressPanel
+        key={state.operation_id}
         status={mapStatus(status)}
+        label={isProcessingAi ? 'Processing AI review…' : label}
         progress={progressEntries}
         onCancel={handleCancel}
+        showTimeline={!wizardNavigation}
       />,
     );
   }
 
   if (status === 'assessed') {
-    return withStepper(
-      state,
-      enableAi,
+    return renderStep(
       <AssessFindingsPanel
         findings={state.findings ?? []}
         enableAi={enableAi}
@@ -352,9 +367,7 @@ export function OperationPanel({
     const candidatesRaw = state.ai_triage_candidates;
     const candidatesLoading = candidatesRaw === undefined;
     const candidates = candidatesRaw ?? [];
-    return withStepper(
-      state,
-      enableAi,
+    return renderStep(
       candidatesLoading ? (
         <Card style={{ marginBottom: 16 }}>
           <CardBody style={{ textAlign: 'center', padding: '32px 24px' }}>
@@ -403,37 +416,13 @@ export function OperationPanel({
         }
       : null;
 
-    const showAiAppliedAck =
-      status === 'completed' &&
-      includeAi &&
-      !aiApplyFinished &&
-      needsCommitStep(state) &&
-      latchRef.current.seenGate2Review;
-
-    if (showAiAppliedAck) {
-      return withStepper(
-        state,
-        enableAi,
-        <AiAppliedPanel
-          aiAccepted={state.result?.ai_accepted ?? 0}
-          remediatedCount={state.result?.remediated_count ?? 0}
-          onContinue={() => setAiApplyFinished(true)}
-          onDismiss={onDismiss}
-        />,
-        stepperOpts,
-      );
-    }
-
     const showCommit =
       (status === 'completed' || status === 'submitting_pr') &&
       !commitFinished &&
-      needsCommitStep(state) &&
-      (!includeAi || !latchRef.current.seenGate2Review || aiApplyFinished);
+      needsCommitStep(state);
 
     if (showCommit && resultData) {
-      return withStepper(
-        state,
-        enableAi,
+      return renderStep(
         <CommitChangesPanel
           remediatedCount={resultData.remediated_count ?? 0}
           scanId={state.scan_id}
@@ -444,15 +433,16 @@ export function OperationPanel({
           error={prError}
           hostShipActions={hostShipActions}
           prUrl={state.pr_url || localPrUrl}
+          runReview={wizardNavigation ? (
+            <WorkflowRunReview key={state.scan_id} state={state} section="all" enableAi={includeAi} />
+          ) : undefined}
         />,
         stepperOpts,
       );
     }
 
     if (!resultData) {
-      return withStepper(
-        state,
-        enableAi,
+      return renderStep(
         <Card
           style={{
             marginBottom: 16,
@@ -487,9 +477,7 @@ export function OperationPanel({
       );
     }
 
-    return withStepper(
-      state,
-      enableAi,
+    return renderStep(
       <OperationResultCard
         result={resultData}
         isRemediate={
@@ -508,9 +496,7 @@ export function OperationPanel({
   }
 
   if (status === 'failed') {
-    return withStepper(
-      state,
-      enableAi,
+    return renderStep(
       <Card
         style={{
           marginBottom: 16,
@@ -533,9 +519,7 @@ export function OperationPanel({
   }
 
   if (status === 'expired') {
-    return withStepper(
-      state,
-      enableAi,
+    return renderStep(
       <Card
         style={{
           marginBottom: 16,
@@ -554,9 +538,7 @@ export function OperationPanel({
   }
 
   // Unknown / future statuses must not blank the Session tab.
-  return withStepper(
-    state,
-    enableAi,
+  return renderStep(
     <Card style={{ marginBottom: 16 }}>
       <CardBody>
         <h3 style={{ marginTop: 0 }}>Session in progress</h3>

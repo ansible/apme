@@ -1064,7 +1064,9 @@ def create_app(
                     for tarball in result.tarball_paths:
                         try:
                             data = await asyncio.to_thread(tarball.read_bytes)
-                            whl_name, whl_data = await asyncio.to_thread(tarball_to_wheel, data)
+                            whl_name, whl_data = await asyncio.to_thread(
+                                tarball_to_wheel, data, repository=result.repositories.get(tarball.name, "")
+                            )
                             # No await may occur between this generation check
                             # and publishing to disk or the in-memory handoff.
                             _require_current_config(generation)
@@ -1853,7 +1855,9 @@ async def _download_and_convert(
         )
 
         conversion_started = time.perf_counter()
-        whl_name, whl_data = await asyncio.to_thread(tarball_to_wheel, tarball_data)
+        whl_name, whl_data = await asyncio.to_thread(
+            tarball_to_wheel, tarball_data, repository=result.repositories.get(tarball_path.name, "")
+        )
         conversion_duration_ms = (time.perf_counter() - conversion_started) * 1000
         total_duration_ms = (time.perf_counter() - started) * 1000
         logger.info(

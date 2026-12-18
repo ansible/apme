@@ -266,6 +266,7 @@ export interface CollectionRef {
   fqcn: string;
   version: string;
   source: string;
+  repository?: string;
   license?: string;
   supplier?: string;
   license_status?: LicenseStatus;

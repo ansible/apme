@@ -425,6 +425,7 @@ class ScanCollection(Base):
         source: Classification — specified, learned, or dependency.
         license: SPDX license identifier from collection metadata.
         supplier: Author or namespace from collection metadata.
+        repository: Installer-observed repository label, if available.
         scan: Back-reference to owning Scan.
     """
 
@@ -438,6 +439,7 @@ class ScanCollection(Base):
     source: Mapped[str] = mapped_column(Text, nullable=False, default="unknown")
     license: Mapped[str] = mapped_column(Text, nullable=False, default="")
     supplier: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    repository: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
 
     scan: Mapped[Scan] = relationship(back_populates="collections")
 

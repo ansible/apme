@@ -46,6 +46,42 @@
 
 /* ── Timeline (scan progress) ───────────────────────── */
 
+.apme-progress-track {
+  position: relative;
+  flex: 1;
+  height: 8px;
+  overflow: hidden;
+  border-radius: var(--bui-radius-2);
+  background: light-dark(#dce6f2, #2a3440);
+}
+
+.apme-progress-fill,
+.apme-progress-activity {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: light-dark(#155fa9, #9ccaff);
+}
+
+.apme-progress-activity {
+  width: 30%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .apme-progress-fill {
+    transition: width 240ms ease-out;
+  }
+
+  .apme-progress-activity {
+    animation: apme-progress-sweep 2s linear infinite;
+  }
+}
+
+@keyframes apme-progress-sweep {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(334%); }
+}
+
 .apme-timeline-entry {
   display: flex;
   align-items: center;
@@ -308,6 +344,142 @@
 }
 
 /* ── Proposals (NewScanPage) ────────────────────────── */
+
+.apme-operation-wizard {
+  min-width: 0;
+  scroll-margin-top: var(--bui-space-4);
+}
+
+.apme-operation-wizard .apme-workflow-review-card {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+.apme-operation-wizard .apme-workflow-review-content {
+  padding-inline: 0;
+}
+
+.apme-operation-wizard .apme-review-inventory {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr));
+  gap: var(--bui-space-3);
+}
+
+.apme-operation-wizard .apme-review-inventory-box {
+  width: 100%;
+  padding: var(--bui-space-3);
+  background: var(--bui-bg-neutral-1);
+}
+
+.apme-workflow-step-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 4px;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: var(--bui-radius-2);
+  cursor: pointer;
+}
+
+.apme-workflow-step-button:hover,
+.apme-workflow-step-button[aria-pressed='true'] {
+  background: var(--bui-bg-neutral-2);
+}
+
+.apme-workflow-step-button:focus-visible {
+  outline: 2px solid var(--bui-fg-info);
+  outline-offset: 2px;
+}
+
+.apme-workflow-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--bui-space-2);
+  padding: var(--bui-space-3) var(--bui-space-4);
+  border-top: 1px solid var(--bui-border-1);
+  background-color: #fff;
+  box-shadow: var(--bui-shadow-2);
+}
+
+[data-theme-mode="dark"] .apme-workflow-footer {
+  background-color: #151515;
+  background-image:
+    linear-gradient(var(--bui-bg-neutral-1, #2c2c2c), var(--bui-bg-neutral-1, #2c2c2c)),
+    linear-gradient(var(--bui-bg-app, transparent), var(--bui-bg-app, transparent));
+  box-shadow: none;
+}
+
+.apme-workflow-footer:not(:has(button)),
+.apme-workflow-footer [hidden],
+.apme-workflow-footer-bulk:empty,
+.apme-workflow-footer-primary:empty {
+  display: none;
+}
+
+.apme-workflow-footer-navigation,
+.apme-workflow-footer-primary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--bui-space-2);
+}
+
+.apme-workflow-footer-navigation {
+  margin-inline-start: auto;
+}
+
+.apme-workflow-footer .apme-workflow-bulk-actions {
+  flex-wrap: wrap;
+}
+
+.apme-workflow-disabled-next {
+  display: inline-flex;
+}
+
+.apme-workflow-disabled-next button {
+  pointer-events: none;
+}
+
+.apme-workflow-past-step,
+.apme-workflow-review-disclosure {
+  margin-block: var(--bui-space-4);
+}
+
+.apme-workflow-review-disclosure {
+  padding-block: var(--bui-space-3);
+  border-top: 1px solid var(--bui-border-1);
+}
+
+.apme-workflow-review-disclosure > summary {
+  color: var(--bui-fg-primary);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.apme-workflow-review-disclosure-content {
+  padding-block: var(--bui-space-3);
+}
+
+.apme-location-proposal + .apme-location-proposal {
+  border-top: 1px solid var(--bui-border-1);
+}
+
+.apme-location-proposal-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--bui-space-2);
+  padding: var(--bui-space-2) var(--bui-space-3);
+}
 
 /* Title left, Cancel/Next pinned top-right — never wrap actions under title. */
 .apme-review-step-header {

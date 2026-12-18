@@ -186,7 +186,7 @@ const ApmeQualitySettingsTabContent = () => {
               <Typography variant="body2" className={classes.hint}>
                 Sets the global ansible-core target used when a repository has
                 no per-project override, and the APME service URL used for scans
-                and remediation. Prefills the Quality tab scan form and applies
+                and remediation. Prefills the form on the Scan tab and applies
                 to background catalog-sync scans. Changes persist in the Portal
                 settings store.
               </Typography>
