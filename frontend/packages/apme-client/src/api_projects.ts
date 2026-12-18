@@ -1,45 +1,19 @@
+// Projects (ADR-037) and their dependency views (ADR-040).
 import type {
   ActivitySummary,
-  CollectionDetail,
-  CollectionProjectRef,
-  CollectionSummary,
   CreateProjectRequest,
-  DashboardSummary,
   PaginatedResponse,
   ProjectDependencies,
   ProjectDetail,
-  ProjectRanking,
   ProjectSummary,
-  PythonPackageDetail,
-  PythonPackageSummary,
   TrendPoint,
   UpdateProjectRequest,
   ViolationDetail,
 } from "./types.js";
 import { getApmeApiAdapter } from "./transport.js";
 import type { ApmeApiAdapter } from "./transport.js";
-import type { ActiveOperation, GraphData } from "./api_types.js";
-import { ApiError, apiFetch, discardResponse, request } from "./api_core.js";
-
-/** Delete a configured AI provider and release its response body. */
-export async function deleteAiProvider(
-  id: string,
-  adapter: ApmeApiAdapter = getApmeApiAdapter(),
-): Promise<void> {
-  const response = await apiFetch(
-    `/ai/provider/${encodeURIComponent(id)}`,
-    { method: "DELETE" },
-    adapter,
-  );
-  try {
-    if (!response.ok)
-      throw new ApiError(response.status, await response.text());
-  } finally {
-    await discardResponse(response);
-  }
-}
-
-// ── Project API (ADR-037) ────────────────────────────────────────────
+import type { GraphData } from "./api_types.js";
+import { ApiError, apiFetch, request } from "./api_core.js";
 
 /** Register a repository as an APME project. */
 export function createProject(
@@ -165,36 +139,6 @@ export function getProjectTrend(
   );
 }
 
-/** Fetch aggregate counts and health for the dashboard. */
-export function getDashboardSummary(
-  adapter: ApmeApiAdapter = getApmeApiAdapter(),
-): Promise<DashboardSummary> {
-  return request("/dashboard/summary", undefined, adapter);
-}
-
-/** List currently running Gateway operations. */
-export function getActiveOperations(
-  adapter: ApmeApiAdapter = getApmeApiAdapter(),
-): Promise<ActiveOperation[]> {
-  return request("/operations/active", undefined, adapter);
-}
-
-/** Fetch project rankings for the dashboard. */
-export function getDashboardRankings(
-  sortBy = "health_score",
-  order = "desc",
-  limit = 10,
-  adapter: ApmeApiAdapter = getApmeApiAdapter(),
-): Promise<ProjectRanking[]> {
-  return request(
-    `/dashboard/rankings?sort_by=${sortBy}&order=${order}&limit=${limit}`,
-    undefined,
-    adapter,
-  );
-}
-
-// ── Dependencies (ADR-040) ─────────────────────────────────────────────
-
 /** Fetch dependency inventory for a project. */
 export function getProjectDependencies(
   projectId: string,
@@ -234,66 +178,4 @@ export async function getProjectSbom(
     throw new Error(`${res.status}: ${text}`);
   }
   return res.blob();
-}
-
-/** List Ansible collections known to the Gateway. */
-export function listCollections(
-  limit = 200,
-  offset = 0,
-  adapter: ApmeApiAdapter = getApmeApiAdapter(),
-): Promise<CollectionSummary[]> {
-  return request(
-    `/collections?limit=${limit}&offset=${offset}`,
-    undefined,
-    adapter,
-  );
-}
-
-/** Fetch metadata and project usage for one collection. */
-export function getCollectionDetail(
-  fqcn: string,
-  adapter: ApmeApiAdapter = getApmeApiAdapter(),
-): Promise<CollectionDetail> {
-  return request(
-    `/collections/${encodeURIComponent(fqcn)}`,
-    undefined,
-    adapter,
-  );
-}
-
-/** List projects that use a collection. */
-export function listCollectionProjects(
-  fqcn: string,
-  adapter: ApmeApiAdapter = getApmeApiAdapter(),
-): Promise<CollectionProjectRef[]> {
-  return request(
-    `/collections/${encodeURIComponent(fqcn)}/projects`,
-    undefined,
-    adapter,
-  );
-}
-
-/** List Python packages known to the Gateway. */
-export function listPythonPackages(
-  limit = 200,
-  offset = 0,
-  adapter: ApmeApiAdapter = getApmeApiAdapter(),
-): Promise<PythonPackageSummary[]> {
-  return request(
-    `/python-packages?limit=${limit}&offset=${offset}`,
-    undefined,
-    adapter,
-  );
-}
-
-/** Fetch metadata and project usage for one Python package. */
-export function getPythonPackageDetail(
-  name: string,
-  adapter: ApmeApiAdapter = getApmeApiAdapter(),
-): Promise<PythonPackageDetail> {
-  return request(
-    `/python-packages/${encodeURIComponent(name)}`,
-    undefined,
-    adapter,
-  );
 }
