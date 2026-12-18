@@ -453,6 +453,7 @@ class TestDefaultRegistry:
             "L025",
             "L043",
             "L046",
+            "L047",
             "L084",
             "M001",
             "M003",
@@ -461,7 +462,7 @@ class TestDefaultRegistry:
             "M009",
         ):
             assert rule_id in reg, f"{rule_id} missing from default registry"
-        assert len(reg) == 26
+        assert len(reg) == 27
 
 
 class TestL010IgnoreErrors:

@@ -94,7 +94,6 @@ AUTO_PROMOTION_CANDIDATES: dict[str, str] = {
     "L003": "Add play name",
     "L024": "Add generated task name",
     "L040": "Replace tabs with spaces",
-    "L047": "Add no_log: true",
     "L049": "Rename loop var to item_ prefix",
     "L050": "Rename variable to lowercase_underscore",
     "L051": "Normalize Jinja spacing",

@@ -383,6 +383,25 @@ class TestNodeStateSerialization:
         serialized = json.dumps(d)
         assert isinstance(serialized, str)
 
+    def test_round_trip_with_resolved_fields(self) -> None:
+        """NodeState resolved_fields survive serialization round-trip."""
+        node = _make_task()
+        node.no_log = True
+        node.yaml_lines = (
+            "    - name: Install nginx\n      ansible.builtin.apt:\n        name: nginx\n      <<: *defaults\n"
+        )
+        node.record_state(0, "scanned")
+        assert node.state is not None
+        assert node.state.resolved_fields is not None
+
+        d = _node_to_dict(node)
+        assert isinstance(json.dumps(d), str)
+        restored = _node_from_dict(d)
+
+        assert restored.state is not None
+        assert restored.state.resolved_fields is not None
+        assert restored.state.resolved_fields["no_log"] is True
+
     def test_empty_progression_not_serialized(self) -> None:
         """Nodes with no progression omit the progression key."""
         node = _make_task()
