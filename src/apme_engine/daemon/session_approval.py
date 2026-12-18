@@ -838,20 +838,24 @@ def _apply_node_approval_decisions(
     """
     rejected: set[str] = set()
     approved: set[str] = set()
+    decision_by_node: dict[str, bool] = {}
     for pid, node_id in decisions:
-        if pid in approved_ids:
-            graph.approve_node(node_id)
-            approved.add(node_id)
-        else:
-            node = graph.get_node(node_id)
-            must_restore = node is not None and any(not entry.approved for entry in node.progression)
-            if not graph.reject_node(node_id) and must_restore:
-                raise SpliceConflictError(f"Failed to restore node {node_id!r} while rejecting proposal {pid!r}")
-            rejected.add(node_id)
+        accepted = pid in approved_ids
+        decision_by_node[node_id] = decision_by_node.get(node_id, True) and accepted
+
+    rejected, approved = graph.apply_approval_decisions(decision_by_node)
+
+    for pid, node_id in decisions:
+        if node_id in approved or node_id in rejected or decision_by_node.get(node_id):
+            continue
+        node = graph.get_node(node_id)
+        if node is not None and any(not entry.approved for entry in node.progression):
+            raise SpliceConflictError(f"Failed to restore node {node_id!r} while rejecting proposal {pid!r}")
+
     for node in graph.nodes():
-        if node.node_id not in approved and any(
-            not entry.approved and entry.source in ("ai", "deterministic") for entry in node.progression
-        ):
+        if node.node_id in approved or node.node_id in rejected:
+            continue
+        if any(not entry.approved and entry.source in ("ai", "deterministic") for entry in node.progression):
             if not graph.reject_node(node.node_id):
                 raise SpliceConflictError(
                     f"Failed to restore node {node.node_id!r} while rejecting unapproved progress"
@@ -967,9 +971,9 @@ def _apply_graph_approvals(
     _validate_graph_approval_preview(session, graph, approved_ids, prepared)
     rejected, approved = _apply_node_approval_decisions(graph, prepared.decisions, prepared.approved_ids)
     applied = 0
-    for pid, _node_id in prepared.decisions:
+    for pid, node_id in prepared.decisions:
         proposal = session.proposals.pop(pid)
-        if pid in approved_ids:
+        if node_id in approved:
             session.approved_proposals.append(
                 {
                     "proposal_id": pid,
