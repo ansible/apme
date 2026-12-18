@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from apme_engine.validators.collection_health.cache import (
     _cache_key,
     compute_cache_schema,
@@ -120,6 +122,25 @@ class TestDiscoverCollectionDirs:
         assert version == "8.0.0"
         assert path == coll_dir
 
+    def test_malformed_manifest_does_not_abort_discovery(self, tmp_path: Path) -> None:
+        """Malformed collection metadata is contained to its own collection.
+
+        Args:
+            tmp_path: Pytest temporary directory fixture.
+        """
+        ac_root = tmp_path / "lib" / "python3.12" / "site-packages" / "ansible_collections"
+        malformed = ac_root / "broken" / "collection"
+        malformed.mkdir(parents=True)
+        (malformed / "MANIFEST.json").write_text(json.dumps({"collection_info": None}))
+        healthy = ac_root / "community" / "general"
+        healthy.mkdir(parents=True)
+        (healthy / "MANIFEST.json").write_text(json.dumps({"collection_info": {"version": "8.0.0"}}))
+
+        result = _discover_collection_dirs(tmp_path)
+
+        versions = {fqcn: version for fqcn, version, _ in result}
+        assert versions == {"broken.collection": "", "community.general": "8.0.0"}
+
     def test_skips_internal(self, tmp_path: Path) -> None:
         """Skips directories starting with underscore.
 
@@ -151,6 +172,24 @@ class TestReadCollectionVersion:
         """
         (tmp_path / "MANIFEST.json").write_text(json.dumps({"collection_info": {"version": "3.2.1"}}))
         assert _read_collection_version(tmp_path) == "3.2.1"
+
+    def test_manifest_non_mapping_collection_info(self, tmp_path: Path) -> None:
+        """Non-mapping collection_info does not raise.
+
+        Args:
+            tmp_path: Pytest temporary directory fixture.
+        """
+        (tmp_path / "MANIFEST.json").write_text(json.dumps({"collection_info": None}))
+        assert _read_collection_version(tmp_path) == ""
+
+    def test_manifest_non_mapping_root(self, tmp_path: Path) -> None:
+        """Non-mapping top-level JSON does not raise.
+
+        Args:
+            tmp_path: Pytest temporary directory fixture.
+        """
+        (tmp_path / "MANIFEST.json").write_text(json.dumps([None]))
+        assert _read_collection_version(tmp_path) == ""
 
     def test_galaxy_yml(self, tmp_path: Path) -> None:
         """Reads version from galaxy.yml fallback.
@@ -227,6 +266,231 @@ class TestScanCollections:
             mock_get.assert_not_called()
 
 
+def test_scan_collection_load_failure_raises(tmp_path: Path) -> None:
+    """A collection load failure is surfaced instead of returning clean.
+
+    Args:
+        tmp_path: Pytest temporary directory fixture.
+    """
+    from apme_engine.validators.collection_health.scanner import CollectionHealthScannerError
+
+    coll_dir = tmp_path / "coll"
+    coll_dir.mkdir()
+    with (
+        patch("apme_engine.runner.run_scan", side_effect=RuntimeError("broken collection")),
+        pytest.raises(CollectionHealthScannerError, match="failed to load collection"),
+    ):
+        _scan_collection("ns.coll", "1.0.0", coll_dir)
+
+    empty_context = MagicMock()
+    empty_context.scandata = None
+    with (
+        patch("apme_engine.runner.run_scan", return_value=empty_context),
+        pytest.raises(CollectionHealthScannerError, match="no ContentGraph"),
+    ):
+        _scan_collection("ns.coll", "1.0.0", coll_dir)
+
+
+def test_scan_collections_failure_preserves_other_findings_and_skips_cache(tmp_path: Path) -> None:
+    """One failed collection does not drop other findings or cache its failure.
+
+    Args:
+        tmp_path: Pytest temporary directory fixture.
+    """
+    from apme_engine.validators.collection_health.scanner import CollectionHealthScannerError
+
+    for name in ("a_bad", "b_good"):
+        coll_dir = tmp_path / "lib" / "python3.12" / "site-packages" / "ansible_collections" / "ns" / name
+        coll_dir.mkdir(parents=True)
+        (coll_dir / "MANIFEST.json").write_text(json.dumps({"collection_info": {"version": "1.0.0"}}))
+
+    good_finding: dict[str, str | int] = {
+        "rule_id": "R108",
+        "severity": "high",
+        "message": "good collection finding",
+        "file": "roles/x/tasks/main.yml",
+        "line": 1,
+        "path": "ns.b_good",
+        "source": "collection_health",
+        "scope": "collection",
+    }
+
+    def fake_scan(fqcn: str, _version: str, _coll_dir: Path) -> list[dict[str, str | int]]:
+        """Scan one collection, failing the first one.
+
+        Args:
+            fqcn: Collection identifier.
+            _version: Collection version.
+            _coll_dir: Collection root directory.
+
+        Returns:
+            Good collection findings.
+
+        Raises:
+            CollectionHealthScannerError: For the failing collection.
+        """
+        if fqcn == "ns.a_bad":
+            raise CollectionHealthScannerError("failed to load collection ns.a_bad 1.0.0")
+        return [dict(good_finding)]
+
+    with (
+        patch("apme_engine.validators.collection_health.scanner._scan_collection", side_effect=fake_scan),
+        patch("apme_engine.validators.collection_health.cache.get_cached", return_value=None),
+        patch("apme_engine.validators.collection_health.cache.put_cached") as mock_put,
+        patch("apme_engine.validators.collection_health.cache.compute_cache_schema", return_value="s1"),
+    ):
+        result = scan_collections(tmp_path)
+
+    assert any(v["rule_id"] == "R108" for v in result)
+    infra = [v for v in result if v["rule_id"] == "R902"]
+    assert len(infra) == 1
+    assert infra[0]["source"] == "collection_health"
+    assert "ns.a_bad" in str(infra[0]["message"])
+    mock_put.assert_called_once()
+    assert mock_put.call_args.args[0] == "ns.b_good"
+
+
+def test_scan_collection_missing_curated_rules_raises(tmp_path: Path) -> None:
+    """A partially loaded curated rule set is a failed assessment, not clean.
+
+    Args:
+        tmp_path: Pytest temporary directory fixture.
+    """
+    from apme_engine.validators.collection_health.scanner import CollectionHealthScannerError
+
+    coll_dir = tmp_path / "coll"
+    coll_dir.mkdir()
+    context = MagicMock()
+    context.scandata.content_graph = MagicMock()
+    with (
+        patch("apme_engine.runner.run_scan", return_value=context),
+        patch(
+            "apme_engine.graph.scanner.load_graph_rules",
+            return_value=([MagicMock()], ["R108"]),
+        ),
+        pytest.raises(CollectionHealthScannerError, match="R108"),
+    ):
+        _scan_collection("ns.coll", "1.0.0", coll_dir)
+
+
+def test_scan_collection_rule_execution_error_raises(tmp_path: Path) -> None:
+    """A curated rule execution failure is a failed assessment, not clean.
+
+    Args:
+        tmp_path: Pytest temporary directory fixture.
+    """
+    from apme_engine.graph.rule_base import GraphRuleResult
+    from apme_engine.graph.scanner import GraphNodeResult, GraphScanReport
+    from apme_engine.graph.types import RuleMetadata
+    from apme_engine.validators.collection_health.scanner import CollectionHealthScannerError
+
+    coll_dir = tmp_path / "coll"
+    coll_dir.mkdir()
+    context = MagicMock()
+    context.scandata.content_graph = MagicMock()
+    report = GraphScanReport(
+        node_results=[
+            GraphNodeResult(
+                node_id="node",
+                rule_results=[
+                    GraphRuleResult(
+                        rule=RuleMetadata(rule_id="R108"),
+                        verdict=False,
+                        node_id="node",
+                        error="Rule execution failed: RuntimeError: boom",
+                    )
+                ],
+            )
+        ]
+    )
+    with (
+        patch("apme_engine.runner.run_scan", return_value=context),
+        patch("apme_engine.graph.scanner.load_graph_rules", return_value=([MagicMock()], [])),
+        patch("apme_engine.graph.scanner.scan", return_value=report),
+        pytest.raises(CollectionHealthScannerError, match="R108"),
+    ):
+        _scan_collection("ns.coll", "1.0.0", coll_dir)
+
+
+def test_scan_collections_rule_execution_error_reports_r902_without_cache(tmp_path: Path) -> None:
+    """A collection with a failed curated rule emits R902 and is not cached.
+
+    Args:
+        tmp_path: Pytest temporary directory fixture.
+    """
+    from apme_engine.graph.rule_base import GraphRuleResult
+    from apme_engine.graph.scanner import GraphNodeResult, GraphScanReport
+    from apme_engine.graph.types import RuleMetadata
+
+    coll_dir = tmp_path / "lib" / "python3.12" / "site-packages" / "ansible_collections" / "ns" / "coll"
+    coll_dir.mkdir(parents=True)
+    (coll_dir / "MANIFEST.json").write_text(json.dumps({"collection_info": {"version": "1.0.0"}}))
+    context = MagicMock()
+    context.scandata.content_graph = MagicMock()
+    report = GraphScanReport(
+        node_results=[
+            GraphNodeResult(
+                node_id="node",
+                rule_results=[
+                    GraphRuleResult(
+                        rule=RuleMetadata(rule_id="R108"),
+                        verdict=False,
+                        node_id="node",
+                        error="Rule execution failed: RuntimeError: boom",
+                    )
+                ],
+            )
+        ]
+    )
+
+    with (
+        patch("apme_engine.runner.run_scan", return_value=context),
+        patch("apme_engine.graph.scanner.load_graph_rules", return_value=([MagicMock()], [])),
+        patch("apme_engine.graph.scanner.scan", return_value=report),
+        patch("apme_engine.validators.collection_health.cache.get_cached", return_value=None),
+        patch("apme_engine.validators.collection_health.cache.put_cached") as mock_put,
+        patch("apme_engine.validators.collection_health.cache.compute_cache_schema", return_value="s1"),
+    ):
+        result = scan_collections(tmp_path)
+
+    assert len(result) == 1
+    assert result[0]["rule_id"] == "R902"
+    assert result[0]["source"] == "collection_health"
+    assert "ns.coll" in str(result[0]["message"])
+    mock_put.assert_not_called()
+
+
+def test_scan_collections_missing_curated_rules_reports_r902_without_cache(tmp_path: Path) -> None:
+    """A collection with missing curated rules emits R902 and is not cached.
+
+    Args:
+        tmp_path: Pytest temporary directory fixture.
+    """
+    coll_dir = tmp_path / "lib" / "python3.12" / "site-packages" / "ansible_collections" / "ns" / "coll"
+    coll_dir.mkdir(parents=True)
+    (coll_dir / "MANIFEST.json").write_text(json.dumps({"collection_info": {"version": "1.0.0"}}))
+    context = MagicMock()
+    context.scandata.content_graph = MagicMock()
+
+    with (
+        patch("apme_engine.runner.run_scan", return_value=context),
+        patch(
+            "apme_engine.graph.scanner.load_graph_rules",
+            return_value=([MagicMock()], ["R108"]),
+        ),
+        patch("apme_engine.validators.collection_health.cache.get_cached", return_value=None),
+        patch("apme_engine.validators.collection_health.cache.put_cached") as mock_put,
+        patch("apme_engine.validators.collection_health.cache.compute_cache_schema", return_value="s1"),
+    ):
+        result = scan_collections(tmp_path)
+
+    assert len(result) == 1
+    assert result[0]["rule_id"] == "R902"
+    assert result[0]["source"] == "collection_health"
+    assert "ns.coll" in str(result[0]["message"])
+    mock_put.assert_not_called()
+
+
 class TestCollectionHealthServicer:
     """Tests for the collection health gRPC servicer."""
 
@@ -269,6 +533,25 @@ class TestCollectionHealthServicer:
         assert len(resp.violations) == 1  # type: ignore[attr-defined]
         assert resp.HasField("diagnostics")  # type: ignore[attr-defined]
         assert resp.diagnostics.validator_name == "collection_health"  # type: ignore[attr-defined]
+
+    async def test_validate_scanner_failure_returns_infra_violation(self) -> None:
+        """A collection scanner failure is returned as R902 with attribution."""
+        from apme.v1.validate_pb2 import ValidateRequest
+        from apme_engine.daemon.collection_health_server import CollectionHealthValidatorServicer
+        from apme_engine.daemon.validator_errors import PUBLIC_VALIDATOR_ERROR, RULE_VALIDATOR_FAILURE
+        from apme_engine.validators.collection_health.scanner import CollectionHealthScannerError
+
+        servicer = CollectionHealthValidatorServicer()
+        request = ValidateRequest(request_id="ch-fail", venv_path="/sessions/v1")
+        ctx = MagicMock()
+        with patch(
+            "apme_engine.daemon.collection_health_server._run_scan",
+            side_effect=CollectionHealthScannerError("failed to load collection ns.coll 1.0.0"),
+        ):
+            resp = await servicer.Validate(request, ctx)
+        assert resp.violations[0].rule_id == RULE_VALIDATOR_FAILURE  # type: ignore[attr-defined]
+        assert resp.violations[0].source == "collection_health"  # type: ignore[attr-defined]
+        assert resp.violations[0].message == PUBLIC_VALIDATOR_ERROR  # type: ignore[attr-defined]
 
     async def test_health(self) -> None:
         """Health returns ok (collection scanner is pure Python)."""

@@ -27,7 +27,11 @@ from apme.v1.engine_pb2 import ScanDiagnostics
 from apme.v1.validate_pb2 import ValidateRequest, ValidateRequestChunk
 from apme_engine.daemon import engine_upload
 from apme_engine.daemon.session import limit_venv_builds
-from apme_engine.daemon.validator_errors import RULE_MISSING_VENV, RULE_VALIDATOR_FAILURE
+from apme_engine.daemon.validator_errors import (
+    INFRASTRUCTURE_RULE_IDS,
+    PUBLIC_VALIDATOR_ERROR,
+    infra_violation,
+)
 from apme_engine.daemon.violation_convert import violation_proto_to_dict
 from apme_engine.engine.models import ViolationDict
 from apme_engine.graph.content_graph import ContentGraph
@@ -402,9 +406,7 @@ async def _call_validator(
             resp = await stub.Validate(request, timeout=timeout)
         violations = [violation_proto_to_dict(v) for v in resp.violations]
         infra_errors = [
-            v
-            for v in violations
-            if normalize_rule_id(str(v.get("rule_id", ""))) in {RULE_MISSING_VENV, RULE_VALIDATOR_FAILURE}
+            v for v in violations if normalize_rule_id(str(v.get("rule_id", ""))) in INFRASTRUCTURE_RULE_IDS
         ]
         if fail_on_infra and infra_errors:
             return _ValidatorResult(error=str(infra_errors[0].get("message") or "Validator infrastructure error"))
@@ -614,7 +616,9 @@ def _apply_rule_configs(
 ) -> list[ViolationDict]:
     """Filter and adjust violations based on ``RuleConfig`` overrides (ADR-041).
 
-    - Violations for disabled rules are removed.
+    - Violations for disabled rules are removed, except validator
+      infrastructure failures (``R901``/``R902``), which are never hidden by
+      rule configuration.
     - Severity is overridden when ``RuleConfig.severity`` differs from the
       violation's current value.
     - Enforced flag is attached as ``_enforced`` metadata so downstream
@@ -646,6 +650,9 @@ def _apply_rule_configs(
     filtered: list[ViolationDict] = []
     for v in violations:
         rule_id = normalize_rule_id(str(v.get("rule_id", "")))
+        if rule_id in INFRASTRUCTURE_RULE_IDS:
+            filtered.append(v)
+            continue
         rc = config_map.get(rule_id)
         if rc is not None:
             if not rc.enabled:  # type: ignore[attr-defined]
@@ -724,6 +731,18 @@ async def _build_validate_request(
     return validate_request, content_graph_data, content_graph
 
 
+def _optional_validator_failure_violation(name: str) -> ViolationDict:
+    """Build a client-visible infrastructure violation for an optional validator failure.
+
+    Args:
+        name: Optional validator name.
+
+    Returns:
+        R902 violation dict without internal error details.
+    """
+    return infra_violation(PUBLIC_VALIDATOR_ERROR, source=name)
+
+
 async def _fan_out_validators(
     *,
     validate_request: ValidateRequest,
@@ -747,9 +766,14 @@ async def _fan_out_validators(
         Violations, per-validator diagnostics, logs, and fan-out duration in ms.
 
     Raises:
-        GraphTransportError: A validator's complete input cannot be transported.
+        GraphTransportError: A required or optional validator's complete input
+            cannot be transported.
         RequiredValidatorDependencyError: If a required validator is not
-            configured or its RPC fails.
+            configured or its RPC fails. Optional validator RPC failures are
+            returned as R902 infrastructure violations instead.
+        asyncio.CancelledError: If a validator task is cancelled.
+        KeyboardInterrupt: If the process is interrupted during fan-out.
+        SystemExit: If the process is asked to exit during fan-out.
     """
     _pcb = progress_callback
     validator_targets: list[tuple[str, str]] = []
@@ -812,13 +836,22 @@ async def _fan_out_validators(
             nonlocal validators_done
             try:
                 result: _ValidatorResult = await coro
-            except BaseException as exc:
+            except BaseException:
                 validators_done += 1
                 if _pcb:
-                    _pcb("scan", f"{name.title()}: error: {exc}", validators_done / num_validators, 4)
+                    _pcb("scan", f"{name.title()}: error: validator failed", validators_done / num_validators, 4)
                 raise
             else:
                 validators_done += 1
+                if result.error:
+                    if _pcb:
+                        _pcb(
+                            "scan",
+                            f"{name.title()}: error: validator RPC failed",
+                            validators_done / num_validators,
+                            4,
+                        )
+                    return name, result
                 rule_ids = sorted({str(v.get("rule_id", "")) for v in result.violations if isinstance(v, dict)})
                 if _pcb:
                     count = len(result.violations)
@@ -846,18 +879,29 @@ async def _fan_out_validators(
         counts: dict[str, int] = {}
         for vname, item in zip(task_names, named_results, strict=True):
             if isinstance(item, BaseException):
+                if isinstance(item, asyncio.CancelledError):
+                    raise asyncio.CancelledError from item
+                if isinstance(item, KeyboardInterrupt):
+                    raise KeyboardInterrupt from item
+                if isinstance(item, SystemExit):
+                    raise SystemExit from item
                 logger.error("Validator %s raised (req=%s): %s", vname, scan_id, item)
                 if isinstance(item, GraphTransportError):
                     raise GraphTransportError(str(item)) from item
                 if vname in REQUIRED_VALIDATORS:
                     msg = f"Required validator {vname} failed: {item}"
                     raise RequiredValidatorDependencyError(msg) from item
+                violations.append(_optional_validator_failure_violation(vname))
+                counts[vname] = 0
                 continue
             name, result = item
-            if name in REQUIRED_VALIDATORS and result.error:
-                msg = f"Required validator {name} RPC failed: {result.error}"
-                logger.error("%s (req=%s)", msg, scan_id)
-                raise RequiredValidatorDependencyError(msg)
+            if result.error:
+                if name in REQUIRED_VALIDATORS:
+                    msg = f"Required validator {name} RPC failed: {result.error}"
+                    logger.error("%s (req=%s)", msg, scan_id)
+                    raise RequiredValidatorDependencyError(msg)
+                logger.error("Optional validator %s RPC failed (req=%s): %s", name, scan_id, result.error)
+                violations.append(_optional_validator_failure_violation(name))
             counts[name] = len(result.violations)
             violations.extend(result.violations)
             if result.diagnostics:
@@ -888,7 +932,8 @@ def _apply_scan_rule_configs(
         scan_id: Request identifier for logging.
 
     Returns:
-        Violations with disabled rules removed and severities overridden.
+        Violations with disabled non-infrastructure rules removed and
+        severities overridden.
 
     Raises:
         ValueError: If ``rule_configs_complete`` is ``True`` and either

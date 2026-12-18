@@ -64,8 +64,9 @@ Validator and a Python Dependency Auditor — that run during the normal
 scan fan-out and emit findings alongside existing validators.**
 
 Both follow the established Gitleaks pattern: optional gRPC validators,
-env-gated addresses, subprocess execution in `run_in_executor()`, graceful
-degradation when unavailable.
+env-gated addresses, subprocess execution in `run_in_executor()`, and
+graceful degradation that keeps scans running while surfacing configured
+validator failures as visible `R902` infrastructure violations.
 
 ### Part 1: Collection Health Validator
 
@@ -98,6 +99,13 @@ content.
    collection FQCN in `metadata["collection_fqcn"]` and
    `metadata["collection_version"]`. The `file` field is relative to the
    collection root, not the project root.
+6. A collection that cannot be loaded or assessed, including a requested
+   curated rule failing to load, contributes one attributed `R902`
+   infrastructure violation; findings from other collections are retained,
+   scanning continues, and the failed collection is not cached. Retained
+   infrastructure findings from the initial scan or a rescan are cleared only
+   when a later successful assessment covers the failed scope, so a dirty-node
+   rescan does not clear a full-project failure.
 
 **Rule IDs:** Collection health findings reuse existing rule IDs (M005, R108,
 etc.) — the rule logic is the same. The `RuleScope.COLLECTION` and metadata
@@ -176,8 +184,11 @@ Environment variables:
 - `DEP_AUDIT_GRPC_ADDRESS` — address of Python dependency auditor
 
 Engine fans out to these validators in the same `asyncio.gather()` as
-existing validators. If the address env var is unset or the service is
-unhealthy, the validator is skipped — same as Gitleaks today.
+existing validators. If the address env var is unset, the validator is
+skipped — same as Gitleaks today. If the address is configured but the
+validator RPC or scanner fails, the failure surfaces as an `R902`
+infrastructure violation with validator attribution while the scan
+continues; failed coverage is not reported as a clean zero-finding scan.
 
 ### Wire protocol
 
@@ -284,8 +295,9 @@ expected quality levels. Mixing them creates more problems than it solves.
 - **Two new optional services.** More ports, more processes in the daemon,
   more containers in the pod. Mitigated by being fully optional (env-gated).
 - **pip-audit is a new external dependency.** Must be installed in the
-  container image. If missing, the validator gracefully skips (like Gitleaks
-  without the binary).
+  container image. Its `Health` check reports missing availability; if a
+  configured validator runs without it, the scanner fails visibly as an
+  `R902` infrastructure violation rather than silently returning no CVEs.
 - **Collection scanning adds latency on first run.** Scanning 5-10
   collections with a curated rule set may add 10-30 seconds. Mitigated by
   persistent caching — subsequent scans for the same collection+version are
@@ -349,8 +361,10 @@ src/apme_engine/
   output and `--path` to target the session venv's site-packages directly.
 - CVSS → severity mapping follows the standard scale (Critical ≥ 9.0,
   High ≥ 7.0, Medium ≥ 4.0, Low < 4.0).
-- If `pip-audit` is not installed, `Health` returns `NOT_SERVING` and Engine
-  skips the validator (identical to Gitleaks without binary).
+- If `pip-audit` is not installed, `Health` reports unavailable (identical
+  to Gitleaks without its binary). If a configured validator is still
+  invoked and scanner execution fails, it returns an `R902` infrastructure
+  violation rather than an empty clean result.
 - Air-gapped operation requires a pre-populated `pip-audit` cache
   (`--cache-dir`) or a mirrored vulnerability data source; `-l` / `--local`
   in the audit command refers to auditing the local environment, not an
@@ -439,3 +453,4 @@ Flags:
 | 2026-09-22 | Agent | Status clarified — optional validators, daemon wiring, and pip-audit/OSV scanning shipped; deferred M004 and CLI rescan flags remain |
 | 2026-09-22 | Agent | Status → Partially Implemented — collection_health and dep_audit validators shipped |
 | 2026-11-19 | Agent | Corrected the documented advisory service default and OSV configuration |
+| 2026-12-16 | Agent | Clarified configured optional validator RPC/scanner failures surface as visible R902 violations without aborting scans; collection load failures are reported per collection while retaining other findings |

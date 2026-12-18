@@ -5,18 +5,25 @@ from __future__ import annotations
 import bisect
 import contextlib
 import json
+import logging
 import re
 import subprocess
-import sys
 import tempfile
 from pathlib import Path
 from typing import cast
 
 from apme_engine.engine.models import ViolationDict
 
+logger = logging.getLogger("apme.gitleaks")
+
 GITLEAKS_BIN = "gitleaks"
 
 RULE_PREFIX = "SEC"
+
+
+class GitleaksScannerError(RuntimeError):
+    """Gitleaks execution or report parsing failed."""
+
 
 RULE_ID_MAP: dict[str, str] = {}
 
@@ -64,6 +71,32 @@ def _build_rule_id(gitleaks_rule_id: str) -> str:
     return f"{RULE_PREFIX}:{gitleaks_rule_id}"
 
 
+def _parse_gitleaks_findings(raw: str, *, label: str) -> list[dict[str, object]]:
+    """Parse a gitleaks JSON report and validate its array-of-objects shape.
+
+    Args:
+        raw: JSON report text.
+        label: Error prefix identifying the report source.
+
+    Returns:
+        Parsed finding mappings.
+
+    Raises:
+        GitleaksScannerError: If the report is invalid JSON or has the wrong shape.
+    """
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        message = f"{label}: {type(exc).__name__}"
+        logger.warning("%s", message)
+        raise GitleaksScannerError(message) from exc
+    if not isinstance(parsed, list) or any(not isinstance(item, dict) for item in parsed):
+        message = f"{label}: expected a JSON array of objects"
+        logger.warning("%s", message)
+        raise GitleaksScannerError(message)
+    return cast(list[dict[str, object]], parsed)
+
+
 def run_gitleaks(scan_dir: str | Path, *, timeout: int = 120) -> list[dict[str, str | int | list[int] | None]]:
     """Run gitleaks detect on *scan_dir* (no git required) and return violation dicts.
 
@@ -73,6 +106,10 @@ def run_gitleaks(scan_dir: str | Path, *, timeout: int = 120) -> list[dict[str, 
 
     Returns:
         List of violation dicts.
+
+    Raises:
+        GitleaksScannerError: If the binary is missing, times out, exits
+            unexpectedly, or emits an unreadable/invalid report.
     """
     scan_dir = Path(scan_dir)
     with tempfile.NamedTemporaryFile(suffix=".json", delete=False, mode="w") as tmp:
@@ -93,34 +130,38 @@ def run_gitleaks(scan_dir: str | Path, *, timeout: int = 120) -> list[dict[str, 
     ]
 
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        except FileNotFoundError as exc:
+            message = "gitleaks binary not found"
+            logger.warning("%s", message)
+            raise GitleaksScannerError(message) from exc
+        except subprocess.TimeoutExpired as exc:
+            message = f"gitleaks timed out after {timeout}s"
+            logger.warning("%s", message)
+            raise GitleaksScannerError(message) from exc
         if proc.returncode not in (0, 1):
-            sys.stderr.write(f"gitleaks exited {proc.returncode}: {proc.stderr[:500]}\n")
-            sys.stderr.flush()
-            return []
-    except FileNotFoundError:
-        sys.stderr.write("gitleaks binary not found; skipping secret scan\n")
-        sys.stderr.flush()
-        return []
-    except subprocess.TimeoutExpired:
-        sys.stderr.write(f"gitleaks timed out after {timeout}s\n")
-        sys.stderr.flush()
-        return []
+            message = f"gitleaks exited {proc.returncode}"
+            logger.warning("%s", message)
+            raise GitleaksScannerError(message)
 
-    try:
-        raw = Path(report_path).read_text()
+        try:
+            raw = Path(report_path).read_text()
+        except OSError as exc:
+            message = f"gitleaks report read error ({type(exc).__name__})"
+            logger.warning("%s", message)
+            raise GitleaksScannerError(message) from exc
         if not raw.strip():
-            return []
-        findings = cast(list[dict[str, object]], json.loads(raw))
-    except (json.JSONDecodeError, OSError) as exc:
-        sys.stderr.write(f"gitleaks report parse error: {exc}\n")
-        sys.stderr.flush()
-        return []
+            if proc.returncode == 0:
+                return []
+            message = f"gitleaks exited {proc.returncode} with empty report"
+            logger.warning("%s", message)
+            raise GitleaksScannerError(message)
+        findings = _parse_gitleaks_findings(raw, label="gitleaks report parse error")
+        return _convert_findings(findings, scan_dir)
     finally:
         with contextlib.suppress(OSError):
             Path(report_path).unlink()
-
-    return _convert_findings(findings, scan_dir)
 
 
 def _convert_findings(
@@ -259,6 +300,10 @@ def run_gitleaks_nodes(
 
     Returns:
         List of violation dicts with ``path`` set to the owning ``node_id``.
+
+    Raises:
+        GitleaksScannerError: If the binary is missing, times out, exits
+            unexpectedly, or emits invalid JSON.
     """
     if not nodes:
         return []
@@ -285,29 +330,27 @@ def run_gitleaks_nodes(
             text=True,
             timeout=timeout,
         )
-        if proc.returncode not in (0, 1):
-            sys.stderr.write(f"gitleaks exited {proc.returncode}: {proc.stderr[:500]}\n")
-            sys.stderr.flush()
-            return []
-    except FileNotFoundError:
-        sys.stderr.write("gitleaks binary not found; skipping secret scan\n")
-        sys.stderr.flush()
-        return []
-    except subprocess.TimeoutExpired:
-        sys.stderr.write(f"gitleaks timed out after {timeout}s\n")
-        sys.stderr.flush()
-        return []
+    except FileNotFoundError as exc:
+        message = "gitleaks binary not found"
+        logger.warning("%s", message)
+        raise GitleaksScannerError(message) from exc
+    except subprocess.TimeoutExpired as exc:
+        message = f"gitleaks timed out after {timeout}s"
+        logger.warning("%s", message)
+        raise GitleaksScannerError(message) from exc
+    if proc.returncode not in (0, 1):
+        message = f"gitleaks exited {proc.returncode}"
+        logger.warning("%s", message)
+        raise GitleaksScannerError(message)
 
     stdout = proc.stdout.strip()
     if not stdout:
-        return []
-
-    try:
-        findings = cast(list[dict[str, object]], json.loads(stdout))
-    except json.JSONDecodeError as exc:
-        sys.stderr.write(f"gitleaks JSON parse error: {exc}\n")
-        sys.stderr.flush()
-        return []
+        if proc.returncode == 0:
+            return []
+        message = f"gitleaks exited {proc.returncode} with empty report"
+        logger.warning("%s", message)
+        raise GitleaksScannerError(message)
+    findings = _parse_gitleaks_findings(stdout, label="gitleaks JSON parse error")
 
     violations: list[ViolationDict] = []
     for f in findings:

@@ -89,8 +89,9 @@ Validators are discovered via environment variables:
 | `COLLECTION_HEALTH_GRPC_ADDRESS` | Collection Health (installed collection checks) |
 | `DEP_AUDIT_GRPC_ADDRESS` | Dep Audit (Python CVE scanning) |
 
-Only validators with configured addresses are called. Missing validators
-are silently skipped — the fan-out adapts to the available services.
+Only validators with configured addresses are called. Missing required
+validators (`native`, `opa`, `ansible`) fail the scan (ADR-005). Missing
+optional validators are skipped when their address is unset.
 
 ## Per-Validator Details
 
@@ -163,8 +164,26 @@ Optional — skipped if `DEP_AUDIT_GRPC_ADDRESS` is unset or
 
 - Each validator call is wrapped in `_call_validator()` which opens an async
   gRPC channel, sends the request, and returns a `_ValidatorResult`.
-- On failure, `_call_validator` logs the error and returns an empty result —
-  the scan continues without that validator's findings.
+- A required validator RPC failure aborts the scan with
+  `RequiredValidatorDependencyError` instead of returning partial results.
+- An optional validator RPC failure (for example Gitleaks or Dep Audit) does
+  not abort the scan, but it is surfaced as an `R902` infrastructure
+  violation with a fixed client-safe message and validator `source`, so
+  failed coverage is never reported as a clean zero-finding scan.
+  Scanner-level failures such as a missing binary, timeout, unexpected exit,
+  invalid report JSON, or a collection load failure raise through the
+  validator servicer to the same `R902` path. Collection Health reports one
+  `R902` for each failed collection while retaining findings from collections
+  that were assessed. Optional failures during remediation rescans surface the
+  same `R902` violation and defer resolution only for findings from the
+  validator that failed. Retained failures from the initial scan or a rescan
+  are replaced only when a later successful assessment covers the failed
+  scope, so a dirty-node rescan does not clear a full-project failure and
+  stale outages do not persist in reports after scoped recovery.
+- Transport failures (`GraphTransportError`, such as an unencodable input or
+  one exceeding transport limits) abort the scan for required and optional
+  validators alike. They are excluded from optional-validator graceful
+  degradation because the complete assessment request could not be dispatched.
 - Progress callbacks report per-validator completion with violation counts
   and rule IDs.
 
@@ -174,9 +193,10 @@ After all validators return:
 
 1. **Merge** — all violations are concatenated.
 2. **Sort** — by file path then line number for stable ordering.
-3. **Deduplicate** — by `(rule_id, file, line)` tuple.
+3. **Deduplicate** — by `(rule_id, file, line, diagnostic discriminator)` tuple.
 4. **Rule configs** — if `ScanOptions.rule_configs` is set:
-   - Disabled rules are filtered out
+   - Disabled rules are filtered out, except validator infrastructure failures
+     (`R901`/`R902`), which cannot be suppressed
    - Severity overrides are applied
    - Enforced rules are marked (bypasses `# apme:ignore`)
 5. **Snippets** — `_attach_snippets()` extracts ~10 lines of context around

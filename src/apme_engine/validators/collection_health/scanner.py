@@ -14,8 +14,14 @@ import time
 from pathlib import Path
 
 from apme_engine.engine.models import ViolationDict
+from apme_engine.infra_violation import PUBLIC_VALIDATOR_ERROR, infra_violation
 
 logger = logging.getLogger("apme.collection_health")
+
+
+class CollectionHealthScannerError(RuntimeError):
+    """Collection health scanning could not assess an installed collection."""
+
 
 CURATED_RULE_IDS: tuple[str, ...] = (
     # Deprecated patterns (native GraphRule implementations only)
@@ -86,8 +92,10 @@ def _read_collection_version(collection_dir: Path) -> str:
     if manifest.is_file():
         try:
             data = json.loads(manifest.read_text())
-            info = data.get("collection_info", {})
-            return str(info.get("version", ""))
+            if isinstance(data, dict):
+                info = data.get("collection_info")
+                if isinstance(info, dict):
+                    return str(info.get("version", ""))
         except (json.JSONDecodeError, OSError):
             pass
 
@@ -120,6 +128,11 @@ def _scan_collection(
 
     Returns:
         List of ViolationDicts with collection metadata attached.
+
+    Raises:
+        CollectionHealthScannerError: If the collection cannot be loaded,
+            the curated rules are unavailable, or a curated rule fails
+            during execution.
     """
     from apme_engine.graph.scanner import (
         graph_report_to_violations,
@@ -139,26 +152,37 @@ def _scan_collection(
             include_test_contents=False,
         )
     except Exception as exc:
-        logger.warning("Failed to load collection %s %s: %s", fqcn, version, exc)
-        return []
+        raise CollectionHealthScannerError(f"failed to load collection {fqcn} {version}") from exc
 
     cg = None
     if context.scandata and hasattr(context.scandata, "content_graph"):
         cg = context.scandata.content_graph
 
     if cg is None:
-        logger.debug("No ContentGraph for collection %s %s", fqcn, version)
-        return []
+        raise CollectionHealthScannerError(f"no ContentGraph for collection {fqcn} {version}")
 
-    rules, _ = load_graph_rules(
+    rules, missing_rule_ids = load_graph_rules(
         rules_dir=native_rules_dir(),
         rule_id_list=list(CURATED_RULE_IDS),
     )
+    if missing_rule_ids:
+        raise CollectionHealthScannerError(f"curated graph rules unavailable: {', '.join(missing_rule_ids)}")
     if not rules:
-        logger.debug("No curated rules loaded for collection scanning")
-        return []
+        raise CollectionHealthScannerError("no curated rules loaded for collection scanning")
 
     report = graph_scan(cg, rules, owned_only=False)
+    failed_rules = sorted(
+        {
+            rr.rule.rule_id if rr.rule and rr.rule.rule_id else "unknown"
+            for node_result in report.node_results
+            for rr in node_result.rule_results
+            if rr.error
+        }
+    )
+    if failed_rules:
+        raise CollectionHealthScannerError(
+            f"curated rule execution failed for collection {fqcn} {version}: {', '.join(failed_rules)}"
+        )
     violations = graph_report_to_violations(report)
 
     for v in violations:
@@ -205,7 +229,9 @@ def scan_collections(
         rescan: If True, ignore cached results (cache bust).
 
     Returns:
-        Aggregated list of ViolationDicts from all collections.
+        Aggregated list of ViolationDicts from all collections, including an
+        ``R902`` infrastructure violation for each collection that could not
+        be assessed. Failed assessments are never cached.
     """
     from .cache import compute_cache_schema, get_cached, put_cached
 
@@ -216,6 +242,7 @@ def scan_collections(
 
     cache_schema = compute_cache_schema(CURATED_RULE_IDS)
     all_violations: list[ViolationDict] = []
+    failed_collections: list[str] = []
 
     for fqcn, version, coll_dir in collections:
         if not rescan:
@@ -225,14 +252,28 @@ def scan_collections(
                 all_violations.extend(cached)
                 continue
 
-        findings = _scan_collection(fqcn, version, coll_dir)
+        try:
+            findings = _scan_collection(fqcn, version, coll_dir)
+        except Exception:
+            logger.exception("Collection health: failed to assess collection %s %s", fqcn, version)
+            failed_collections.append(fqcn)
+            continue
         serializable = [dict(v) for v in findings]
         put_cached(fqcn, version, cache_schema, serializable)
         all_violations.extend(findings)
 
+    for fqcn in failed_collections:
+        all_violations.append(
+            infra_violation(
+                f"{PUBLIC_VALIDATOR_ERROR} (collection {fqcn})",
+                source="collection_health",
+            )
+        )
+
     logger.info(
-        "Collection health scan: %d collections, %d total findings",
+        "Collection health scan: %d collections, %d total findings, %d failed",
         len(collections),
         len(all_violations),
+        len(failed_collections),
     )
     return all_violations

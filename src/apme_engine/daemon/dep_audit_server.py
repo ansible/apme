@@ -24,6 +24,7 @@ from apme_engine.daemon.violation_convert import violation_dict_to_proto
 from apme_engine.engine.models import ViolationDict
 from apme_engine.log_bridge import attach_collector
 from apme_engine.validators.dep_audit.auditor import (
+    DepAuditScannerError,
     pip_audit_available,
     run_pip_audit,
 )
@@ -42,14 +43,17 @@ def _run_audit(venv_path: str) -> list[ViolationDict]:
 
     Returns:
         List of violation dicts from pip-audit.
+
+    Raises:
+        DepAuditScannerError: If the venv path is invalid or auditing fails.
     """
     venv_dir = Path(venv_path).resolve()
     if not venv_dir.is_relative_to(_SESSIONS_ROOT.resolve()):
-        logger.warning("Dep audit: venv_path outside sessions root: %s", venv_path)
-        return []
+        logger.warning("Dep audit: venv_path outside sessions root")
+        raise DepAuditScannerError("venv_path outside sessions root")
     if not venv_dir.is_dir():
-        logger.warning("Dep audit: venv_path not a directory: %s", venv_path)
-        return []
+        logger.warning("Dep audit: venv_path not a directory")
+        raise DepAuditScannerError("venv_path not a directory")
     return run_pip_audit(venv_dir)
 
 
@@ -122,9 +126,9 @@ class DepAuditValidatorServicer(validate_pb2_grpc.ValidatorServicer):
                     diagnostics=diag,
                     logs=sink.entries,
                 )
-            except Exception as e:
-                logger.exception("Dep audit: unhandled error (req=%s): %s", req_id, e)
-                return infra_error_response(req_id, sink.entries)
+            except Exception:
+                logger.exception("Dep audit: unhandled error (req=%s)", req_id)
+                return infra_error_response(req_id, sink.entries, source="dep_audit")
 
     async def Health(
         self,

@@ -1496,6 +1496,7 @@ async def collection_health_counts(
 
     conditions = [
         Violation.validator_source == "collection_health",
+        Violation.rule_id.notin_(["R901", "R902"]),
         Violation.scan_id.in_(select(latest.c.scan_id)),
     ]
     if exclude_ids:
@@ -1561,6 +1562,7 @@ async def python_cve_counts(
 
     conditions = [
         Violation.validator_source == "dep_audit",
+        Violation.rule_id.notin_(["R901", "R902"]),
         Violation.scan_id.in_(select(latest.c.scan_id)),
     ]
     if exclude_ids:
@@ -1617,6 +1619,7 @@ async def project_collection_health_counts(
 
     conditions = [
         Violation.validator_source == "collection_health",
+        Violation.rule_id.notin_(["R901", "R902"]),
         Violation.scan_id == latest_scan,
     ]
     if exclude_ids:
@@ -1681,6 +1684,7 @@ async def project_python_cve_counts(
 
     conditions = [
         Violation.validator_source == "dep_audit",
+        Violation.rule_id.notin_(["R901", "R902"]),
         Violation.scan_id == latest_scan,
     ]
     if exclude_ids:
@@ -2606,6 +2610,7 @@ async def suppressed_violation_ids(
         .where(
             Violation.scan_id.in_(scan_id_subquery),
             Violation.validator_source.in_(["collection_health", "dep_audit"]),
+            Violation.rule_id.notin_(["R901", "R902"]),
         )
     )
     result = await db.execute(stmt)
