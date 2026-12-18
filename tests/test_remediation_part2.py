@@ -22,7 +22,7 @@ from apme_engine.remediation.transforms.L013_changed_when import fix_changed_whe
 from apme_engine.remediation.transforms.L015_jinja_when import fix_jinja_when
 from apme_engine.remediation.transforms.L018_become import fix_become
 from apme_engine.remediation.transforms.L020_octal_mode import fix_octal_mode
-from apme_engine.remediation.transforms.L022_pipefail import fix_pipefail
+from apme_engine.remediation.transforms.L022_pipefail import configures_pipefail, fix_pipefail
 from apme_engine.remediation.transforms.L025_name_casing import fix_name_casing
 from apme_engine.remediation.transforms.L043_bare_vars import fix_bare_vars
 from apme_engine.remediation.transforms.L046_no_free_form import fix_free_form
@@ -1046,6 +1046,95 @@ class TestL013ChangedWhen:
         result = _apply_node(fix_changed_when, content, {"rule_id": "L013", "line": 1})
         assert result.applied is False
 
+    def test_no_change_when_notify_present(self) -> None:
+        """Verifies handler-notifying tasks are not forced to changed_when: false."""
+        content = textwrap.dedent("""\
+        - name: Update config
+          ansible.builtin.command: /usr/local/bin/update-config
+          notify: restart service
+        """)
+        result = _apply_node(fix_changed_when, content, {"rule_id": "L013", "line": 1})
+        assert result.applied is False
+        assert "changed_when" not in result.content
+
+    async def test_no_change_when_enclosing_block_notifies(self) -> None:
+        """Verifies inherited block-level notify blocks changed_when: false."""
+        from apme_engine.graph.content_graph import (  # noqa: PLC0415
+            ContentGraph,
+            ContentNode,
+            EdgeType,
+            NodeIdentity,
+            NodeType,
+        )
+
+        graph = ContentGraph()
+        block = ContentNode(
+            identity=NodeIdentity(path="tasks.yml/tasks[0]", node_type=NodeType.BLOCK),
+            notify=["restart service"],
+            yaml_lines="- name: Block\n  block: []\n",
+        )
+        task = ContentNode(
+            identity=NodeIdentity(path="tasks.yml/tasks[0]/block[0]", node_type=NodeType.TASK),
+            yaml_lines="- name: Check\n  ansible.builtin.command: echo test\n",
+        )
+        graph.add_node(block)
+        graph.add_node(task)
+        graph.add_edge(block.node_id, task.node_id, EdgeType.CONTAINS)
+        applied = await graph.apply_transform(task.node_id, fix_changed_when, {"rule_id": "L013", "line": 1})
+        assert applied is False
+        assert task.yaml_lines is not None
+        assert "changed_when" not in task.yaml_lines
+
+    def test_no_change_when_freeform_creates_present(self) -> None:
+        """Verifies free-form creates is recognized by the guard."""
+        content = textwrap.dedent("""\
+        - name: Create once
+          ansible.builtin.command: touch /tmp/foo creates=/tmp/foo
+        """)
+        result = _apply_node(fix_changed_when, content, {"rule_id": "L013", "line": 1})
+        assert result.applied is False
+
+    async def test_no_change_when_imported_task_inherits_block_notify(self) -> None:
+        """Verifies inherited notify crosses import_tasks into imported files."""
+        from apme_engine.graph.content_graph import (  # noqa: PLC0415
+            ContentGraph,
+            ContentNode,
+            EdgeType,
+            NodeIdentity,
+            NodeType,
+        )
+
+        graph = ContentGraph()
+        block = ContentNode(
+            identity=NodeIdentity(path="tasks.yml/tasks[0]", node_type=NodeType.BLOCK),
+            notify=["restart service"],
+            yaml_lines="- name: Block\n  block: []\n",
+        )
+        import_task = ContentNode(
+            identity=NodeIdentity(path="tasks.yml/tasks[0]/block[0]", node_type=NodeType.TASK),
+            module="ansible.builtin.import_tasks",
+            yaml_lines="- name: Import\n  ansible.builtin.import_tasks: imported.yml\n",
+        )
+        imported_file = ContentNode(
+            identity=NodeIdentity(path="tasks.yml/imported.yml", node_type=NodeType.TASKFILE),
+            yaml_lines="- name: Check\n  ansible.builtin.command: echo test\n",
+        )
+        task = ContentNode(
+            identity=NodeIdentity(path="tasks.yml/imported.yml/tasks[0]", node_type=NodeType.TASK),
+            yaml_lines="- name: Check\n  ansible.builtin.command: echo test\n",
+        )
+        graph.add_node(block)
+        graph.add_node(import_task)
+        graph.add_node(imported_file)
+        graph.add_node(task)
+        graph.add_edge(block.node_id, import_task.node_id, EdgeType.CONTAINS)
+        graph.add_edge(import_task.node_id, imported_file.node_id, EdgeType.IMPORT)
+        graph.add_edge(imported_file.node_id, task.node_id, EdgeType.CONTAINS)
+        applied = await graph.apply_transform(task.node_id, fix_changed_when, {"rule_id": "L013", "line": 1})
+        assert applied is False
+        assert task.yaml_lines is not None
+        assert "changed_when" not in task.yaml_lines
+
 
 class TestL018Become:
     """Tests for fix_become L018 transform."""
@@ -1105,10 +1194,12 @@ class TestL022Pipefail:
         content = textwrap.dedent("""\
         - name: Grep logs
           ansible.builtin.shell: cat /var/log/syslog | grep error
+          args:
+            executable: /bin/bash
         """)
         result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
         assert result.applied is True
-        assert "set -o pipefail &&" in result.content
+        assert "ansible.builtin.shell: set -o pipefail && cat /var/log/syslog | grep error" in result.content
 
     def test_prepends_pipefail_dict_form(self) -> None:
         """Verifies set -o pipefail && prepended to dict form shell cmd."""
@@ -1116,16 +1207,19 @@ class TestL022Pipefail:
         - name: Grep logs
           ansible.builtin.shell:
             cmd: cat /var/log/syslog | grep error
+            executable: /bin/bash
         """)
         result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
         assert result.applied is True
-        assert "set -o pipefail &&" in result.content
+        assert "cmd: set -o pipefail && cat /var/log/syslog | grep error" in result.content
 
     def test_no_change_without_pipe(self) -> None:
         """Verifies no change when shell command has no pipe."""
         content = textwrap.dedent("""\
         - name: Simple
           ansible.builtin.shell: echo hello
+          args:
+            executable: /bin/bash
         """)
         result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
         assert result.applied is False
@@ -1135,6 +1229,878 @@ class TestL022Pipefail:
         content = textwrap.dedent("""\
         - name: Grep logs
           ansible.builtin.shell: set -o pipefail && cat /var/log/syslog | grep error
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+
+    def test_no_change_when_pipe_is_quoted(self) -> None:
+        """Verifies pipes inside quoted strings are not treated as pipelines."""
+        content = textwrap.dedent("""\
+        - name: Quote pipe
+          ansible.builtin.shell: echo "a | b" && grep 'foo|bar' file
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+
+    def test_no_change_for_logical_or(self) -> None:
+        """Verifies shell || is not treated as a pipeline operator."""
+        content = textwrap.dedent("""\
+        - name: Fallback
+          ansible.builtin.shell: test -f a || echo missing
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+
+    def test_no_change_for_jinja_filter_pipe(self) -> None:
+        """Verifies Jinja filter pipes are not treated as shell pipelines."""
+        content = textwrap.dedent("""\
+        - name: Render value
+          ansible.builtin.shell: 'echo {{ value | quote }}'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+
+    def test_prepends_when_pipefail_only_mentioned(self) -> None:
+        """Verifies a mere mention of pipefail does not mean it is configured."""
+        content = textwrap.dedent("""\
+        - name: Mention pipefail
+          ansible.builtin.shell: echo pipefail | cat
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is True
+        assert "set -o pipefail &&" in result.content
+
+    def test_prepends_when_quoted_pipefail_mention_has_real_pipe(self) -> None:
+        """Verifies quoted pipefail mention does not count as configured."""
+        content = textwrap.dedent("""\
+        - name: Quiet mention
+          ansible.builtin.shell: echo "set -o pipefail" | cat
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is True
+        assert "set -o pipefail && echo" in result.content
+
+    def test_no_change_when_combined_set_pipefail_present(self) -> None:
+        """Verifies combined shell option forms are recognized as configured."""
+        content = textwrap.dedent("""\
+        - name: Grep logs
+          ansible.builtin.shell: set -euo pipefail; cat log | grep err
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+
+    def test_no_change_when_valid_executable_and_cmd_set_pipefail(self) -> None:
+        """Verifies a runnable absolute shell path with command-level pipefail."""
+        content = textwrap.dedent("""\
+        - name: Grep logs
+          ansible.builtin.shell:
+            cmd: set -o pipefail; cat log | grep err
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+        assert "cmd: set -o pipefail; cat log | grep err" in result.content
+
+    def test_no_change_without_compatible_executable(self) -> None:
+        """Verifies transform skips when shell compatibility is unknown."""
+        content = textwrap.dedent("""\
+        - name: Grep logs
+          ansible.builtin.shell: cat log | grep err
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+
+    def test_no_change_for_unsupported_executable(self) -> None:
+        """Verifies transform skips shells without pipefail support."""
+        content = textwrap.dedent("""\
+        - name: Grep logs
+          ansible.builtin.shell:
+            cmd: cat log | grep err
+            executable: /bin/sh
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+
+    def test_prepends_for_double_quoted_command_substitution(self) -> None:
+        """Verifies pipelines inside double-quoted command substitution count."""
+        content = textwrap.dedent("""\
+        - name: Subshell pipe
+          ansible.builtin.shell: echo "$(cat log | grep err)"
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is True
+        assert "set -o pipefail &&" in result.content
+
+    def test_no_change_for_escaped_pipe_or_comment_pipe(self) -> None:
+        """Verifies escaped pipes and pipes in comments are ignored."""
+        content = textwrap.dedent("""\
+        - name: Literal pipe
+          ansible.builtin.shell: echo foo \\| bar # not a | pipeline
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+
+    def test_no_change_for_multiline_jinja_block(self) -> None:
+        """Verifies multiline Jinja blocks are stripped before pipe detection."""
+        content = textwrap.dedent("""\
+        - name: Jinja block
+          ansible.builtin.shell: |
+            echo {{ value
+              | quote }}
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+
+    def test_no_change_for_multiple_set_options(self) -> None:
+        """Verifies forms like set -o errexit -o pipefail are recognized."""
+        content = textwrap.dedent("""\
+        - name: Multiple options
+          ansible.builtin.shell: set -o errexit -o pipefail; cat log | grep err
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+
+    def test_prepends_for_pipefail_inside_conditional(self) -> None:
+        """Verifies a conditional set is not assumed to protect a later pipeline."""
+        content = textwrap.dedent("""\
+        - name: Conditional pipefail
+          ansible.builtin.shell: if true; then set -o pipefail; fi; cat log | grep err
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is True
+        assert "set -o pipefail &&" in result.content
+
+    def test_prepends_when_pipefail_comes_after_pipeline(self) -> None:
+        """Verifies ordering: a later set does not protect an earlier pipeline."""
+        content = textwrap.dedent("""\
+        - name: Late pipefail
+          ansible.builtin.shell: cat log | grep err; set -o pipefail
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is True
+        assert "set -o pipefail &&" in result.content
+
+    def test_prepends_when_pipefail_is_conditionally_executed(self) -> None:
+        """Verifies a set behind && does not count as configured."""
+        content = textwrap.dedent("""\
+        - name: Conditional set
+          ansible.builtin.shell: false && set -o pipefail; cat log | grep err
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is True
+        assert "set -o pipefail &&" in result.content
+
+    def test_prepends_when_pipefail_is_only_in_subshell(self) -> None:
+        """Verifies a subshell-local set does not protect an outer pipeline."""
+        content = textwrap.dedent("""\
+        - name: Subshell set
+          ansible.builtin.shell: (set -o pipefail; true); cat log | grep err
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is True
+        assert "set -o pipefail &&" in result.content
+
+    def test_no_change_when_subshell_sets_pipefail_for_its_pipeline(self) -> None:
+        """Verifies a subshell-local set protects its own pipeline."""
+        content = textwrap.dedent("""\
+        - name: Protected subshell
+          ansible.builtin.shell: (set -o pipefail; cat log | grep err)
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+
+    def test_prepends_when_substitution_precedes_late_pipefail(self) -> None:
+        """Verifies a late set does not retroactively protect a substitution."""
+        content = textwrap.dedent("""\
+        - name: Late set after substitution
+          ansible.builtin.shell: 'echo "$(cat log | grep err)"; set -o pipefail'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is True
+        assert "set -o pipefail &&" in result.content
+
+    def test_no_change_when_early_pipefail_protects_substitution(self) -> None:
+        """Verifies an earlier outer set is inherited by substitutions."""
+        content = textwrap.dedent("""\
+        - name: Early set before substitution
+          ansible.builtin.shell: 'set -o pipefail; echo "$(cat log | grep err)"'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+
+    def test_prepends_when_apostrophe_is_inside_double_quotes(self) -> None:
+        """Verifies an apostrophe does not mask a real pipeline."""
+        content = textwrap.dedent("""\
+        - name: Apostrophe in quotes
+          ansible.builtin.shell: 'echo "don''t" | grep x'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is True
+        assert "set -o pipefail &&" in result.content
+
+    def test_prepends_when_comment_contains_apostrophe(self) -> None:
+        """Verifies an apostrophe in a comment does not hide the next line."""
+        content = textwrap.dedent("""\
+        - name: Comment apostrophe
+          ansible.builtin.shell: |
+            # don't fail
+            cat log | grep err
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is True
+        assert "set -o pipefail &&" in result.content
+
+    def test_no_change_for_quoted_paren_substitution(self) -> None:
+        """Verifies a quoted close paren does not split a substitution."""
+        content = textwrap.dedent("""\
+        - name: Quoted paren
+          ansible.builtin.shell: 'echo $(echo ") | cat")'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+
+    def test_prepends_when_hash_follows_escaped_space(self) -> None:
+        """Verifies an escaped space does not turn a literal hash into a comment."""
+        content = textwrap.dedent("""\
+        - name: Escaped space hash
+          ansible.builtin.shell: 'echo a\\ # b | cat'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is True
+        assert "set -o pipefail &&" in result.content
+
+    def test_no_change_for_extglob_pipe(self) -> None:
+        """Verifies an extglob alternation is not treated as a pipeline."""
+        content = textwrap.dedent("""\
+        - name: Extglob pattern
+          ansible.builtin.shell: 'echo ${var//@(a|b)/x}'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+
+    def test_no_change_for_parens_inside_quotes(self) -> None:
+        """Verifies quoted parentheses do not open a subshell scope."""
+        content = textwrap.dedent("""\
+        - name: Quoted parens
+          ansible.builtin.shell: 'echo "(a | b)"'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+
+    def test_prepends_for_nested_substitution_in_quotes(self) -> None:
+        """Verifies nested substitutions keep the enclosing pipeline visible."""
+        content = textwrap.dedent("""\
+        - name: Nested substitution
+          ansible.builtin.shell: 'echo "$(cat $(printf f) | grep x)"'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is True
+        assert "set -o pipefail &&" in result.content
+
+    def test_no_change_for_protected_nested_substitution(self) -> None:
+        """Verifies enclosing substitution pipefail protects nested pipelines."""
+        content = textwrap.dedent("""\
+        - name: Protected nested substitution
+          ansible.builtin.shell: 'echo "$(set -o pipefail; echo $(a | b))"'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+
+    def test_prepends_when_set_is_part_of_same_pipeline(self) -> None:
+        """Verifies a set command feeding the pipeline does not protect it."""
+        content = textwrap.dedent("""\
+        - name: Set in pipeline
+          ansible.builtin.shell: 'set -o pipefail | cat f'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is True
+        assert "set -o pipefail &&" in result.content
+
+    def test_prepends_when_later_set_is_part_of_same_pipeline(self) -> None:
+        """Verifies a set in a pipeline after another command does not protect it."""
+        content = textwrap.dedent("""\
+        - name: Set in later pipeline
+          ansible.builtin.shell: 'true; set -o pipefail | cat f'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is True
+        assert "set -o pipefail &&" in result.content
+
+    def test_prepends_when_comment_follows_escaped_newline(self) -> None:
+        """Verifies line continuation does not turn a literal hash into a comment."""
+        content = textwrap.dedent("""\
+        - name: Escaped newline comment
+          ansible.builtin.shell: |
+            echo a\\
+            # b | cat
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is True
+        assert "set -o pipefail &&" in result.content
+
+    def test_prepends_when_pipefail_is_only_in_function_definition(self) -> None:
+        """Verifies a function body does not protect a later pipeline."""
+        content = textwrap.dedent("""\
+        - name: Function definition
+          ansible.builtin.shell: 'f() { set -o pipefail; }; cat f | grep x'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is True
+        assert "set -o pipefail &&" in result.content
+
+    def test_prepends_when_pipefail_is_only_in_case_branch(self) -> None:
+        """Verifies a case branch does not protect a later pipeline."""
+        content = textwrap.dedent("""\
+        - name: Case branch
+          ansible.builtin.shell: 'case $x in a) echo hi; set -o pipefail;; esac; cat f | grep x'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is True
+        assert "set -o pipefail &&" in result.content
+
+    def test_no_change_for_nested_arithmetic_or(self) -> None:
+        """Verifies nested arithmetic parentheses are masked."""
+        content = textwrap.dedent("""\
+        - name: Nested arithmetic
+          ansible.builtin.shell: 'echo $(( ((a|b)) ))'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+
+    def test_prepends_for_multiline_conditional_pipefail(self) -> None:
+        """Verifies multi-line if blocks do not protect later pipelines."""
+        content = textwrap.dedent("""\
+        - name: Multiline conditional
+          ansible.builtin.shell: |
+            if false; then
+              echo skip
+              set -o pipefail
+            fi
+            cat log | grep err
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is True
+        assert "set -o pipefail &&" in result.content
+
+    def test_prepends_for_multiline_case_branch_pipefail(self) -> None:
+        """Verifies multi-line case branches do not protect later pipelines."""
+        content = textwrap.dedent("""\
+        - name: Multiline case
+          ansible.builtin.shell: |
+            case "$x" in
+              a)
+                set -o pipefail
+                ;;
+            esac
+            cat log | grep err
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is True
+        assert "set -o pipefail &&" in result.content
+
+    def test_no_change_for_arithmetic_in_double_quotes(self) -> None:
+        """Verifies arithmetic inside double quotes is not a substitution pipeline."""
+        content = textwrap.dedent("""\
+        - name: Quoted arithmetic
+          ansible.builtin.shell: 'echo "$(( 1 | 2 ))"'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+
+    def test_no_change_for_escaped_substitution_in_double_quotes(self) -> None:
+        """Verifies escaped substitutions inside double quotes stay literal."""
+        content = textwrap.dedent("""\
+        - name: Escaped substitution
+          ansible.builtin.shell: 'echo "\\$(cat log | grep err)"'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+
+    def test_no_change_for_escaped_backticks_in_double_quotes(self) -> None:
+        """Verifies escaped backticks inside double quotes stay literal."""
+        content = textwrap.dedent("""\
+        - name: Escaped backticks
+          ansible.builtin.shell: 'echo "\\`cat log | grep err\\`"'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+
+    def test_prepends_when_comment_line_ends_with_backslash(self) -> None:
+        """Verifies a trailing backslash comment ends at the newline."""
+        content = textwrap.dedent("""\
+        - name: Comment trailing slash
+          ansible.builtin.shell: |
+            # note \\
+            cat log | grep err
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is True
+        assert "set -o pipefail &&" in result.content
+
+    def test_no_change_for_escaped_arithmetic(self) -> None:
+        """Verifies escaped arithmetic expansion stays literal."""
+        content = textwrap.dedent("""\
+        - name: Escaped arithmetic
+          ansible.builtin.shell: 'echo "\\$((a|b))"'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+
+    def test_no_change_for_jinja_conditional_pipeline(self) -> None:
+        """Verifies Jinja control flow skips the automatic shell prefix rewrite."""
+        content = textwrap.dedent("""\
+        - name: Conditional render
+          ansible.builtin.shell: '{% if enabled %}false | true{% else %}# skip{% endif %}'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+
+    def test_no_change_for_pipeline_after_pipefail_disable(self) -> None:
+        """Verifies a prefix-only fix is skipped when set +o can disable it."""
+        content = textwrap.dedent("""\
+        - name: Disabled pipefail
+          ansible.builtin.shell: set -o pipefail; true | cat; set +o pipefail; false | true
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+
+    def test_no_change_for_dict_pipeline_after_pipefail_disable(self) -> None:
+        """Verifies dict rewrites also skip when set +o can disable the prefix."""
+        content = textwrap.dedent("""\
+        - name: Disabled pipefail dict
+          ansible.builtin.shell:
+            cmd: set -o pipefail; true | cat; set +o pipefail; false | true
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+
+    def test_prepends_when_set_follows_continued_and(self) -> None:
+        """Verifies a set after a continued && does not count as unconditional."""
+        content = textwrap.dedent("""\
+        - name: Continued conditional
+          ansible.builtin.shell: |
+            false &&
+            set -o pipefail;
+            false | true
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is True
+        assert "set -o pipefail &&" in result.content
+
+    def test_no_change_for_pipefail_disabled_in_substitution(self) -> None:
+        """Verifies a disable inside a substitution blocks prefix-only fixes."""
+        content = textwrap.dedent("""\
+        - name: Disabled in substitution
+          ansible.builtin.shell: 'set -o pipefail; echo "$(set +o pipefail; cat log | grep err)"'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+
+    def test_no_change_for_quoted_pipefail_disable(self) -> None:
+        """Verifies a quoted pipefail disable still blocks the rewrite."""
+        content = textwrap.dedent("""\
+        - name: Quoted disable
+          ansible.builtin.shell: 'set +o "pipefail"; false | true'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+
+    def test_no_change_for_quoted_pipefail_enable(self) -> None:
+        """Verifies a quoted pipefail enable still counts as configured."""
+        content = textwrap.dedent("""\
+        - name: Quoted enable
+          ansible.builtin.shell: 'set -o "pipefail"; cat log | grep err'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+
+    def test_prepends_after_set_end_of_options_marker(self) -> None:
+        """Verifies -- stops option recognition before -o pipefail."""
+        content = textwrap.dedent("""\
+        - name: End of options
+          ansible.builtin.shell: 'set -- -o pipefail; false | true'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is True
+        assert "set -o pipefail && set -- -o pipefail; false | true" in result.content
+
+    def test_prepends_when_heredoc_body_sets_pipefail(self) -> None:
+        """Verifies here-document bodies cannot authorize pipefail protection."""
+        content = textwrap.dedent("""\
+        - name: Heredoc set
+          ansible.builtin.shell: |
+            cat <<'EOF'
+            set -o pipefail
+            EOF
+            false | true
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is True
+        assert "set -o pipefail &&" in result.content
+
+    def test_no_change_for_pipeline_inside_heredoc_body(self) -> None:
+        """Verifies literal pipeline text inside a here-document body is ignored."""
+        content = textwrap.dedent("""\
+        - name: Heredoc pipe
+          ansible.builtin.shell: |
+            cat <<'EOF'
+            false | true
+            EOF
+            echo ok
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+
+    def test_no_change_for_jinja_branch_pipefail_enable(self) -> None:
+        """Verifies a conditional Jinja enable cannot protect a pipeline."""
+        content = textwrap.dedent("""\
+        - name: Jinja branch enable
+          ansible.builtin.shell: '{% if enable_pipefail %}set -o pipefail;{% endif %} false | true'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+
+    def test_no_change_for_background_pipeline(self) -> None:
+        """Verifies a prefix-only rewrite is skipped with a background operator."""
+        content = textwrap.dedent("""\
+        - name: Background pipeline
+          ansible.builtin.shell: 'true | cat & wait; false | true'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+        assert configures_pipefail("set -o pipefail & wait; false | true") is False
+        assert configures_pipefail("set -o pipefail; false | true") is True
+
+    def test_no_change_for_here_string(self) -> None:
+        """Verifies <<< is not misparsed as the start of a here-document."""
+        content = textwrap.dedent("""\
+        - name: Here string
+          ansible.builtin.shell: |
+            cat <<<EOF
+            false | true
+            true
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is True
+        assert "set -o pipefail &&" in result.content
+
+    def test_no_change_for_jinja_interpolation_command(self) -> None:
+        """Verifies shell-producing Jinja interpolation skips automatic rewrite."""
+        content = textwrap.dedent("""\
+        - name: Jinja interpolation
+          ansible.builtin.shell: '{{ preamble }} false | true'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+
+    def test_no_change_for_conditional_pipefail_disable(self) -> None:
+        """Verifies a reachable conditional disable skips prefix-only rewrite."""
+        content = textwrap.dedent("""\
+        - name: Conditional disable
+          ansible.builtin.shell: 'set -o pipefail; true && set +o pipefail; false | true'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+
+    def test_no_change_for_mixed_quoted_pipefail_disable(self) -> None:
+        """Verifies mixed quoted option words are resolved before guard checks."""
+        content = textwrap.dedent("""\
+        - name: Mixed quoted disable
+          ansible.builtin.shell: 'set -o pipefail; set +o pipe"fail"; false | true'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+
+    def test_prepends_for_conditional_pipefail_enable(self) -> None:
+        """Verifies a conditional enable is not credited as guaranteed protection."""
+        content = textwrap.dedent("""\
+        - name: Conditional enable
+          ansible.builtin.shell: 'test -f /tmp/enable-pipefail && set -o pipefail; false | true'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is True
+        assert "set -o pipefail &&" in result.content
+
+    def test_prepends_when_pipefail_enable_follows_logical_or(self) -> None:
+        """Verifies a skipped enable after || does not protect a later pipeline."""
+        content = textwrap.dedent("""\
+        - name: Logical or enable
+          ansible.builtin.shell: |
+            true ||
+            set -o pipefail;
+            false | true
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is True
+        assert "set -o pipefail &&" in result.content
+
+    def test_no_change_for_eval_pipefail_disable(self) -> None:
+        """Verifies an eval that may disable pipefail blocks the string rewrite."""
+        content = textwrap.dedent("""\
+        - name: Eval disable
+          ansible.builtin.shell: |
+            eval 'set +o pipefail'
+            false | true
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+        assert "set -o pipefail &&" not in result.content
+
+    def test_no_change_for_dict_eval_pipefail_disable(self) -> None:
+        """Verifies an eval that may disable pipefail blocks the mapping rewrite."""
+        content = textwrap.dedent("""\
+        - name: Eval disable dict
+          ansible.builtin.shell:
+            cmd: |
+              eval 'set +o pipefail'
+              false | true
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+        assert "set -o pipefail &&" not in result.content
+
+    def test_no_change_for_pipefail_disable_in_branch(self) -> None:
+        """Verifies a branch disable invalidates an earlier enable."""
+        content = textwrap.dedent("""\
+        - name: Branch disable
+          ansible.builtin.shell: 'set -o pipefail; if true; then set +o pipefail; fi; false | true'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+
+    def test_no_change_for_jinja_only_command(self) -> None:
+        """Verifies uninspectable Jinja-only shell commands are left unchanged.
+
+        The interpolation plus literal-pipeline case is a positive control that
+        would have been rewritten before the Jinja guard was added.
+        """
+        for command in ("{{ pipeline_cmd }}", "{{ preamble }} false | true"):
+            content = textwrap.dedent(f"""\
+            - name: Rendered command
+              ansible.builtin.shell: '{command}'
+              args:
+                executable: /bin/bash
+            """)
+            result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+            assert result.applied is False
+
+    def test_no_change_when_substitution_sets_local_pipefail(self) -> None:
+        """Verifies scope-local pipefail protects the substitution pipeline."""
+        content = textwrap.dedent("""\
+        - name: Protected subshell
+          ansible.builtin.shell: 'echo "$(set -o pipefail; cat log | grep err)"'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+
+    def test_prepends_when_inner_pipefail_does_not_protect_outer_pipe(self) -> None:
+        """Verifies local substitution pipefail does not cover an outer pipeline."""
+        content = textwrap.dedent("""\
+        - name: Mixed scopes
+          ansible.builtin.shell: 'echo "$(set -o pipefail; cat log | grep err)" | wc -l'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is True
+        assert "set -o pipefail &&" in result.content
+
+    def test_no_change_for_substitution_logical_or(self) -> None:
+        """Verifies || inside a substitution is not treated as a pipeline."""
+        content = textwrap.dedent("""\
+        - name: Subshell logical or
+          ansible.builtin.shell: 'x=$(foo || true)'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+
+    def test_no_change_for_commented_substitution(self) -> None:
+        """Verifies substitutions inside shell comments are ignored."""
+        content = textwrap.dedent("""\
+        - name: Commented pipe
+          ansible.builtin.shell: 'echo ok # $(a | b)'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+
+    def test_no_change_for_arithmetic_or(self) -> None:
+        """Verifies arithmetic bitwise-or is not treated as a pipeline."""
+        content = textwrap.dedent("""\
+        - name: Arithmetic or
+          ansible.builtin.shell: 'echo $((a|b))'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+
+    def test_prepends_after_parameter_length_expansion(self) -> None:
+        """Verifies ${#var} length expansions do not start a comment."""
+        content = textwrap.dedent("""\
+        - name: Array length
+          ansible.builtin.shell: 'echo ${#arr[@]} | wc -l'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is True
+        assert "set -o pipefail &&" in result.content
+
+    def test_prepends_when_hash_is_inside_quotes(self) -> None:
+        """Verifies a quoted hash does not hide a following real pipeline."""
+        content = textwrap.dedent("""\
+        - name: Quoted hash
+          ansible.builtin.shell: 'echo "a # b" | cat'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is True
+        assert "set -o pipefail &&" in result.content
+
+    def test_prepends_for_backtick_pipeline(self) -> None:
+        """Verifies pipelines inside backticks are inspected."""
+        content = textwrap.dedent("""\
+        - name: Backtick pipe
+          ansible.builtin.shell: 'echo `cat log | grep err`'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is True
+        assert "set -o pipefail &&" in result.content
+
+    def test_no_change_when_backtick_sets_local_pipefail(self) -> None:
+        """Verifies scope-local pipefail protects a backtick pipeline."""
+        content = textwrap.dedent("""\
+        - name: Protected backticks
+          ansible.builtin.shell: 'echo `set -o pipefail; cat log | grep err`'
+          args:
+            executable: /bin/bash
         """)
         result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
         assert result.applied is False
@@ -1144,17 +2110,584 @@ class TestL022Pipefail:
         content = textwrap.dedent("""\
         - name: Grep
           ansible.builtin.shell: cat log | grep err
+          args:
+            executable: /bin/bash
         """)
         r1 = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
         r2 = _apply_node(fix_pipefail, r1.content, {"rule_id": "L022", "line": 1})
+        assert r1.applied is True
+        assert "ansible.builtin.shell: set -o pipefail && cat log | grep err" in r1.content
         assert r2.applied is False
+
+    def test_prepends_when_executable_has_pipefail_flag(self) -> None:
+        """Verifies executable options do not count as configured pipefail."""
+        content = textwrap.dedent("""\
+        - name: Executable flag
+          ansible.builtin.shell:
+            cmd: cat log | grep err
+            executable: /bin/bash -o pipefail
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is True
+        assert "set -o pipefail && cat log | grep err" in result.content
+
+    def test_prepends_for_unquoted_heredoc_substitution_pipeline(self) -> None:
+        """Verifies executable substitutions in unquoted heredocs are inspected."""
+        content = textwrap.dedent("""\
+        - name: Unquoted heredoc substitution
+          ansible.builtin.shell: |
+            cat <<EOF
+            $(false | true)
+            EOF
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is True
+        assert "set -o pipefail &&" in result.content
+
+    def test_no_change_for_quoted_heredoc_substitution_text(self) -> None:
+        """Verifies quoted heredoc bodies keep substitutions literal."""
+        content = textwrap.dedent("""\
+        - name: Quoted heredoc substitution
+          ansible.builtin.shell: |
+            cat <<'EOF'
+            $(false | true)
+            EOF
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+
+    def test_no_change_when_enabling_function_is_called(self) -> None:
+        """Verifies an invoked function that sets pipefail protects the pipeline."""
+        content = textwrap.dedent("""\
+        - name: Called enable function
+          ansible.builtin.shell: 'f() { set -o pipefail; }; f; cat f | grep x'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+
+    def test_no_change_for_brace_group_enable(self) -> None:
+        """Verifies a brace group enabling pipefail applies to the current shell."""
+        content = textwrap.dedent("""\
+        - name: Brace group enable
+          ansible.builtin.shell: '{ set -o pipefail; }; cat f | grep x'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+
+    def test_no_change_for_pipe_in_parameter_expansion(self) -> None:
+        """Verifies a pipe inside parameter expansion is not a shell pipeline."""
+        content = textwrap.dedent("""\
+        - name: Parameter expansion pattern
+          ansible.builtin.shell: 'echo ${x//a|b/x}'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+
+    def test_prepends_for_real_pipeline_after_parameter_expansion(self) -> None:
+        """Verifies a genuine pipeline after parameter expansion is still fixed."""
+        content = textwrap.dedent("""\
+        - name: Parameter expansion then pipe
+          ansible.builtin.shell: 'echo ${x//a|b/x} | cat'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is True
+        assert "set -o pipefail &&" in result.content
+
+    def test_no_change_for_quoted_punctuated_heredoc(self) -> None:
+        """Verifies punctuation in heredoc delimiters is matched literally."""
+        content = textwrap.dedent("""\
+        - name: Punctuated heredoc
+          ansible.builtin.shell: |
+            cat <<'EOF.FOO'
+            false | true
+            EOF.FOO
+            echo ok
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+
+    def test_prepends_after_punctuated_heredoc_body(self) -> None:
+        """Verifies a punctuated heredoc body cannot authorize pipefail."""
+        content = textwrap.dedent("""\
+        - name: Punctuated heredoc set
+          ansible.builtin.shell: |
+            cat <<EOF.FOO
+            set -o pipefail
+            EOF.FOO
+            false | true
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is True
+        assert "set -o pipefail &&" in result.content
+
+    def test_no_change_when_source_can_disable_pipefail(self) -> None:
+        """Verifies sourced shell code blocks string-form rewrites."""
+        content = textwrap.dedent("""\
+        - name: Source disable
+          ansible.builtin.shell: |
+            source /dev/stdin <<'EOF'
+            set +o pipefail
+            EOF
+            false | true
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+        assert "set -o pipefail &&" not in result.content
+
+    def test_no_change_when_dict_source_can_disable_pipefail(self) -> None:
+        """Verifies sourced shell code blocks mapping-form rewrites."""
+        content = textwrap.dedent("""\
+        - name: Source disable dict
+          ansible.builtin.shell:
+            cmd: |
+              . /tmp/disable-pipefail.sh
+              false | true
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+        assert "set -o pipefail &&" not in result.content
+
+    def test_no_change_when_inline_executable_overrides_args(self) -> None:
+        """Verifies free-form inline executable takes precedence over args."""
+        content = textwrap.dedent("""\
+        - name: Conflicting shell
+          ansible.builtin.shell: false | true executable=/bin/dash
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+
+    def test_prepends_when_inline_executable_is_compatible(self) -> None:
+        """Verifies inline executable supports pipefail despite args default."""
+        content = textwrap.dedent("""\
+        - name: Inline bash
+          ansible.builtin.shell: false | true executable=/bin/bash
+          args:
+            executable: /bin/dash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is True
+        assert "set -o pipefail &&" in result.content
+
+    def test_no_change_for_case_pattern_alternation(self) -> None:
+        """Verifies case pattern pipes are not treated as pipelines."""
+        content = textwrap.dedent("""\
+        - name: Case alternation
+          ansible.builtin.shell: |
+            case x in x|y) printf '%s\\n' "$SHELLOPTS";; esac
+          args:
+            executable: /bin/bash
+        """)
+        yaml = FormattedYAML(typ="rt", pure=True, version=(1, 1))
+        parsed = yaml.load(content)
+        assert find_task_at_line(parsed, 1) is not None
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+        assert "printf '%s\\n' \"$SHELLOPTS\";; esac" in result.content
+
+    def test_prepends_for_pipeline_inside_case_branch(self) -> None:
+        """Verifies real pipelines inside case branches remain detectable."""
+        content = textwrap.dedent("""\
+        - name: Case branch pipe
+          ansible.builtin.shell: |
+            case x in x) false | true;; y|z) echo ok;; esac
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is True
+        assert "set -o pipefail &&" in result.content
+
+    def test_prepends_when_brace_group_is_pipeline_stage(self) -> None:
+        """Verifies stage-local pipefail does not protect pipelines."""
+        content = textwrap.dedent("""\
+        - name: Stage brace group
+          ansible.builtin.shell: '{ set -o pipefail; :; } | cat; false | true'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is True
+        assert "set -o pipefail &&" in result.content
+
+    def test_prepends_when_set_option_follows_positional_argument(self) -> None:
+        """Verifies set stops parsing options at positional arguments."""
+        content = textwrap.dedent("""\
+        - name: Positional set
+          ansible.builtin.shell: 'set example -o pipefail; false | true'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is True
+        assert "set -o pipefail &&" in result.content
+
+    def test_prepends_when_heredoc_line_resembles_terminator(self) -> None:
+        """Verifies indented heredoc data does not end a << here-document."""
+        content = textwrap.dedent("""\
+        - name: Indented heredoc data
+          ansible.builtin.shell: |
+            cat <<EOF
+             EOF
+            set -o pipefail
+            EOF
+            false | true
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is True
+        assert "set -o pipefail &&" in result.content
+
+    def test_prepends_after_arithmetic_shift(self) -> None:
+        """Verifies arithmetic shift is not mistaken for a heredoc opener."""
+        content = textwrap.dedent("""\
+        - name: Arithmetic shift then pipeline
+          ansible.builtin.shell: 'echo $((1 << 2)); false | true'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is True
+        assert "set -o pipefail &&" in result.content
+
+    def test_prepends_when_function_enable_can_be_skipped(self) -> None:
+        """Verifies short-circuited function enable does not protect a pipeline."""
+        content = textwrap.dedent("""\
+        - name: Conditional function enable
+          ansible.builtin.shell: 'f() { false && set -o pipefail; }; f; false | true'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is True
+        assert "set -o pipefail &&" in result.content
+
+    def test_no_change_for_uncalled_or_called_function_disable(self) -> None:
+        """Verifies disabling definitions conservatively block prefix rewrites."""
+        for command in (
+            "set -o pipefail; f() { set +o pipefail; }; false | true",
+            "set -o pipefail; f() { set +o pipefail; }; f; false | true",
+        ):
+            content = textwrap.dedent(f"""\
+            - name: Disabling function
+              ansible.builtin.shell: '{command}'
+              args:
+                executable: /bin/bash
+            """)
+            result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+            assert result.applied is False
+
+    def test_no_change_for_disabling_function_called_after_enable(self) -> None:
+        """Verifies a called disabling function cancels a later enable in analysis."""
+        content = textwrap.dedent("""\
+        - name: Later disable call
+          ansible.builtin.shell: 'f() { set +o pipefail; }; set -o pipefail; f; false | true'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+
+    def test_prepends_when_function_is_redefined(self) -> None:
+        """Verifies later function definitions invalidate earlier enables."""
+        content = textwrap.dedent("""\
+        - name: Redefined function
+          ansible.builtin.shell: 'f() { set -o pipefail; }; f() { :; }; f; false | true'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is True
+        assert "set -o pipefail &&" in result.content
+
+    def test_prepends_when_function_is_called_before_definition(self) -> None:
+        """Verifies a call before the enabling definition is not protected."""
+        content = textwrap.dedent("""\
+        - name: Early function call
+          ansible.builtin.shell: 'f; f() { set -o pipefail; }; false | true'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is True
+        assert "set -o pipefail &&" in result.content
+
+    def test_prepends_when_enable_has_redirection(self) -> None:
+        """Verifies a redirected enable is not guaranteed to run."""
+        content = textwrap.dedent("""\
+        - name: Redirected enable
+          ansible.builtin.shell: 'set -o pipefail >/dev/null; false | true'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is True
+        assert "set -o pipefail &&" in result.content
+
+    def test_prepends_for_substitution_in_enabling_command(self) -> None:
+        """Verifies a substitution runs before the command that enables pipefail."""
+        content = textwrap.dedent("""\
+        - name: Same-command substitution
+          ansible.builtin.shell: 'set -o pipefail $(false | true)'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is True
+        assert "set -o pipefail &&" in result.content
+
+    def test_no_change_when_earlier_command_protects_substitution(self) -> None:
+        """Verifies an earlier command still protects a later substitution."""
+        content = textwrap.dedent("""\
+        - name: Earlier enable protects substitution
+          ansible.builtin.shell: 'set -o pipefail; x=$(false | true)'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+
+    def test_prepends_for_guarded_brace_group_enable(self) -> None:
+        """Verifies a guarded brace group enable is not treated as unconditional."""
+        content = textwrap.dedent("""\
+        - name: Guarded brace group
+          ansible.builtin.shell: 'false && { :; set -o pipefail; }; false | true'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is True
+        assert "set -o pipefail &&" in result.content
+
+    def test_prepends_when_enable_is_only_in_branch_prefix(self) -> None:
+        """Verifies an enable inside a branch that can be skipped is not credited."""
+        content = textwrap.dedent("""\
+        - name: Branch enable before pipe
+          ansible.builtin.shell: 'if true; then set -o pipefail; false | true; fi'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is True
+        assert "set -o pipefail &&" in result.content
+
+    def test_prepends_when_heredoc_header_sets_pipefail(self) -> None:
+        """Verifies heredoc expansion runs before its own command's set."""
+        content = textwrap.dedent("""\
+        - name: Heredoc header enable
+          ansible.builtin.shell: |
+            set -o pipefail <<EOF
+            $(false | true)
+            EOF
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is True
+        assert "set -o pipefail &&" in result.content
+
+    def test_no_change_when_earlier_command_protects_heredoc_child(self) -> None:
+        """Verifies an earlier enable still protects heredoc substitutions."""
+        content = textwrap.dedent("""\
+        - name: Heredoc child with earlier enable
+          ansible.builtin.shell: |
+            set -o pipefail; cat <<EOF
+            $(false | true)
+            EOF
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+
+    def test_prepends_when_brace_stage_follows_newline(self) -> None:
+        """Verifies a newline starts a command before a brace pipeline stage."""
+        content = textwrap.dedent("""\
+        - name: Brace stage after newline
+          ansible.builtin.shell: |
+            :
+            { set -o pipefail; :; } | cat; false | true
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is True
+        assert "set -o pipefail &&" in result.content
+
+    def test_no_change_when_standalone_brace_after_newline_enables(self) -> None:
+        """Verifies a standalone brace group still runs in the parent shell."""
+        content = textwrap.dedent("""\
+        - name: Standalone brace after newline
+          ansible.builtin.shell: |
+            :
+            { set -o pipefail; :; }
+            cat log | grep err
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+
+    def test_prepends_when_function_definition_is_skipped(self) -> None:
+        """Verifies a conditional function definition does not protect pipelines."""
+        content = textwrap.dedent("""\
+        - name: Skipped function definition
+          ansible.builtin.shell: 'false && f() { set -o pipefail; }; f; false | true'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is True
+        assert "set -o pipefail &&" in result.content
+
+    def test_prepends_when_fi_is_an_argument(self) -> None:
+        """Verifies only a real closing fi ends an if block."""
+        content = textwrap.dedent("""\
+        - name: Fi argument in branch
+          ansible.builtin.shell: 'if false; then echo fi; set -o pipefail; fi; false | true'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is True
+        assert "set -o pipefail &&" in result.content
+
+    def test_no_change_when_enable_follows_real_fi(self) -> None:
+        """Verifies an enable after the actual fi is unconditional."""
+        content = textwrap.dedent("""\
+        - name: Enable after fi
+          ansible.builtin.shell: 'if false; then echo fi; fi; set -o pipefail; false | true'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+
+    def test_no_change_when_disable_precedes_positional_arguments(self) -> None:
+        """Verifies an option before -- is parsed and prevents an unsafe rewrite."""
+        content = textwrap.dedent("""\
+        - name: Disable before end of options
+          ansible.builtin.shell: 'set -o pipefail; set +o pipefail -- example; false | true'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+        assert configures_pipefail("set -o pipefail -- example") is True
+        assert configures_pipefail("set -- +o pipefail") is False
+
+    def test_prepends_when_option_is_after_end_marker(self) -> None:
+        """Verifies tokens after -- are not parsed as pipefail options."""
+        content = textwrap.dedent("""\
+        - name: Option after end marker
+          ansible.builtin.shell: 'set -- +o pipefail; false | true'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is True
+        assert "set -o pipefail &&" in result.content
+
+    def test_no_change_when_enable_precedes_end_marker(self) -> None:
+        """Verifies an enable before -- still sets pipefail."""
+        content = textwrap.dedent("""\
+        - name: Enable before end marker
+          ansible.builtin.shell: 'set -o pipefail -- example; false | true'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+
+    def test_no_change_when_disable_is_in_guarded_brace_group(self) -> None:
+        """Verifies a possible disable in a guarded brace group prevents rewrite."""
+        content = textwrap.dedent("""\
+        - name: Guarded brace disable
+          ansible.builtin.shell: 'set -o pipefail; true && { :; set +o pipefail; }; false | true'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+        assert "set -o pipefail &&" not in result.content
+
+    def test_no_change_when_logical_or_brace_disables_pipefail(self) -> None:
+        """Verifies || brace-group disable prevents an unsafe prefix rewrite."""
+        content = textwrap.dedent("""\
+        - name: Logical or brace disable
+          ansible.builtin.shell: 'set -o pipefail; false || { set +o pipefail; }; false | true'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
+        assert "set -o pipefail &&" not in result.content
+
+    def test_prepends_when_redirection_target_cannot_be_opened(self) -> None:
+        """Verifies a failed redirection prevents set from running."""
+        content = textwrap.dedent("""\
+        - name: Unopenable redirect
+          ansible.builtin.shell: 'set -o pipefail >/missing-dir/log; false | true'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is True
+        assert "set -o pipefail &&" in result.content
+
+    def test_prepends_when_apostrophe_in_double_quotes_hides_pipe(self) -> None:
+        """Verifies an apostrophe in double quotes cannot mask a later pipeline."""
+        content = textwrap.dedent("""\
+        - name: Apostrophe in double quoted string
+          ansible.builtin.shell: 'echo "it''s $HOME"; false | true; echo ''done'''
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is True
+        assert "set -o pipefail &&" in result.content
+
+    def test_no_change_for_deeply_nested_substitutions(self) -> None:
+        """Verifies nesting beyond the analysis bound fails closed."""
+        nested = "false | true"
+        for _ in range(120):
+            nested = f"$(echo {nested})"
+        content = textwrap.dedent(f"""\
+        - name: Deeply nested substitution
+          ansible.builtin.shell: 'echo {nested}'
+          args:
+            executable: /bin/bash
+        """)
+        result = _apply_node(fix_pipefail, content, {"rule_id": "L022", "line": 1})
+        assert result.applied is False
 
 
 class TestL012Latest:
     """Tests for fix_latest L012 transform."""
 
-    def test_replaces_latest_with_present(self) -> None:
-        """Verifies state: latest replaced with state: present."""
+    def test_no_change_without_pinned_version(self) -> None:
+        """Verifies state: latest is preserved when no version is pinned."""
         content = textwrap.dedent("""\
         - name: Install httpd
           ansible.builtin.yum:
@@ -1162,9 +2695,461 @@ class TestL012Latest:
             state: latest
         """)
         result = _apply_node(fix_latest, content, {"rule_id": "L012", "line": 1})
+        assert result.applied is False
+        assert "state: latest" in result.content
+
+    def test_replaces_latest_with_present_when_name_pins_version(self) -> None:
+        """Verifies state: latest replaced when the package name pins a version."""
+        content = textwrap.dedent("""\
+        - name: Install nginx
+          ansible.builtin.apt:
+            name: nginx=1.2.3
+            state: latest
+        """)
+        result = _apply_node(fix_latest, content, {"rule_id": "L012", "line": 1})
         assert result.applied is True
         assert "state: present" in result.content
         assert "state: latest" not in result.content
+
+    def test_no_change_for_mixed_pinned_and_unpinned_names(self) -> None:
+        """Verifies mixed package lists are not rewritten for unpinned entries."""
+        content = textwrap.dedent("""\
+        - name: Install packages
+          ansible.builtin.apt:
+            name:
+              - nginx=1.2.3
+              - curl
+            state: latest
+        """)
+        result = _apply_node(fix_latest, content, {"rule_id": "L012", "line": 1})
+        assert result.applied is False
+        assert "state: latest" in result.content
+
+    def test_no_change_for_wildcard_pin(self) -> None:
+        """Verifies wildcard/latest-looking values do not count as pinned."""
+        content = textwrap.dedent("""\
+        - name: Install package
+          ansible.builtin.apt:
+            name: nginx=1.*
+            state: latest
+        """)
+        result = _apply_node(fix_latest, content, {"rule_id": "L012", "line": 1})
+        assert result.applied is False
+
+    def test_no_change_for_jinja_pin_expression(self) -> None:
+        """Verifies unresolved Jinja names are never treated as pinned."""
+        content = textwrap.dedent("""\
+        - name: Install templated package
+          ansible.builtin.apt:
+            name: "{{ package_name | default('nginx=1.2.3') }}"
+            state: latest
+        """)
+        result = _apply_node(fix_latest, content, {"rule_id": "L012", "line": 1})
+        assert result.applied is False
+        assert "state: latest" in result.content
+
+    def test_no_change_for_comma_separated_mixed_pins(self) -> None:
+        """Verifies one pinned component does not pin the whole package string."""
+        content = textwrap.dedent("""\
+        - name: Install mixed packages
+          ansible.builtin.apt:
+            name: nginx=1.2.3,curl
+            state: latest
+        """)
+        result = _apply_node(fix_latest, content, {"rule_id": "L012", "line": 1})
+        assert result.applied is False
+        assert "state: latest" in result.content
+
+    def test_replaces_when_all_comma_separated_packages_are_pinned(self) -> None:
+        """Verifies every comma-separated package has a concrete pin."""
+        content = textwrap.dedent("""\
+        - name: Install pinned packages
+          ansible.builtin.apt:
+            name: nginx=1.2.3,curl=8.0.1
+            state: latest
+        """)
+        result = _apply_node(fix_latest, content, {"rule_id": "L012", "line": 1})
+        assert result.applied is True
+        assert "state: present" in result.content
+
+    def test_no_change_for_pseudo_or_range_pins(self) -> None:
+        """Verifies latest-like, compatible-release, and empty pins are rejected."""
+        for package_name in ("nginx=latest", "nginx=present", "pkg~=1.0", "pkg="):
+            content = textwrap.dedent(f"""\
+            - name: Install package
+              ansible.builtin.apt:
+                name: {package_name}
+                state: latest
+            """)
+            result = _apply_node(fix_latest, content, {"rule_id": "L012", "line": 1})
+            assert result.applied is False, package_name
+            assert "state: latest" in result.content, package_name
+
+    def test_replaces_latest_for_apt_package_alias(self) -> None:
+        """Verifies apt's package alias is recognized as a pinned package key."""
+        content = textwrap.dedent("""\
+        - name: Install nginx
+          ansible.builtin.apt:
+            package: nginx=1.2.3
+            state: latest
+        """)
+        result = _apply_node(fix_latest, content, {"rule_id": "L012", "line": 1})
+        assert result.applied is True
+        assert "state: present" in result.content
+
+    def test_replaces_latest_for_apt_pkg_alias(self) -> None:
+        """Verifies apt's pkg alias is recognized as a pinned package key."""
+        content = textwrap.dedent("""\
+        - name: Install nginx
+          ansible.builtin.apt:
+            pkg: nginx=1.2.3
+            state: latest
+        """)
+        result = _apply_node(fix_latest, content, {"rule_id": "L012", "line": 1})
+        assert result.applied is True
+        assert "state: present" in result.content
+
+    def test_replaces_latest_for_dnf_pkg_alias(self) -> None:
+        """Verifies dnf's pkg alias is recognized as a pinned package key."""
+        content = textwrap.dedent("""\
+        - name: Install nginx
+          ansible.builtin.dnf:
+            pkg: nginx=1.2.3
+            state: latest
+        """)
+        result = _apply_node(fix_latest, content, {"rule_id": "L012", "line": 1})
+        assert result.applied is True
+        assert "state: present" in result.content
+
+    def test_no_change_for_unpinned_apt_package_alias(self) -> None:
+        """Verifies unpinned package alias values remain unchanged."""
+        content = textwrap.dedent("""\
+        - name: Install nginx
+          ansible.builtin.apt:
+            package: nginx
+            state: latest
+        """)
+        result = _apply_node(fix_latest, content, {"rule_id": "L012", "line": 1})
+        assert result.applied is False
+
+    def test_no_change_for_mixed_apt_pkg_alias(self) -> None:
+        """Verifies mixed pinned and unpinned alias values remain unchanged."""
+        content = textwrap.dedent("""\
+        - name: Install packages
+          ansible.builtin.apt:
+            pkg: nginx=1.2.3,curl
+            state: latest
+        """)
+        result = _apply_node(fix_latest, content, {"rule_id": "L012", "line": 1})
+        assert result.applied is False
+
+    def test_no_change_when_update_only_is_set(self) -> None:
+        """Verifies update_only guards prevent rewriting latest to present."""
+        content = textwrap.dedent("""\
+        - name: Update only pinned package
+          ansible.builtin.dnf:
+            name: nginx=1.2.3
+            state: latest
+            update_only: true
+        """)
+        result = _apply_node(fix_latest, content, {"rule_id": "L012", "line": 1})
+        assert result.applied is False
+
+    def test_no_change_when_update_only_is_in_task_args(self) -> None:
+        """Verifies task-level args update_only also blocks the rewrite."""
+        content = textwrap.dedent("""\
+        - name: Update only pinned package via args
+          ansible.builtin.dnf:
+            name: nginx=1.2.3
+            state: latest
+          args:
+            update_only: true
+        """)
+        result = _apply_node(fix_latest, content, {"rule_id": "L012", "line": 1})
+        assert result.applied is False
+
+    def test_replaces_latest_when_task_args_disable_update_only(self) -> None:
+        """Verifies accepted pins rewrite when task-level update_only is false."""
+        content = textwrap.dedent("""\
+        - name: Update pinned package via args
+          ansible.builtin.dnf:
+            name: nginx=1.2.3
+            state: latest
+          args:
+            update_only: false
+        """)
+        result = _apply_node(fix_latest, content, {"rule_id": "L012", "line": 1})
+        assert result.applied is True
+        assert "state: present" in result.content
+
+    def test_no_change_when_task_args_are_templated(self) -> None:
+        """Verifies unresolved task args cannot bypass the update_only guard."""
+        content = textwrap.dedent("""\
+        - name: Update pinned package with templated args
+          ansible.builtin.dnf:
+            name: nginx=1.2.3
+            state: latest
+          args: "{{ dnf_extra_args }}"
+        """)
+        result = _apply_node(fix_latest, content, {"rule_id": "L012", "line": 1})
+        assert result.applied is False
+        assert "state: latest" in result.content
+
+    async def test_no_change_when_inherited_module_defaults_enable_update_only(self) -> None:
+        """Verifies inherited dnf update_only blocks latest-to-present rewrites."""
+        from apme_engine.graph.content_graph import (  # noqa: PLC0415
+            ContentGraph,
+            ContentNode,
+            EdgeType,
+            NodeIdentity,
+            NodeType,
+        )
+
+        graph = ContentGraph()
+        play = ContentNode(
+            identity=NodeIdentity(path="site.yml/plays[0]", node_type=NodeType.PLAY),
+            options={"module_defaults": {"ansible.builtin.dnf": {"update_only": True}}},
+            yaml_lines="- hosts: all\n  tasks: []\n",
+        )
+        task = ContentNode(
+            identity=NodeIdentity(path="site.yml/plays[0]/tasks[0]", node_type=NodeType.TASK),
+            module="ansible.builtin.dnf",
+            yaml_lines=textwrap.dedent("""\
+            - name: Update pinned package
+              ansible.builtin.dnf:
+                name: nginx=1.2.3
+                state: latest
+            """),
+        )
+        graph.add_node(play)
+        graph.add_node(task)
+        graph.add_edge(play.node_id, task.node_id, EdgeType.CONTAINS)
+        applied = await graph.apply_transform(task.node_id, fix_latest, {"rule_id": "L012", "line": 1})
+        assert applied is False
+        assert task.yaml_lines is not None
+        assert "state: latest" in task.yaml_lines
+
+    async def test_task_local_update_only_false_overrides_module_defaults(self) -> None:
+        """Verifies a task-local false update_only permits the pinned rewrite."""
+        from apme_engine.graph.content_graph import (  # noqa: PLC0415
+            ContentGraph,
+            ContentNode,
+            EdgeType,
+            NodeIdentity,
+            NodeType,
+        )
+
+        graph = ContentGraph()
+        play = ContentNode(
+            identity=NodeIdentity(path="site.yml/plays[0]", node_type=NodeType.PLAY),
+            options={"module_defaults": {"ansible.builtin.dnf": {"update_only": True}}},
+            yaml_lines="- hosts: all\n  tasks: []\n",
+        )
+        task = ContentNode(
+            identity=NodeIdentity(path="site.yml/plays[0]/tasks[0]", node_type=NodeType.TASK),
+            module="ansible.builtin.dnf",
+            yaml_lines=textwrap.dedent("""\
+            - name: Update pinned package
+              ansible.builtin.dnf:
+                name: nginx=1.2.3
+                state: latest
+                update_only: false
+            """),
+        )
+        graph.add_node(play)
+        graph.add_node(task)
+        graph.add_edge(play.node_id, task.node_id, EdgeType.CONTAINS)
+        applied = await graph.apply_transform(task.node_id, fix_latest, {"rule_id": "L012", "line": 1})
+        assert applied is True
+        assert task.yaml_lines is not None
+        assert "state: present" in task.yaml_lines
+
+    async def test_inherited_false_update_only_allows_rewrite(self) -> None:
+        """Verifies an inherited false update_only does not block the rewrite."""
+        from apme_engine.graph.content_graph import (  # noqa: PLC0415
+            ContentGraph,
+            ContentNode,
+            EdgeType,
+            NodeIdentity,
+            NodeType,
+        )
+
+        graph = ContentGraph()
+        play = ContentNode(
+            identity=NodeIdentity(path="site.yml/plays[0]", node_type=NodeType.PLAY),
+            options={"module_defaults": {"ansible.builtin.dnf": {"update_only": False}}},
+            yaml_lines="- hosts: all\n  tasks: []\n",
+        )
+        task = ContentNode(
+            identity=NodeIdentity(path="site.yml/plays[0]/tasks[0]", node_type=NodeType.TASK),
+            module="ansible.builtin.dnf",
+            yaml_lines=textwrap.dedent("""\
+            - name: Update pinned package
+              ansible.builtin.dnf:
+                name: nginx=1.2.3
+                state: latest
+            """),
+        )
+        graph.add_node(play)
+        graph.add_node(task)
+        graph.add_edge(play.node_id, task.node_id, EdgeType.CONTAINS)
+        applied = await graph.apply_transform(task.node_id, fix_latest, {"rule_id": "L012", "line": 1})
+        assert applied is True
+        assert task.yaml_lines is not None
+        assert "state: present" in task.yaml_lines
+
+    async def test_list_form_module_defaults_update_only_blocks_rewrite(self) -> None:
+        """Verifies ordered-list play defaults reach the update_only guard."""
+        from apme_engine.graph.content_graph import (  # noqa: PLC0415
+            ContentGraph,
+            ContentNode,
+            EdgeType,
+            NodeIdentity,
+            NodeType,
+        )
+
+        graph = ContentGraph()
+        play = ContentNode(
+            identity=NodeIdentity(path="site.yml/plays[0]", node_type=NodeType.PLAY),
+            options={"module_defaults": [{"ansible.builtin.dnf": {"update_only": True}}]},
+            yaml_lines="- hosts: all\n  tasks: []\n",
+        )
+        task = ContentNode(
+            identity=NodeIdentity(path="site.yml/plays[0]/tasks[0]", node_type=NodeType.TASK),
+            module="ansible.builtin.dnf",
+            yaml_lines=textwrap.dedent("""\
+            - name: Update pinned package
+              ansible.builtin.dnf:
+                name: nginx=1.2.3
+                state: latest
+            """),
+        )
+        graph.add_node(play)
+        graph.add_node(task)
+        graph.add_edge(play.node_id, task.node_id, EdgeType.CONTAINS)
+        applied = await graph.apply_transform(task.node_id, fix_latest, {"rule_id": "L012", "line": 1})
+        assert applied is False
+        assert task.yaml_lines is not None
+        assert "state: latest" in task.yaml_lines
+
+    async def test_shared_include_false_update_only_does_not_clear_true(self) -> None:
+        """Verifies sibling includes evaluate update_only precedence independently."""
+        from apme_engine.graph.content_graph import (  # noqa: PLC0415
+            ContentGraph,
+            ContentNode,
+            EdgeType,
+            NodeIdentity,
+            NodeType,
+        )
+
+        graph = ContentGraph()
+        include_true = ContentNode(
+            identity=NodeIdentity(path="site.yml/plays[0]/tasks[0]", node_type=NodeType.TASK),
+            module="ansible.builtin.include_tasks",
+            module_options={"apply": {"module_defaults": {"ansible.builtin.dnf": {"update_only": True}}}},
+        )
+        include_false = ContentNode(
+            identity=NodeIdentity(path="site.yml/plays[0]/tasks[1]", node_type=NodeType.TASK),
+            module="ansible.builtin.include_tasks",
+            module_options={"apply": {"module_defaults": {"ansible.builtin.dnf": {"update_only": False}}}},
+        )
+        taskfile = ContentNode(
+            identity=NodeIdentity(path="shared.yml", node_type=NodeType.TASKFILE),
+        )
+        task = ContentNode(
+            identity=NodeIdentity(path="shared.yml/tasks[0]", node_type=NodeType.TASK),
+            module="ansible.builtin.dnf",
+            yaml_lines=textwrap.dedent("""\
+            - name: Update pinned package
+              ansible.builtin.dnf:
+                name: nginx=1.2.3
+                state: latest
+            """),
+        )
+        for node in (include_true, include_false, taskfile, task):
+            graph.add_node(node)
+        graph.add_edge(include_true.node_id, taskfile.node_id, EdgeType.INCLUDE)
+        graph.add_edge(include_false.node_id, taskfile.node_id, EdgeType.INCLUDE)
+        graph.add_edge(taskfile.node_id, task.node_id, EdgeType.CONTAINS)
+        applied = await graph.apply_transform(task.node_id, fix_latest, {"rule_id": "L012", "line": 1})
+        assert applied is False
+        assert task.yaml_lines is not None
+        assert "state: latest" in task.yaml_lines
+
+    async def test_inner_false_update_only_overrides_outer_true(self) -> None:
+        """Verifies nearer defaults layers override more distant layers."""
+        from apme_engine.graph.content_graph import (  # noqa: PLC0415
+            ContentGraph,
+            ContentNode,
+            EdgeType,
+            NodeIdentity,
+            NodeType,
+        )
+
+        graph = ContentGraph()
+        play = ContentNode(
+            identity=NodeIdentity(path="site.yml/plays[0]", node_type=NodeType.PLAY),
+            options={"module_defaults": {"ansible.builtin.dnf": {"update_only": True}}},
+            yaml_lines="- hosts: all\n  tasks: []\n",
+        )
+        block = ContentNode(
+            identity=NodeIdentity(path="site.yml/plays[0]/block[0]", node_type=NodeType.BLOCK),
+            options={"module_defaults": {"ansible.builtin.dnf": {"update_only": False}}},
+            yaml_lines="",
+        )
+        task = ContentNode(
+            identity=NodeIdentity(path="site.yml/plays[0]/block[0]/tasks[0]", node_type=NodeType.TASK),
+            module="ansible.builtin.dnf",
+            yaml_lines=textwrap.dedent("""\
+            - name: Update pinned package
+              ansible.builtin.dnf:
+                name: nginx=1.2.3
+                state: latest
+            """),
+        )
+        graph.add_node(play)
+        graph.add_node(block)
+        graph.add_node(task)
+        graph.add_edge(play.node_id, block.node_id, EdgeType.CONTAINS)
+        graph.add_edge(block.node_id, task.node_id, EdgeType.CONTAINS)
+        applied = await graph.apply_transform(task.node_id, fix_latest, {"rule_id": "L012", "line": 1})
+        assert applied is True
+        assert task.yaml_lines is not None
+        assert "state: present" in task.yaml_lines
+
+    async def test_unrelated_group_defaults_do_not_block_rewrite(self) -> None:
+        """Verifies group/aws defaults do not match a built-in package task."""
+        from apme_engine.graph.content_graph import (  # noqa: PLC0415
+            ContentGraph,
+            ContentNode,
+            EdgeType,
+            NodeIdentity,
+            NodeType,
+        )
+
+        graph = ContentGraph()
+        play = ContentNode(
+            identity=NodeIdentity(path="site.yml/plays[0]", node_type=NodeType.PLAY),
+            options={"module_defaults": {"group/aws": {"update_only": True}}},
+            yaml_lines="- hosts: all\n  tasks: []\n",
+        )
+        task = ContentNode(
+            identity=NodeIdentity(path="site.yml/plays[0]/tasks[0]", node_type=NodeType.TASK),
+            module="ansible.builtin.dnf",
+            yaml_lines=textwrap.dedent("""\
+            - name: Update pinned package
+              ansible.builtin.dnf:
+                name: nginx=1.2.3
+                state: latest
+            """),
+        )
+        graph.add_node(play)
+        graph.add_node(task)
+        graph.add_edge(play.node_id, task.node_id, EdgeType.CONTAINS)
+        applied = await graph.apply_transform(task.node_id, fix_latest, {"rule_id": "L012", "line": 1})
+        assert applied is True
+        assert task.yaml_lines is not None
+        assert "state: present" in task.yaml_lines
 
     def test_no_change_when_present(self) -> None:
         """Verifies no change when state already present."""
@@ -1193,11 +3178,12 @@ class TestL012Latest:
         content = textwrap.dedent("""\
         - name: Install
           ansible.builtin.apt:
-            name: nginx
+            name: nginx=1.2.3
             state: latest
         """)
         r1 = _apply_node(fix_latest, content, {"rule_id": "L012", "line": 1})
         r2 = _apply_node(fix_latest, r1.content, {"rule_id": "L012", "line": 1})
+        assert r1.applied is True
         assert r2.applied is False
 
 

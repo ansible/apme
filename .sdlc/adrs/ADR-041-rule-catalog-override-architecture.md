@@ -63,6 +63,8 @@ Some documented IDs are aliases for checks emitted by another validator, rather 
 
 Delegated aliases are catalog metadata only. Rule configs are matched to the IDs emitted by validators, so enabling or overriding P001–P004 does not change L058/L059 findings. Configure L058/L059 to control those runtime checks.
 
+For dynamic placeholder families such as ``SEC:*`` (the single catalog entry for Gitleaks), the family config applies to concrete findings in that family (e.g. ``SEC:aws-access-key-id``). CLI-supplied ``.apme/rules.yml`` may also target a concrete ``SEC:<id>``; that exact entry takes precedence over the family placeholder for that finding, including ``enforced: false`` overriding an enforced family when resolving CLI suppression bypass (the Gateway catalog/API still exposes only the ``SEC:*`` placeholder).
+
 ### 2. Gateway reconciles on re-registration
 
 The Gateway treats each registration as the **complete current state** of the registering Engine's rule set. On re-registration (Engine restart, engine upgrade, plugin added/removed):
@@ -285,3 +287,4 @@ Deploying a plugin to one pod means deploying it to all pods. Removing a plugin 
 | 2026-03-25 | Brad (cidrblock) | Initial proposal |
 | 2026-07-08 | Brad Thornton | Accepted — core decision fully implemented |
 | 2026-10-27 | Daniel Danielsson | Documented registration and override behavior for delegated rule aliases |
+| 2026-12-16 | David Danielsson | Documented exact-first family config matching and CLI suppression enforcement precedence for placeholder rules such as SEC:* |

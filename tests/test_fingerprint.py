@@ -7,10 +7,12 @@ from pathlib import Path
 import pytest
 import yaml
 
+from apme.v1 import engine_pb2
 from apme_engine.cli._suppressions import (
     Suppression,
     apply_suppressions,
     load_suppressions,
+    rule_enforcement_map,
     write_suppressions,
 )
 from apme_engine.engine.models import ViolationDict
@@ -511,9 +513,70 @@ class TestApplySuppressions:
         violations: list[ViolationDict] = [{"rule_id": "L046", "original_yaml": yaml_text}]
         suppressions = [Suppression(fingerprint=fp, rule_id="L046", mode="full")]
 
-        result = apply_suppressions(violations, suppressions, enforced_rules={"L046"})
+        result = apply_suppressions(violations, suppressions, rule_enforcement={"L046": True})
         assert len(result.active) == 1
         assert len(result.suppressed) == 0
+
+    def test_enforced_sec_family_blocks_concrete_finding_suppression(self) -> None:
+        """A SEC:* enforced config protects concrete SEC:<id> findings."""
+        violation: ViolationDict = {
+            "rule_id": "SEC:generic-api-key",
+            "file": "site.yml",
+            "line": 1,
+            "original_yaml": "password: hunter2",
+        }
+        fp = compute_fingerprint("SEC:generic-api-key", "password: hunter2", mode="full")
+        suppressions = [Suppression(fingerprint=fp, rule_id="SEC:generic-api-key")]
+        result = apply_suppressions([violation], suppressions, rule_enforcement={"SEC:*": True})
+        assert result.active == [violation]
+        assert result.suppressed == []
+
+    def test_exact_non_enforced_overrides_enforced_family_suppression(self) -> None:
+        """An exact enforced: false entry overrides an enforced SEC:* family."""
+        violation: ViolationDict = {
+            "rule_id": "SEC:generic-api-key",
+            "file": "site.yml",
+            "line": 1,
+            "original_yaml": "password: hunter2",
+        }
+        fp = compute_fingerprint("SEC:generic-api-key", "password: hunter2", mode="full")
+        suppressions = [Suppression(fingerprint=fp, rule_id="SEC:generic-api-key")]
+        result = apply_suppressions(
+            [violation],
+            suppressions,
+            rule_enforcement={"SEC:*": True, "SEC:generic-api-key": False},
+        )
+        assert result.active == []
+        assert result.suppressed == [violation]
+
+    def test_exact_enforced_overrides_non_enforced_family_suppression(self) -> None:
+        """An exact enforced: true entry overrides a non-enforced SEC:* family."""
+        violation: ViolationDict = {
+            "rule_id": "SEC:generic-api-key",
+            "file": "site.yml",
+            "line": 1,
+            "original_yaml": "password: hunter2",
+        }
+        fp = compute_fingerprint("SEC:generic-api-key", "password: hunter2", mode="full")
+        suppressions = [Suppression(fingerprint=fp, rule_id="SEC:generic-api-key")]
+        result = apply_suppressions(
+            [violation],
+            suppressions,
+            rule_enforcement={"SEC:*": False, "SEC:generic-api-key": True},
+        )
+        assert result.active == [violation]
+        assert result.suppressed == []
+
+    def test_rule_enforcement_map_includes_non_enforced_entries(self) -> None:
+        """Loaded configs map both enforced and non-enforced explicit flags."""
+        configs = [
+            engine_pb2.RuleConfig(rule_id="SEC:*", enforced=True),
+            engine_pb2.RuleConfig(rule_id="SEC:generic-api-key", enforced=False),
+        ]
+        assert rule_enforcement_map(configs) == {
+            "SEC:*": True,
+            "SEC:generic-api-key": False,
+        }
 
     def test_rule_only_mode_suppresses_any_content(self) -> None:
         """Rule-only mode suppresses all violations for that rule regardless of content."""

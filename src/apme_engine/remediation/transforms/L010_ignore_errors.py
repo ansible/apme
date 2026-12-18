@@ -1,4 +1,4 @@
-"""L010: Replace ignore_errors with failed_when: false."""
+"""L010: Conservatively remove redundant ``ignore_errors: true``."""
 
 from __future__ import annotations
 
@@ -8,15 +8,15 @@ from apme_engine.engine.models import ViolationDict
 
 
 def fix_ignore_errors(task: CommentedMap, violation: ViolationDict) -> bool:
-    """Replace ``ignore_errors: true`` with ``failed_when: false``.
+    """Remove ``ignore_errors: true`` only when ``failed_when: false`` already exists.
 
-    Note that these are not semantically identical: ``ignore_errors: true``
-    allows a task to fail but still records a failed result (which can
-    influence follow-up logic such as ``when: result is failed``), whereas
-    ``failed_when: false`` forces the task result to be treated as successful.
-    This transform intentionally applies the ansible-lint ``ignore-errors``
-    recommendation and may change behavior in plays that inspect failure
-    status explicitly.
+    Replacing ``ignore_errors`` with ``failed_when: false`` is not
+    semantically identical: ``ignore_errors`` preserves the registered
+    failure status while ``failed_when: false`` reports success. Removing
+    ``ignore_errors`` when a real ``failed_when`` condition exists can also
+    make a previously-continuing play stop. The only safe case is an
+    existing explicit ``failed_when: false``, where the task already cannot
+    fail and ``ignore_errors`` is redundant.
 
     Args:
         task: Task CommentedMap to modify in-place.
@@ -32,8 +32,11 @@ def fix_ignore_errors(task: CommentedMap, violation: ViolationDict) -> bool:
     if ignore_val is not True:
         return False
 
-    del task["ignore_errors"]
-    if "failed_when" not in task:
-        task["failed_when"] = False
+    # Guard against changing failure semantics we cannot verify: without an
+    # explicit failed_when: false, dropping ignore_errors changes whether the
+    # play continues and/or the task's reported result.
+    if "failed_when" not in task or task["failed_when"] is not False:
+        return False
 
+    del task["ignore_errors"]
     return True

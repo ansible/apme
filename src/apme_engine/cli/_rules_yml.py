@@ -16,6 +16,46 @@ _SEVERITY_LABELS_LOWER = frozenset(
     ("unspecified", "info", "low", "medium", "high", "error", "critical"),
 )
 
+_BOOL_TRUE_VALUES = frozenset(("true", "yes", "on", "1"))
+_BOOL_FALSE_VALUES = frozenset(("false", "no", "off", "0"))
+
+
+def _parse_bool_setting(
+    value: object,
+    *,
+    key: str,
+    rule_id: str,
+    path: Path,
+    default: bool,
+) -> bool:
+    """Parse a boolean override, accepting YAML-style quoted strings.
+
+    Args:
+        value: Raw value from the YAML mapping.
+        key: Setting name (``enabled`` or ``enforced``) for warnings.
+        rule_id: Rule ID owning the setting for warnings.
+        path: Configuration file path for warnings.
+        default: Value to use when the setting cannot be interpreted.
+
+    Returns:
+        Parsed boolean value, or ``default`` for invalid input.
+    """
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        lowered = value.strip().lower()
+        if lowered in _BOOL_TRUE_VALUES:
+            return True
+        if lowered in _BOOL_FALSE_VALUES:
+            return False
+    elif isinstance(value, int) and value in (0, 1):
+        return bool(value)
+
+    sys.stderr.write(
+        f"Warning: {path}: invalid boolean {value!r} for {key} on rule {rule_id}, using {str(default).lower()}\n",
+    )
+    return default
+
 
 def load_rule_configs_from_project(project_root: Path) -> list[RuleConfig]:
     """Parse ``<project_root>/.apme/rules.yml`` into ``RuleConfig`` protos.
@@ -84,7 +124,17 @@ def load_rule_configs_from_project(project_root: Path) -> list[RuleConfig]:
             sys.stderr.write(f"Warning: {path}: rule {rid!r} must be a mapping, skipping\n")
             continue
 
-        enabled = bool(block["enabled"]) if "enabled" in block else True
+        enabled = (
+            _parse_bool_setting(
+                block["enabled"],
+                key="enabled",
+                rule_id=rid,
+                path=path,
+                default=True,
+            )
+            if "enabled" in block
+            else True
+        )
 
         sev_arg: dict[str, object] = {}
         if "severity" in block:
@@ -102,7 +152,17 @@ def load_rule_configs_from_project(project_root: Path) -> list[RuleConfig]:
             else:
                 sev_arg["severity"] = severity_to_proto(severity_from_label(str(raw)))
 
-        enforced = bool(block["enforced"]) if "enforced" in block else False
+        enforced = (
+            _parse_bool_setting(
+                block["enforced"],
+                key="enforced",
+                rule_id=rid,
+                path=path,
+                default=False,
+            )
+            if "enforced" in block
+            else False
+        )
 
         configs.append(
             RuleConfig(
