@@ -8,6 +8,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **L047** — Deterministic Tier 1 remediation sets `no_log: true` on tasks
+  and handlers with password-like parameters
+  ([#1030](https://github.com/ansible/apme/issues/1030)).
+
 - **L025** — Check named task blocks. Standalone task files now reach all
   applicable OPA rules, so existing projects may receive additional findings
   and remediation changes ([#880](https://github.com/ansible/apme/issues/880)).

@@ -59,8 +59,8 @@ change was made. Transforms preserve YAML comments because they operate on
 `ruamel.yaml` objects, not raw strings.
 
 `src/apme_engine/remediation/transforms/__init__.py` —
-`build_default_registry()` registers all built-in transforms (L007–L046,
-M001–M009, etc.).
+`build_default_registry()` registers the built-in transforms defined under
+`src/apme_engine/remediation/transforms/`.
 
 ## ContentGraph.apply_transform()
 
@@ -74,6 +74,13 @@ is applied:
 4. `node.update_from_yaml()` stores the new text and updates the content
    hash.
 5. The node is added to the graph's dirty set.
+
+When a task fragment references a YAML anchor defined outside the fragment
+(for example a merge key whose anchor lives in play `vars`), the fragment
+cannot be parsed standalone. `apply_transform()` parses a sanitized copy to
+run the transform, then splices supported top-level scalar edits into the
+original text so anchors and merge keys stay intact, and updates the matching
+node fields directly.
 
 ## Convergence Loop
 
@@ -171,7 +178,7 @@ supporting both the approval flow and step-by-step diff generation.
 | `src/apme_engine/remediation/partition.py` | `partition_violations()`, `classify_violation()` |
 | `src/apme_engine/remediation/registry.py` | `TransformRegistry`, `NodeTransformFn` |
 | `src/apme_engine/remediation/transforms/` | Built-in transform implementations |
-| `src/apme_engine/engine/content_graph.py` | `ContentGraph.apply_transform()`, `ContentNode` |
+| `src/apme_engine/graph/content_graph.py` | `ContentGraph.apply_transform()`, `ContentNode` |
 | `src/apme_engine/daemon/engine_server.py` | `_session_graph_remediate()`, `_rescan_bridge()` |
 
 ## Related ADRs

@@ -3329,11 +3329,11 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
         Yields:
             SessionEvent: Session events for the Gate 2 finish.
         """
-        _reject_unapproved_graph_progress(graph)
         originals = session.graph_originals or {}
         from apme_engine.remediation.graph_engine import splice_modifications  # noqa: PLC0415
 
         try:
+            _reject_unapproved_graph_progress(graph)
             patches = splice_modifications(graph, originals)
         except SpliceConflictError as exc:
             yield SessionEvent(error=SessionError(code="remediation_failed", message=str(exc)))

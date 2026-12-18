@@ -667,6 +667,9 @@ def _reject_unapproved_graph_progress(graph: object) -> set[str]:
 
     Returns:
         Node IDs that were rejected.
+
+    Raises:
+        SpliceConflictError: When a node's baseline state cannot be restored.
     """
     from apme_engine.graph.content_graph import ContentGraph  # noqa: PLC0415
 
@@ -678,7 +681,10 @@ def _reject_unapproved_graph_progress(graph: object) -> set[str]:
             (not entry.approved) and entry.source in ("ai", "deterministic") for entry in node.progression
         )
         if has_unapproved:
-            graph.reject_node(node.node_id)
+            if not graph.reject_node(node.node_id):
+                raise SpliceConflictError(
+                    f"Failed to restore node {node.node_id!r} while rejecting unapproved progress"
+                )
             rejected.add(node.node_id)
     return rejected
 
@@ -826,6 +832,9 @@ def _apply_node_approval_decisions(
 
     Returns:
         Rejected and approved node identifiers.
+
+    Raises:
+        SpliceConflictError: When rejecting a node cannot restore its baseline.
     """
     rejected: set[str] = set()
     approved: set[str] = set()
@@ -834,13 +843,19 @@ def _apply_node_approval_decisions(
             graph.approve_node(node_id)
             approved.add(node_id)
         else:
-            graph.reject_node(node_id)
+            node = graph.get_node(node_id)
+            must_restore = node is not None and any(not entry.approved for entry in node.progression)
+            if not graph.reject_node(node_id) and must_restore:
+                raise SpliceConflictError(f"Failed to restore node {node_id!r} while rejecting proposal {pid!r}")
             rejected.add(node_id)
     for node in graph.nodes():
         if node.node_id not in approved and any(
             not entry.approved and entry.source in ("ai", "deterministic") for entry in node.progression
         ):
-            graph.reject_node(node.node_id)
+            if not graph.reject_node(node.node_id):
+                raise SpliceConflictError(
+                    f"Failed to restore node {node.node_id!r} while rejecting unapproved progress"
+                )
             rejected.add(node.node_id)
     return rejected, approved
 

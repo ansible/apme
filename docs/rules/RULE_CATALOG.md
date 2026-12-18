@@ -9,7 +9,7 @@
 | Implemented | 162/167 |
 | Tested | 164/167 |
 | Documented | 166/167 |
-| Deterministic fixer (Tier 1) | 25/167 |
+| Deterministic fixer (Tier 1) | 26/167 |
 | Severity resolved (ADR-043 table or SEC: prefix) | 167/167 |
 | Severity fallback (medium default) | 0/167 |
 
@@ -50,8 +50,8 @@ Routing follows `src/apme_engine/remediation/partition.py` (ADR-026 scope metada
 
 | Tier | Label | Count | Routing |
 |------|-------|-------|---------|
-| 1 | auto | 25 | Deterministic transform in registry — applied by `apme remediate` |
-| 2 | ai | 71 | Task/block scope, no fixer — AI proposes patch (Abbenay) |
+| 1 | auto | 26 | Deterministic transform in registry — applied by `apme remediate` |
+| 2 | ai | 70 | Task/block scope, no fixer — AI proposes patch (Abbenay) |
 | 3 | manual | 71 | Play/role/collection scope, cross-file, or info severity |
 
 Full analysis and promotion candidates: [REMEDIATION_TIER_REPORT.md](REMEDIATION_TIER_REPORT.md).
@@ -103,7 +103,7 @@ Full analysis and promotion candidates: [REMEDIATION_TIER_REPORT.md](REMEDIATION
 | L044 | L | Native | low | task | ai | Set state explicitly where it matters. | Yes | Yes | Yes | — |
 | L045 | L | Native | low | task | ai | Avoid inline environment in tasks. | Yes | Yes | Yes | — |
 | L046 | L | Native | low | task | auto | Avoid raw/command/shell without args key. | Yes | Yes | Yes | Yes |
-| L047 | L | Native | high | task | ai | Set no_log for password-like parameters. | Yes | Yes | Yes | — |
+| L047 | L | Native | high | task | auto | Set no_log for password-like parameters. | Yes | Yes | Yes | Yes |
 | L048 | L | Native | low | task | ai | copy with remote_src should set owner. | Yes | Yes | Yes | — |
 | L049 | L | Native | low | task | ai | Loop variable should use prefix (e.g. item_). | Yes | Yes | Yes | — |
 | L050 | L | Native | low | task | ai | Variable names: lowercase, underscores. | Yes | Yes | Yes | — |
@@ -284,7 +284,7 @@ Full analysis and promotion candidates: [REMEDIATION_TIER_REPORT.md](REMEDIATION
 | M028 | high | task | ai | first_found lookup auto-splitting paths on delimiters is deprecated (2.23) | Yes | Yes | Yes | — |
 | R118 | info | task | manual | Task downloads from an external source (inbound transfer). | Yes | Yes | Yes | — |
 
-### Native (104 rules, 103 impl, 103 tested, 4 fixers)
+### Native (104 rules, 103 impl, 103 tested, 5 fixers)
 
 | Rule ID | Severity | Scope | Tier | Description | Impl | Test | Doc | Fix |
 |---------|----------|-------|------|-------------|------|------|-----|-----|
@@ -307,7 +307,7 @@ Full analysis and promotion candidates: [REMEDIATION_TIER_REPORT.md](REMEDIATION
 | L044 | low | task | ai | Set state explicitly where it matters. | Yes | Yes | Yes | — |
 | L045 | low | task | ai | Avoid inline environment in tasks. | Yes | Yes | Yes | — |
 | L046 | low | task | auto | Avoid raw/command/shell without args key. | Yes | Yes | Yes | Yes |
-| L047 | high | task | ai | Set no_log for password-like parameters. | Yes | Yes | Yes | — |
+| L047 | high | task | auto | Set no_log for password-like parameters. | Yes | Yes | Yes | Yes |
 | L048 | low | task | ai | copy with remote_src should set owner. | Yes | Yes | Yes | — |
 | L049 | low | task | ai | Loop variable should use prefix (e.g. item_). | Yes | Yes | Yes | — |
 | L050 | low | task | ai | Variable names: lowercase, underscores. | Yes | Yes | Yes | — |
@@ -457,6 +457,7 @@ Deterministic fixers are auto-applied by `apme remediate`.
 | L026 | low | task | Tasks should use FQCN for modules. |
 | L043 | low | task | Bare variable in with_* loop directive; use {{ var }}. |
 | L046 | low | task | Avoid raw/command/shell without args key. |
+| L047 | high | task | Set no_log for password-like parameters. |
 | L084 | low | task | Task names in included sub-task files should use a prefix. |
 | M001 | high | task | FQCN resolution — module resolved to a different canonical name. |
 | M002 | high | task | Deprecated module — module has deprecation metadata. |
