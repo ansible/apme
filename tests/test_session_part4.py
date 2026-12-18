@@ -239,6 +239,7 @@ class TestSessionApprovalGatesPart3:
             "test_gates_format_the_same_role_include_patch",
             "test_resumed_approvals_do_not_race_preview",
             "test_conflicting_approval_emits_session_error",
+            "test_failed_legacy_rollback_keeps_proposal_pending",
         }
         if request.node.name.split("[", 1)[0] in isolated:
             from apme_engine.daemon import engine_server
@@ -338,6 +339,77 @@ class TestSessionApprovalGatesPart3:
         assert session.working_files["b.yml"] == original.encode()
         assert all(s.approved for s in n0.progression)
         assert len(n1.progression) == 1
+
+    async def test_failed_legacy_rollback_keeps_proposal_pending(self, tmp_path: Path) -> None:
+        """A failed legacy rollback reports an error without consuming proposals.
+
+        Args:
+            tmp_path: Temporary session working directory.
+        """
+        from dataclasses import replace as dataclass_replace
+
+        from apme_engine.daemon.engine_server import EngineServicer
+        from apme_engine.graph.content_graph import ContentGraph, ContentNode, NodeIdentity, NodeType
+
+        baseline = (
+            "- name: Create database user\n"
+            "  community.mysql.mysql_user:\n"
+            "    name: app\n"
+            "    password: '{{ db_password }}'\n"
+            "  vars: *shared_vars\n"
+            "  no_log: *hide\n"
+        )
+        proposal_yaml = baseline.replace("  no_log: *hide\n", "  no_log: false\n")
+        graph = ContentGraph()
+        node = ContentNode(
+            identity=NodeIdentity(path="tasks.yml/tasks[0]", node_type=NodeType.TASK),
+            file_path="tasks.yml",
+            line_start=1,
+            line_end=6,
+            no_log=True,
+            options={"no_log": True, "vars": {"foo": "bar"}},
+            yaml_lines=baseline,
+        )
+        graph.add_node(node)
+        baseline_state = node.record_state(0, "scanned")
+        legacy_state = dataclass_replace(baseline_state, resolved_fields=None)
+        node.progression[:] = [legacy_state]
+        node.state = legacy_state
+        assert node.update_from_yaml(proposal_yaml) is True
+        proposal_yaml = node.yaml_lines
+        assert node.no_log is False
+
+        session = SessionState(session_id="legacy-rollback-failure", status=1)
+        session.temp_dir = tmp_path
+        session.content_graph = graph
+        session.graph_originals = {"tasks.yml": baseline}
+        session.working_files = {"tasks.yml": baseline.encode()}
+        proposal = Proposal(
+            id="t1-0000",
+            file="tasks.yml",
+            rule_id="L047",
+            path=node.node_id,
+            source="deterministic",
+            tier=1,
+        )
+        session.proposals = {"t1-0000": proposal}
+        servicer = EngineServicer()
+
+        events = [event async for event in servicer._session_handle_approval(session, set())]
+
+        assert [event.WhichOneof("event") for event in events] == ["error"]
+        assert events[0].error.code == "remediation_failed"
+        assert "restore" in events[0].error.message.lower()
+        assert list(session.proposals) == ["t1-0000"]
+        assert not session.rejected_proposals
+        assert not session.approved_ids
+        assert not session.approved_proposals
+        assert node.yaml_lines == proposal_yaml
+        assert node.no_log is False
+        assert node.progression == [legacy_state]
+        assert node.state is legacy_state
+        assert session.working_files == {"tasks.yml": baseline.encode()}
+        assert not (tmp_path / "tasks.yml").exists()
 
     async def test_tier1_approval_without_ai_finalizes(self) -> None:
         """Tier 1 approval finalizes immediately when AI gate is disabled."""

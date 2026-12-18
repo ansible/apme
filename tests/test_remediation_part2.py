@@ -26,6 +26,7 @@ from apme_engine.remediation.transforms.L022_pipefail import configures_pipefail
 from apme_engine.remediation.transforms.L025_name_casing import fix_name_casing
 from apme_engine.remediation.transforms.L043_bare_vars import fix_bare_vars
 from apme_engine.remediation.transforms.L046_no_free_form import fix_free_form
+from apme_engine.remediation.transforms.L047_no_log import fix_no_log
 from apme_engine.remediation.transforms.L084_subtask_prefix import fix_subtask_prefix
 from apme_engine.remediation.transforms.M006_become_unreachable import fix_become_unreachable
 from apme_engine.remediation.transforms.M008_bare_include import fix_bare_include
@@ -1184,6 +1185,81 @@ class TestL018Become:
         bu_line = next(i for i, line in enumerate(lines) if "become_user" in line)
         b_line = next(i for i, line in enumerate(lines) if line.strip().startswith("become:"))
         assert b_line == bu_line + 1
+
+
+class TestL047NoLog:
+    """Tests for fix_no_log L047 transform."""
+
+    def test_adds_no_log_to_task_with_password(self) -> None:
+        """Verifies no_log: true added to task with a password-like parameter."""
+        content = textwrap.dedent("""\
+        - name: Create database user
+          community.mysql.mysql_user:
+            name: app
+            password: "{{ db_password }}"
+        """)
+        result = _apply_node(fix_no_log, content, {"rule_id": "L047", "line": 1})
+        assert result.applied is True
+        assert "no_log: true" in result.content or "no_log: True" in result.content
+        lines = result.content.splitlines()
+        password_line = next(i for i, line in enumerate(lines) if "password:" in line)
+        no_log_line = next(i for i, line in enumerate(lines) if "no_log:" in line)
+        assert no_log_line > password_line
+
+    def test_adds_no_log_to_handler(self) -> None:
+        """Verifies no_log: true added to a handler with a password-like parameter."""
+        content = textwrap.dedent("""\
+        - name: Configure app
+          hosts: all
+          handlers:
+            - name: Create user
+              ansible.builtin.user:
+                name: app
+                password: "{{ user_password }}"
+        """)
+        result = _apply_node(fix_no_log, content, {"rule_id": "L047", "line": 4})
+        assert result.applied is True
+        assert "no_log: true" in result.content or "no_log: True" in result.content
+
+    def test_idempotent(self) -> None:
+        """Verifies second run is a no-op when no_log is already true."""
+        content = textwrap.dedent("""\
+        - name: Create database user
+          community.mysql.mysql_user:
+            name: app
+            password: "{{ db_password }}"
+        """)
+        first = _apply_node(fix_no_log, content, {"rule_id": "L047", "line": 1})
+        assert first.applied is True
+        second = _apply_node(fix_no_log, first.content, {"rule_id": "L047", "line": 1})
+        assert second.applied is False
+        assert second.content == first.content
+
+    def test_replaces_no_log_false(self) -> None:
+        """Verifies existing no_log: false is changed to true."""
+        content = textwrap.dedent("""\
+        - name: Create database user
+          community.mysql.mysql_user:
+            name: app
+            password: "{{ db_password }}"
+          no_log: false
+        """)
+        result = _apply_node(fix_no_log, content, {"rule_id": "L047", "line": 1})
+        assert result.applied is True
+        assert "no_log: true" in result.content or "no_log: True" in result.content
+
+    def test_replaces_non_boolean_no_log(self) -> None:
+        """Verifies non-literal no_log values are replaced with true."""
+        content = textwrap.dedent("""\
+        - name: Create database user
+          community.mysql.mysql_user:
+            name: app
+            password: "{{ db_password }}"
+          no_log: "{{ hide_logs }}"
+        """)
+        result = _apply_node(fix_no_log, content, {"rule_id": "L047", "line": 1})
+        assert result.applied is True
+        assert "no_log: true" in result.content or "no_log: True" in result.content
 
 
 class TestL022Pipefail:

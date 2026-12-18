@@ -761,6 +761,8 @@ class GraphBuilder:
 
         line_start, line_end = _extract_lines(task)
         options = _safe_dict(getattr(task, "options", {}))
+        no_log_raw = options.get("no_log")
+        no_log = no_log_raw if isinstance(no_log_raw, bool) else None
 
         node = ContentNode(
             identity=identity,
@@ -774,6 +776,7 @@ class GraphBuilder:
             collections_in_play=[str(name) for name in (getattr(task, "collections_in_play", []) or [])],
             notify=_as_str_list(options.get("notify")),
             listen=_as_str_list(options.get("listen")),
+            no_log=no_log,
             yaml_lines=getattr(task, "yaml_lines", "") or "",
             indent_depth=_detect_indent(getattr(task, "yaml_lines", "") or ""),
             scope=scope,

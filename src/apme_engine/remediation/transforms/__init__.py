@@ -18,6 +18,7 @@ from apme_engine.remediation.transforms.L022_pipefail import fix_pipefail
 from apme_engine.remediation.transforms.L025_name_casing import fix_name_casing
 from apme_engine.remediation.transforms.L043_bare_vars import fix_bare_vars
 from apme_engine.remediation.transforms.L046_no_free_form import fix_free_form
+from apme_engine.remediation.transforms.L047_no_log import fix_no_log
 from apme_engine.remediation.transforms.L084_subtask_prefix import fix_subtask_prefix
 from apme_engine.remediation.transforms.M001_fqcn import fix_fqcn
 from apme_engine.remediation.transforms.M006_become_unreachable import fix_become_unreachable
@@ -48,6 +49,7 @@ def build_default_registry() -> TransformRegistry:
     reg.register("L025", node=fix_name_casing)
     reg.register("L043", node=fix_bare_vars)
     reg.register("L046", node=fix_free_form)
+    reg.register("L047", node=fix_no_log)
 
     reg.register("L020", node=fix_octal_mode)
 

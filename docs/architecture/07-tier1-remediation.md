@@ -51,16 +51,24 @@ to node-level transform functions:
 
 ```python
 NodeTransformFn = Callable[[CommentedMap, ViolationDict], bool]
+ContextNodeTransformFn = Callable[[CommentedMap, ViolationDict, TransformEditContext], bool]
+NodeTransformCallable = NodeTransformFn | ContextNodeTransformFn
 ```
 
 Each transform receives a `ruamel.yaml` `CommentedMap` (the parsed task/block)
 and the violation dict. It modifies the map in-place and returns `True` if a
 change was made. Transforms preserve YAML comments because they operate on
-`ruamel.yaml` objects, not raw strings.
+`ruamel.yaml` objects, not raw strings. Transforms that need sibling context
+(such as L025 updating `notify` references) may optionally accept a third
+`TransformEditContext` parameter; staged sibling edits commit only when the
+transform succeeds, each transform's coupled edits are approved/rejected as
+one unit, and independent transforms sharing a side-effect node stay
+separately reviewable. Owner proposals include each coupled node's diff and
+file path for review.
 
 `src/apme_engine/remediation/transforms/__init__.py` —
-`build_default_registry()` registers all built-in transforms (L007–L046,
-M001–M009, etc.).
+`build_default_registry()` registers the built-in transforms defined under
+`src/apme_engine/remediation/transforms/`.
 
 ## ContentGraph.apply_transform()
 
@@ -73,7 +81,18 @@ is applied:
 3. The modified map is dumped back to YAML text.
 4. `node.update_from_yaml()` stores the new text and updates the content
    hash.
-5. The node is added to the graph's dirty set.
+5. For context-aware transforms, staged related-node edits are committed
+   through the `TransformEditContext`; their replayable edit snapshots and
+   those nodes are added to the dirty set so coupled decisions stay atomic
+   without approving unrelated edits on the same nodes.
+6. The node is added to the graph's dirty set.
+
+When a task fragment references a YAML anchor defined outside the fragment
+(for example a merge key whose anchor lives in play `vars`), the fragment
+cannot be parsed standalone. `apply_transform()` parses a sanitized copy to
+run the transform, then splices supported top-level scalar edits into the
+original text so anchors and merge keys stay intact, and updates the matching
+node fields directly.
 
 ## Convergence Loop
 
@@ -171,7 +190,7 @@ supporting both the approval flow and step-by-step diff generation.
 | `src/apme_engine/remediation/partition.py` | `partition_violations()`, `classify_violation()` |
 | `src/apme_engine/remediation/registry.py` | `TransformRegistry`, `NodeTransformFn` |
 | `src/apme_engine/remediation/transforms/` | Built-in transform implementations |
-| `src/apme_engine/engine/content_graph.py` | `ContentGraph.apply_transform()`, `ContentNode` |
+| `src/apme_engine/graph/content_graph.py` | `ContentGraph.apply_transform()`, `ContentNode` |
 | `src/apme_engine/daemon/engine_server.py` | `_session_graph_remediate()`, `_rescan_bridge()` |
 
 ## Related ADRs

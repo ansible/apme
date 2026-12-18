@@ -2797,7 +2797,25 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
             )
 
             summaries = getattr(tnp, "violation_summaries", None) or []
-            explanation = "\n".join(str(s) for s in summaries if s) if summaries else f"Deterministic fix for {rule_id}"
+            explanation_lines = [str(s) for s in summaries if s]
+            diff_parts = [diff_hunk] if diff_hunk else []
+            coupled_changes = getattr(tnp, "coupled_changes", None) or []
+            for change in coupled_changes:
+                change_before, change_after, change_diff = EngineServicer._normalized_proposal_yaml_pair(
+                    str(getattr(change, "before_yaml", "")),
+                    str(getattr(change, "after_yaml", "")),
+                    fromfile=f"a/{getattr(change, 'file_path', '')}",
+                    tofile=f"b/{getattr(change, 'file_path', '')} (Tier 1 coupled)",
+                )
+                if change_before == change_after and not change_diff:
+                    continue
+                if change_diff:
+                    diff_parts.append(change_diff)
+                change_path = str(getattr(change, "file_path", "") or "")
+                change_node = str(getattr(change, "node_id", "") or "")
+                explanation_lines.append(f"Coupled change in {change_path} ({change_node})")
+            diff_hunk = "".join(diff_parts)
+            explanation = "\n".join(explanation_lines) if explanation_lines else f"Deterministic fix for {rule_id}"
             proposals.append(
                 Proposal(
                     id=f"t1-{idx:04d}",
@@ -3329,11 +3347,11 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
         Yields:
             SessionEvent: Session events for the Gate 2 finish.
         """
-        _reject_unapproved_graph_progress(graph)
         originals = session.graph_originals or {}
         from apme_engine.remediation.graph_engine import splice_modifications  # noqa: PLC0415
 
         try:
+            _reject_unapproved_graph_progress(graph)
             patches = splice_modifications(graph, originals)
         except SpliceConflictError as exc:
             yield SessionEvent(error=SessionError(code="remediation_failed", message=str(exc)))

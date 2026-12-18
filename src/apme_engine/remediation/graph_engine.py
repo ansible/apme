@@ -36,7 +36,14 @@ from ruamel.yaml.events import (
 from apme_engine.argspec_coverage import decode_argspec_coverage
 from apme_engine.engine.models import ViolationDict
 from apme_engine.engine.yaml_utils import FormattedYAML
-from apme_engine.graph.content_graph import ContentGraph
+from apme_engine.graph.content_graph import (
+    ContentGraph,
+    CoupledNodeChange,
+    TransformNodeEdit,
+)
+from apme_engine.graph.content_graph import (
+    SpliceConflictError as SpliceConflictError,
+)
 from apme_engine.graph.rule_base import GraphRule
 from apme_engine.graph.scanner import (
     expand_dirty_node_ids,
@@ -200,6 +207,8 @@ class Tier1NodeProposal:
         line_start: Starting line in the original source file (0 if unknown).
         line_end: Ending line in the original source file (0 if unknown).
         node_type: ContentGraph NodeType value (task, block, play, …).
+        coupled_changes: Side-effect node edits written atomically with this
+            owner proposal.
     """
 
     node_id: str
@@ -211,6 +220,7 @@ class Tier1NodeProposal:
     line_start: int = 0
     line_end: int = 0
     node_type: str = ""
+    coupled_changes: list[CoupledNodeChange] = field(default_factory=list)
 
 
 class GraphRemediationEngine:
@@ -529,6 +539,7 @@ class GraphRemediationEngine:
 
         if not interactive:
             graph.approve_pending(source_filter="deterministic")
+            graph.prune_transform_groups()
 
         return self._build_fix_report(
             graph,
@@ -863,6 +874,12 @@ class GraphRemediationEngine:
             if not applied:
                 logger.debug("AI apply_yaml was a no-op for node %s", node_id)
                 continue
+            graph.register_transform_edits(
+                node_id,
+                {node_id: TransformNodeEdit(before_yaml, node.yaml_lines)},
+                source="ai",
+                depends_on_ai=False,
+            )
             proposed_node_ids.add(node_id)
             node.record_state(pass_num, "transformed", source="ai")
 
@@ -995,10 +1012,6 @@ class GraphRemediationEngine:
 
         graph.clear_dirty()
         return new_violations
-
-
-class SpliceConflictError(ValueError):
-    """Independent graph edits conflict when assembled against their source baseline."""
 
 
 _LineRoles = frozenset[tuple[str, ...]]
@@ -1567,10 +1580,21 @@ def collect_tier1_proposals(graph: ContentGraph) -> list[Tier1NodeProposal]:
         has_pending_det = any((not entry.approved) and entry.source == "deterministic" for entry in prog)
         if not has_pending_det:
             continue
-        # Baseline = last approved snapshot, else first entry.
-        baseline = next((s for s in reversed(prog) if s.approved), prog[0])
-        after = prog[-1]
-        if baseline.content_hash == after.content_hash:
+        owned_groups = graph.transform_groups_for_owner(node.node_id)
+        owned_ids = {group.group_id for group in owned_groups if node.node_id in group.edits}
+        if owned_ids:
+            chosen = [group for group in owned_groups if group.group_id in owned_ids]
+            before_yaml = chosen[0].edits[node.node_id].before_yaml
+            try:
+                replayed = graph.replay_transform_groups(node.node_id, owned_ids)
+            except SpliceConflictError:
+                replayed = chosen[-1].edits[node.node_id].after_yaml
+            after_yaml = replayed if replayed is not None else before_yaml
+        else:
+            baseline = next((s for s in reversed(prog) if s.approved), prog[0])
+            before_yaml = baseline.yaml_lines
+            after_yaml = prog[-1].yaml_lines
+        if before_yaml == after_yaml:
             continue
         rule_ids: list[str] = []
         seen: set[str] = set()
@@ -1591,17 +1615,27 @@ def collect_tier1_proposals(graph: ContentGraph) -> list[Tier1NodeProposal]:
                     violation_summaries.append(f"[{rid}]: {msg}")
                 else:
                     violation_summaries.append(msg)
+        is_side_effect_only = (
+            not rule_ids
+            and not owned_groups
+            and any(group.owner_id != node.node_id for group in graph.transform_groups_containing(node.node_id))
+        )
+        if is_side_effect_only:
+            # Deterministic side-effect-only node coupled to an owning
+            # proposal; its diff is shown in that owner's proposal.
+            continue
         proposals.append(
             Tier1NodeProposal(
                 node_id=node.node_id,
                 file_path=node.file_path,
-                before_yaml=baseline.yaml_lines,
-                after_yaml=after.yaml_lines,
+                before_yaml=before_yaml,
+                after_yaml=after_yaml,
                 rule_ids=rule_ids,
                 violation_summaries=violation_summaries,
                 line_start=node.line_start,
                 line_end=node.line_end,
                 node_type=node.node_type.value,
+                coupled_changes=list(graph.coupled_changes_for_owner(node.node_id)),
             )
         )
     return proposals

@@ -9,15 +9,15 @@ Analysis of default remediation routing for all rules. Regenerate with:
 
 | Tier | Count | % of 167 |
 |------|-------|--------|
-| Tier 1 — auto (has transform) | 25 | 15% |
-| Tier 2 — AI (task/block, no fixer) | 71 | 43% |
+| Tier 1 — auto (has transform) | 26 | 16% |
+| Tier 2 — AI (task/block, no fixer) | 70 | 42% |
 | Tier 3 — manual | 71 | 43% |
 
 ### Promotion potential
 
-- **26** Tier 2 rules could likely move to Tier 1 (mechanical transforms)
+- **25** Tier 2 rules could likely move to Tier 1 (mechanical transforms)
 - **9** Tier 3 rules have mechanical fixes blocked by scope
-- **71 - 26 = 45** Tier 2 rules should stay AI (judgment/security)
+- **70 - 25 = 45** Tier 2 rules should stay AI (judgment/security)
 
 ### Tier 3 breakdown
 
@@ -32,7 +32,7 @@ Analysis of default remediation routing for all rules. Regenerate with:
 | play scope | 7 |
 | inventory scope | 4 |
 
-## Tier 1 — Auto (25 rules)
+## Tier 1 — Auto (26 rules)
 
 | Rule ID | Validator | Severity | Scope | Description |
 |---------|-----------|----------|-------|-------------|
@@ -53,6 +53,7 @@ Analysis of default remediation routing for all rules. Regenerate with:
 | L026 | Native | low | task | Tasks should use FQCN for modules. |
 | L043 | Native | low | task | Bare variable in with_* loop directive; use {{ var }}. |
 | L046 | Native | low | task | Avoid raw/command/shell without args key. |
+| L047 | Native | high | task | Set no_log for password-like parameters. |
 | L084 | Native | low | task | Task names in included sub-task files should use a prefix. |
 | M001 | Ansible | high | task | FQCN resolution — module resolved to a different canonical name. |
 | M002 | Ansible | high | task | Deprecated module — module has deprecation metadata. |
@@ -62,14 +63,13 @@ Analysis of default remediation routing for all rules. Regenerate with:
 | M008 | OPA | high | task | Bare include is removed in 2.19+; use include_tasks or import_tasks. |
 | M009 | OPA | high | task | with_* loops are deprecated; use loop instead. |
 
-## Tier 2 — AI (71 rules)
+## Tier 2 — AI (70 rules)
 
 ### Could move to Tier 1 auto
 
 | Rule ID | Severity | Scope | Proposed transform |
 |---------|----------|-------|-------------------|
 | L024 | low | task | Add generated task name |
-| L047 | high | task | Add no_log: true |
 | L049 | low | task | Rename loop var to item_ prefix |
 | L050 | low | task | Rename variable to lowercase_underscore |
 | L051 | low | task | Normalize Jinja spacing |
