@@ -42,6 +42,11 @@ def diagnostic_discriminator(violation: Mapping[str, object]) -> str:
         Stable diagnostic digest, or an empty legacy discriminator.
     """
     rule_id = normalize_rule_id(str(violation.get("rule_id", "")))
+    if rule_id in {"R901", "R902"}:
+        source = str(violation.get("source") or "")
+        message = str(violation.get("message") or "")
+        infra_identity = json.dumps([source, message], ensure_ascii=False)
+        return hashlib.sha256(infra_identity.encode("utf-8")).hexdigest()
     if rule_id == "M040":
         return str(violation.get("path") or "")
     if rule_id in {"L115", "L116", "L117", "L118", "L119"}:

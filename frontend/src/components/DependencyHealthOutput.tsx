@@ -12,9 +12,10 @@ import { RuleId } from './RuleId';
 import type { ViolationDetail } from '../types/api';
 
 const DEP_HEALTH_SOURCES = new Set(['collection_health', 'dep_audit']);
+const INFRASTRUCTURE_RULES = new Set(['R901', 'R902']);
 
 export function isDepHealthViolation(v: ViolationDetail): boolean {
-  return DEP_HEALTH_SOURCES.has(v.validator_source ?? '');
+  return DEP_HEALTH_SOURCES.has(v.validator_source ?? '') && !INFRASTRUCTURE_RULES.has(v.rule_id);
 }
 
 interface DependencyHealthOutputProps {

@@ -13,6 +13,7 @@ import pytest
 
 from apme_engine.validators.dep_audit.auditor import (
     RULE_ID_CVE,
+    DepAuditScannerError,
     _convert_findings,
     _find_site_packages,
     pip_audit_available,
@@ -137,23 +138,110 @@ class TestRunPipAudit:
     """Tests for the pip-audit subprocess runner."""
 
     def test_no_site_packages(self, tmp_path: Path) -> None:
-        """Returns empty list when venv has no site-packages.
+        """Missing site-packages is surfaced as a scanner failure.
 
         Args:
             tmp_path: Pytest temporary directory fixture.
         """
-        assert run_pip_audit(tmp_path) == []
+        with pytest.raises(DepAuditScannerError, match="site-packages"):
+            run_pip_audit(tmp_path)
 
     def test_subprocess_not_found(self, tmp_path: Path) -> None:
-        """Returns empty list when pip-audit binary is missing.
+        """Missing pip-audit binary is surfaced as a scanner failure.
 
         Args:
             tmp_path: Pytest temporary directory fixture.
         """
         sp = tmp_path / "lib" / "python3.12" / "site-packages"
         sp.mkdir(parents=True)
-        with patch("apme_engine.validators.dep_audit.auditor.subprocess.run", side_effect=FileNotFoundError):
-            assert run_pip_audit(tmp_path) == []
+        with (
+            patch("apme_engine.validators.dep_audit.auditor.subprocess.run", side_effect=FileNotFoundError),
+            pytest.raises(DepAuditScannerError, match="binary not found"),
+        ):
+            run_pip_audit(tmp_path)
+
+    def test_timeout_raises(self, tmp_path: Path) -> None:
+        """pip-audit timeout is surfaced as a scanner failure.
+
+        Args:
+            tmp_path: Pytest temporary directory fixture.
+        """
+        sp = tmp_path / "lib" / "python3.12" / "site-packages"
+        sp.mkdir(parents=True)
+        with (
+            patch(
+                "apme_engine.validators.dep_audit.auditor.subprocess.run",
+                side_effect=subprocess.TimeoutExpired("pip-audit", 120),
+            ),
+            pytest.raises(DepAuditScannerError, match="timed out"),
+        ):
+            run_pip_audit(tmp_path)
+
+    def test_unexpected_exit_raises(self, tmp_path: Path) -> None:
+        """Unexpected pip-audit exit is surfaced as a scanner failure.
+
+        Args:
+            tmp_path: Pytest temporary directory fixture.
+        """
+        sp = tmp_path / "lib" / "python3.12" / "site-packages"
+        sp.mkdir(parents=True)
+        mock_result = MagicMock(returncode=2, stdout="", stderr="boom")
+        with (
+            patch("apme_engine.validators.dep_audit.auditor.subprocess.run", return_value=mock_result),
+            pytest.raises(DepAuditScannerError, match="exited 2"),
+        ):
+            run_pip_audit(tmp_path)
+
+    def test_invalid_json_raises(self, tmp_path: Path) -> None:
+        """Malformed pip-audit JSON is surfaced as a scanner failure.
+
+        Args:
+            tmp_path: Pytest temporary directory fixture.
+        """
+        sp = tmp_path / "lib" / "python3.12" / "site-packages"
+        sp.mkdir(parents=True)
+        mock_result = MagicMock(returncode=0, stdout="{not json", stderr="")
+        with (
+            patch("apme_engine.validators.dep_audit.auditor.subprocess.run", return_value=mock_result),
+            pytest.raises(DepAuditScannerError, match="parse error"),
+        ):
+            run_pip_audit(tmp_path)
+
+    def test_nonzero_empty_output_raises(self, tmp_path: Path) -> None:
+        """Return code 1 with no output is surfaced as a scanner failure.
+
+        Args:
+            tmp_path: Pytest temporary directory fixture.
+        """
+        sp = tmp_path / "lib" / "python3.12" / "site-packages"
+        sp.mkdir(parents=True)
+        mock_result = MagicMock(returncode=1, stdout="", stderr="")
+        with (
+            patch("apme_engine.validators.dep_audit.auditor.subprocess.run", return_value=mock_result),
+            pytest.raises(DepAuditScannerError, match="no output"),
+        ):
+            run_pip_audit(tmp_path)
+
+    def test_unexpected_schema_raises(self, tmp_path: Path) -> None:
+        """Valid JSON with an unexpected schema is surfaced as a scanner failure.
+
+        Args:
+            tmp_path: Pytest temporary directory fixture.
+        """
+        sp = tmp_path / "lib" / "python3.12" / "site-packages"
+        sp.mkdir(parents=True)
+        mock_result = MagicMock(returncode=0, stdout="[]", stderr="")
+        with (
+            patch("apme_engine.validators.dep_audit.auditor.subprocess.run", return_value=mock_result),
+            pytest.raises(DepAuditScannerError, match="expected dependencies"),
+        ):
+            run_pip_audit(tmp_path)
+        mock_result = MagicMock(returncode=0, stdout='{"dependencies": "not-a-list"}', stderr="")
+        with (
+            patch("apme_engine.validators.dep_audit.auditor.subprocess.run", return_value=mock_result),
+            pytest.raises(DepAuditScannerError, match="expected dependencies"),
+        ):
+            run_pip_audit(tmp_path)
 
     def test_successful_audit(self, tmp_path: Path) -> None:
         """Parses pip-audit JSON output into violations.
@@ -244,6 +332,29 @@ class TestDepAuditServicer:
         assert resp.violations[0].rule_id == "R200"  # type: ignore[attr-defined]
         assert resp.HasField("diagnostics")  # type: ignore[attr-defined]
         assert resp.diagnostics.validator_name == "dep_audit"  # type: ignore[attr-defined]
+
+    async def test_validate_scanner_failure_returns_infra_violation(self) -> None:
+        """A pip-audit scanner failure is returned as R902, not a clean scan."""
+        from apme.v1.validate_pb2 import ValidateRequest
+        from apme_engine.daemon.dep_audit_server import DepAuditValidatorServicer
+        from apme_engine.daemon.validator_errors import PUBLIC_VALIDATOR_ERROR, RULE_VALIDATOR_FAILURE
+
+        servicer = DepAuditValidatorServicer()
+        request = ValidateRequest(request_id="test-fail", venv_path="/tmp/fakevenv")
+        ctx = MagicMock()
+
+        with patch(
+            "apme_engine.daemon.dep_audit_server._run_audit",
+            side_effect=DepAuditScannerError("pip-audit timed out after 120s"),
+        ):
+            resp = await servicer.Validate(request, ctx)
+
+        assert len(resp.violations) == 1  # type: ignore[attr-defined]
+        assert resp.violations[0].rule_id == RULE_VALIDATOR_FAILURE  # type: ignore[attr-defined]
+        assert resp.violations[0].source == "dep_audit"  # type: ignore[attr-defined]
+        assert resp.violations[0].message == PUBLIC_VALIDATOR_ERROR  # type: ignore[attr-defined]
+        assert "timed out" not in resp.violations[0].message  # type: ignore[attr-defined]
+        assert resp.request_id == "test-fail"  # type: ignore[attr-defined]
 
     async def test_health_available(self) -> None:
         """Health returns ok when pip-audit is available."""

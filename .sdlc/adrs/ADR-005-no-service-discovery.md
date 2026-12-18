@@ -45,7 +45,8 @@ No etcd, no registration, no heartbeats.
 - Within a single pod, the service set is known at deploy time from the pod YAML
 - etcd adds operational complexity (Raft cluster, persistence, health monitoring) for a problem that doesn't exist — there's no dynamic service topology
 - **Required** engine-core services (Engine, Native, OPA, Ansible, Galaxy Proxy) must be configured; scans fail if any required dependency is missing or unhealthy
-- **Optional** validators (Gitleaks, Collection Health, Dep Audit) may be omitted — Engine skips unset addresses with graceful degradation
+- **Optional** validators (Gitleaks, Collection Health, Dep Audit) may be omitted — Engine skips unset addresses; configured optional validator RPC or scanner failures surface as `R902` infrastructure violations while the scan continues (graceful degradation is visible, not a clean result)
+- **Transport failures** (`GraphTransportError`, such as an input that cannot be encoded or exceeds transport limits) abort the scan for required and optional validators alike; they are excluded from optional-validator graceful degradation because the complete assessment request could not be dispatched
 
 ## Consequences
 
@@ -77,3 +78,10 @@ No etcd, no registration, no heartbeats.
 - ADR-004: Podman pod deployment
 - ADR-012: Scale pods, not services
 - ADR-048: Pod-internal admin endpoints rely on network isolation — depends on fixed localhost:port assumption established here
+
+## Revision History
+
+| Date | Author | Change |
+|------|--------|--------|
+| 2026-12-16 | Agent | Clarified configured optional validator failures surface as visible R902 violations without aborting scans |
+| 2026-12-17 | Agent | Excluded transport failures (`GraphTransportError`) from optional-validator graceful degradation so they abort the scan for required and optional validators |

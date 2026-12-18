@@ -21,6 +21,10 @@ PIP_AUDIT_BIN = "pip-audit"
 RULE_ID_CVE = "R200"
 
 
+class DepAuditScannerError(RuntimeError):
+    """pip-audit execution or output parsing failed."""
+
+
 def pip_audit_available() -> tuple[bool, str]:
     """Check whether pip-audit is on PATH.
 
@@ -75,11 +79,16 @@ def run_pip_audit(
 
     Returns:
         List of ViolationDicts, one per vulnerability found.
+
+    Raises:
+        DepAuditScannerError: If the binary is missing, times out, exits
+            unexpectedly, or emits invalid JSON.
     """
     site_packages = _find_site_packages(venv_dir)
     if site_packages is None:
-        logger.warning("No site-packages found in %s", venv_dir)
-        return []
+        message = "no site-packages found in session venv"
+        logger.warning("%s", message)
+        raise DepAuditScannerError(message)
 
     cmd = [
         PIP_AUDIT_BIN,
@@ -93,25 +102,38 @@ def run_pip_audit(
 
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
-    except FileNotFoundError:
-        logger.warning("pip-audit binary not found; skipping Python CVE audit")
-        return []
-    except subprocess.TimeoutExpired:
-        logger.warning("pip-audit timed out after %ds", timeout)
-        return []
+    except FileNotFoundError as exc:
+        message = "pip-audit binary not found"
+        logger.warning("%s", message)
+        raise DepAuditScannerError(message) from exc
+    except subprocess.TimeoutExpired as exc:
+        message = f"pip-audit timed out after {timeout}s"
+        logger.warning("%s", message)
+        raise DepAuditScannerError(message) from exc
+
+    if proc.returncode not in (0, 1):
+        message = f"pip-audit exited {proc.returncode}"
+        logger.warning("%s", message)
+        raise DepAuditScannerError(message)
 
     stdout = proc.stdout.strip()
     if not stdout:
         if proc.returncode == 0:
             return []
-        logger.warning("pip-audit exited %d with no output: %s", proc.returncode, proc.stderr[:500])
-        return []
+        message = f"pip-audit exited {proc.returncode} with no output"
+        logger.warning("%s", message)
+        raise DepAuditScannerError(message)
 
     try:
         data = json.loads(stdout)
     except json.JSONDecodeError as exc:
-        logger.warning("pip-audit JSON parse error: %s", exc)
-        return []
+        message = f"pip-audit JSON parse error: {type(exc).__name__}"
+        logger.warning("%s", message)
+        raise DepAuditScannerError(message) from exc
+    if not isinstance(data, dict) or not isinstance(data.get("dependencies"), list):
+        message = "pip-audit JSON parse error: expected dependencies array"
+        logger.warning("%s", message)
+        raise DepAuditScannerError(message)
 
     return _convert_findings(data)
 

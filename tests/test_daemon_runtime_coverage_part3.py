@@ -494,8 +494,12 @@ def test_collection_health_run_scan_branches(tmp_path: Path, monkeypatch: pytest
     sessions.mkdir()
     monkeypatch.setattr(mod, "_SESSIONS_ROOT", sessions)
 
-    assert mod._run_scan("/etc/passwd", False) == []
-    assert mod._run_scan(str(sessions / "missing"), False) == []
+    from apme_engine.validators.collection_health.scanner import CollectionHealthScannerError
+
+    with pytest.raises(CollectionHealthScannerError, match="outside sessions root"):
+        mod._run_scan("/etc/passwd", False)
+    with pytest.raises(CollectionHealthScannerError, match="not a directory"):
+        mod._run_scan(str(sessions / "missing"), False)
 
     venv = sessions / "v1"
     venv.mkdir()
@@ -580,8 +584,12 @@ def test_dep_audit_run_audit_branches(tmp_path: Path, monkeypatch: pytest.Monkey
     sessions.mkdir()
     monkeypatch.setattr(mod, "_SESSIONS_ROOT", sessions)
 
-    assert mod._run_audit("/etc/passwd") == []
-    assert mod._run_audit(str(sessions / "missing")) == []
+    from apme_engine.validators.dep_audit.auditor import DepAuditScannerError
+
+    with pytest.raises(DepAuditScannerError, match="outside sessions root"):
+        mod._run_audit("/etc/passwd")
+    with pytest.raises(DepAuditScannerError, match="not a directory"):
+        mod._run_audit(str(sessions / "missing"))
 
     venv = sessions / "v1"
     venv.mkdir()

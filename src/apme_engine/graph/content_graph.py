@@ -893,6 +893,7 @@ class ContentGraph:
         status: str = "fixed",
         remaining_violations: list[ViolationDict] | None = None,
         unassessed_rule_ids: frozenset[str] = frozenset(),
+        deferred_sources: frozenset[str] = frozenset(),
     ) -> int:
         """Transition open violations when absent from a rescan.
 
@@ -917,6 +918,9 @@ class ContentGraph:
                 with the same rule ID; None retains rule-level reconciliation.
             unassessed_rule_ids: Rules that could not assess every invocation
                 context on this node, independent of visible findings.
+            deferred_sources: Validator ``source`` values whose findings must
+                remain open because that validator failed the rescan; ``"*"``
+                defers every source.
 
         Returns:
             Number of violations transitioned.
@@ -928,6 +932,9 @@ class ContentGraph:
         count = 0
         for record in node.violation_ledger.values():
             if record.status != "open":
+                continue
+            record_source = str(record.violation.get("source") or "")
+            if deferred_sources and ("*" in deferred_sources or record_source in deferred_sources):
                 continue
             rule_id = record.key[1]
             if rule_id in unassessed_rule_ids:

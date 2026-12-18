@@ -178,7 +178,7 @@ Engine calls all configured validators concurrently using `asyncio.gather()` wit
 
 **Total latency = max(validators)** instead of sum.
 
-Each validator is discovered by environment variable (`NATIVE_GRPC_ADDRESS`, `OPA_GRPC_ADDRESS`, `ANSIBLE_GRPC_ADDRESS`, `GITLEAKS_GRPC_ADDRESS`, `COLLECTION_HEALTH_GRPC_ADDRESS`, `DEP_AUDIT_GRPC_ADDRESS`). **Required** validators (Native, OPA, Ansible) must have their addresses set and healthy. **Optional** validators (Gitleaks, Collection Health, Dep Audit) may be omitted — Engine skips unset optional addresses with graceful degradation (no error, just fewer results). This still allows running a subset of optional validators during development or testing.
+Each validator is discovered by environment variable (`NATIVE_GRPC_ADDRESS`, `OPA_GRPC_ADDRESS`, `ANSIBLE_GRPC_ADDRESS`, `GITLEAKS_GRPC_ADDRESS`, `COLLECTION_HEALTH_GRPC_ADDRESS`, `DEP_AUDIT_GRPC_ADDRESS`). **Required** validators (Native, OPA, Ansible) must have their addresses set and healthy. **Optional** validators (Gitleaks, Collection Health, Dep Audit) may be omitted — Engine skips unset optional addresses. When configured and invoked, an optional validator RPC or scanner failure surfaces as an `R902` infrastructure violation while the scan continues, so failed coverage is never an empty clean result. This still allows running a subset of optional validators during development or testing.
 
 ---
 

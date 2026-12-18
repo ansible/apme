@@ -159,7 +159,7 @@ Engine ──────┼─► Ansible         ─── violations ──�
 
 **Wall-clock time = max(validators)** instead of sum.
 
-Each validator is discovered by environment variable (`NATIVE_GRPC_ADDRESS`, `OPA_GRPC_ADDRESS`, `ANSIBLE_GRPC_ADDRESS`, `GITLEAKS_GRPC_ADDRESS`, `COLLECTION_HEALTH_GRPC_ADDRESS`, `DEP_AUDIT_GRPC_ADDRESS`). **Required** validators (Native, OPA, Ansible) must have their addresses set and healthy; scans fail if any are missing. **Optional** validators (Gitleaks, Collection Health, Dep Audit) may be omitted — Engine skips unset optional addresses with graceful degradation.
+Each validator is discovered by environment variable (`NATIVE_GRPC_ADDRESS`, `OPA_GRPC_ADDRESS`, `ANSIBLE_GRPC_ADDRESS`, `GITLEAKS_GRPC_ADDRESS`, `COLLECTION_HEALTH_GRPC_ADDRESS`, `DEP_AUDIT_GRPC_ADDRESS`). **Required** validators (Native, OPA, Ansible) must have their addresses set and healthy; scans fail if any are missing. **Optional** validators (Gitleaks, Collection Health, Dep Audit) may be omitted — Engine skips unset optional addresses; configured failures surface as visible `R902` infrastructure violations while the scan continues.
 
 ---
 

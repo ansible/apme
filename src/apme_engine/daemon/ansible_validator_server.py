@@ -94,6 +94,7 @@ def _run_ansible_validate(
             err_viol = infra_violation(
                 "No session venv provided by Engine orchestrator",
                 rule_id=RULE_MISSING_VENV,
+                source="ansible",
             )
             return _AnsibleResult(
                 run_result=AnsibleRunResult(violations=[err_viol]),  # type: ignore[list-item]
@@ -119,7 +120,7 @@ def _run_ansible_validate(
         )
     except Exception as e:
         logger.exception("Ansible: error in blocking executor (req=%s): %s", req_id, e)
-        err_viol_exc = infra_violation(PUBLIC_VALIDATOR_ERROR)
+        err_viol_exc = infra_violation(PUBLIC_VALIDATOR_ERROR, source="ansible")
         return _AnsibleResult(
             run_result=AnsibleRunResult(violations=[err_viol_exc]),  # type: ignore[list-item]
             ansible_core_version=raw_version,
@@ -158,7 +159,7 @@ class AnsibleValidatorServicer(validate_pb2_grpc.ValidatorServicer):
                         hierarchy_payload = cast(YAMLDict, json.loads(request.hierarchy_payload))
                     except (json.JSONDecodeError, UnicodeDecodeError):
                         logger.warning("Ansible: failed to parse hierarchy_payload (req=%s)", req_id)
-                        return infra_error_response(req_id, sink.entries)
+                        return infra_error_response(req_id, sink.entries, source="ansible")
 
                 logger.info(
                     "Ansible: validate start (%d files, core=%s, req=%s)",
@@ -224,7 +225,7 @@ class AnsibleValidatorServicer(validate_pb2_grpc.ValidatorServicer):
                 )
             except Exception as e:
                 logger.exception("Ansible: unhandled error (req=%s): %s", req_id, e)
-                return infra_error_response(req_id, sink.entries)
+                return infra_error_response(req_id, sink.entries, source="ansible")
 
     async def ValidateStream(
         self,
@@ -245,21 +246,21 @@ class AnsibleValidatorServicer(validate_pb2_grpc.ValidatorServicer):
             async for chunk in request_iterator:
                 if len(serialized) + len(chunk.serialized_request_chunk) > _MAX_STREAMED_VALIDATE_REQUEST_BYTES:
                     logger.warning("Ansible: streamed validation request exceeded size limit")
-                    return infra_error_response("", [])
+                    return infra_error_response("", [], source="ansible")
                 serialized.extend(chunk.serialized_request_chunk)
         except Exception as exc:
             logger.warning("Ansible: failed while receiving streamed request: %s", exc)
-            return infra_error_response("", [])
+            return infra_error_response("", [], source="ansible")
 
         if not serialized:
-            return infra_error_response("", [])
+            return infra_error_response("", [], source="ansible")
 
         request = ValidateRequest()
         try:
             request.ParseFromString(bytes(serialized))
         except DecodeError:
             logger.warning("Ansible: received malformed streamed validation request")
-            return infra_error_response("", [])
+            return infra_error_response("", [], source="ansible")
         return await self.Validate(request, context)
 
     async def Health(

@@ -545,14 +545,14 @@ def _enrich_violations_from_graph(
             v["co_fixes"] = co_fixes  # type: ignore[assignment]
 
 
-def _unattached_key(violation: ViolationDict) -> tuple[str, str, object, str]:
+def _unattached_key(violation: ViolationDict) -> tuple[str, str, object, str, str]:
     """Identify one run-level finding for merge decisions.
 
     Args:
         violation: Finding without a source position or graph node.
 
     Returns:
-        Comparable identity for the finding's reported content.
+        Comparable identity for the finding's reported content and source.
     """
     line = violation.get("line")
     return (
@@ -560,23 +560,28 @@ def _unattached_key(violation: ViolationDict) -> tuple[str, str, object, str]:
         str(violation.get("file", "")),
         tuple(line) if isinstance(line, list) else line,
         str(violation.get("message", "")),
+        str(violation.get("source", "")),
     )
 
 
 def _extend_with_unattached(remaining: list[ViolationDict], session: SessionState) -> None:
     """Add retained run-level findings that no other source reproduces.
 
+    Includes initial unattached findings and rescan infrastructure failures
+    retained on the session across approval gates.
+
     Args:
         remaining: Report findings assembled from the ledger and file state.
-        session: Session retaining findings with neither a node nor a position.
+        session: Session retaining run-level findings.
     """
     present = {_unattached_key(item) for item in remaining}
-    for item in session.unattached_violations:
-        key = _unattached_key(item)
-        if key in present:
-            continue
-        present.add(key)
-        remaining.append(dict(item))
+    for retained in (session.unattached_violations, session.infrastructure_violations):
+        for item in retained:
+            key = _unattached_key(item)
+            if key in present:
+                continue
+            present.add(key)
+            remaining.append(dict(item))
 
 
 def _working_files_key(temp_dir: Path | None, path: str) -> str:

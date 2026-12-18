@@ -124,5 +124,5 @@ def compute_cache_schema(rule_ids: tuple[str, ...]) -> str:
     except Exception:
         engine_version = "0.0.0-dev"
 
-    raw = f"v2|{engine_version}|{'|'.join(rule_ids)}"
+    raw = f"v3|{engine_version}|{'|'.join(rule_ids)}"
     return hashlib.sha256(raw.encode()).hexdigest()[:16]

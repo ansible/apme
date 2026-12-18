@@ -183,7 +183,7 @@ class GitleaksValidatorServicer(validate_pb2_grpc.ValidatorServicer):
                 )
             except Exception:
                 logger.error("Gitleaks: unhandled error (req=%s): [REDACTED]", req_id)
-                return infra_error_response(req_id, sink.entries)
+                return infra_error_response(req_id, sink.entries, source="gitleaks")
 
     async def Health(
         self,

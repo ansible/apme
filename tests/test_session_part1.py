@@ -366,6 +366,7 @@ class TestSessionState:
         state.remaining_ai = [ViolationDict(rule_id="L001", message="x", path="a.yml")]
         state.remaining_manual = [ViolationDict(rule_id="L002", message="y", path="a.yml")]
         state.dep_health_violations = [ViolationDict(rule_id="R001", message="z", path="a.yml")]
+        state.infrastructure_violations = [ViolationDict(rule_id="R902", message="infra", source="gitleaks")]
         state.awaiting_tier1_gate = True
         state.awaiting_assess = True
         state.awaiting_ai_triage = True
@@ -398,6 +399,7 @@ class TestSessionState:
         assert state.remaining_ai == []
         assert state.remaining_manual == []
         assert state.dep_health_violations == []
+        assert state.infrastructure_violations == []
         assert state.awaiting_tier1_gate is False
         assert state.awaiting_assess is False
         assert state.awaiting_ai_triage is False

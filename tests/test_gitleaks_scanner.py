@@ -7,9 +7,12 @@ import json
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
+
 from apme_engine.engine.models import ViolationDict
 from apme_engine.validators.gitleaks.scanner import (
     RULE_PREFIX,
+    GitleaksScannerError,
     _build_rule_id,
     _build_stdin_payload,
     _convert_findings,
@@ -175,15 +178,17 @@ class TestRunGitleaks:
     """Tests for run_gitleaks subprocess wrapper."""
 
     def test_binary_not_found(self, tmp_path: Path) -> None:
-        """When gitleaks binary not found, returns empty list.
+        """When gitleaks binary is not found, scanning fails visibly.
 
         Args:
             tmp_path: Pytest temporary directory fixture.
 
         """
-        with patch("apme_engine.validators.gitleaks.scanner.GITLEAKS_BIN", "/nonexistent/gitleaks"):
-            result = run_gitleaks(tmp_path)
-        assert result == []
+        with (
+            patch("apme_engine.validators.gitleaks.scanner.GITLEAKS_BIN", "/nonexistent/gitleaks"),
+            pytest.raises(GitleaksScannerError, match="binary not found"),
+        ):
+            run_gitleaks(tmp_path)
 
     def test_successful_scan_no_findings(self, tmp_path: Path) -> None:
         """Successful scan with no findings returns empty list.
@@ -257,7 +262,7 @@ class TestRunGitleaks:
         assert result[0]["file"] == "vars.yml"
 
     def test_timeout_handled(self, tmp_path: Path) -> None:
-        """TimeoutExpired returns empty list.
+        """TimeoutExpired is surfaced as a scanner failure.
 
         Args:
             tmp_path: Pytest temporary directory fixture.
@@ -265,11 +270,49 @@ class TestRunGitleaks:
         """
         import subprocess as sp
 
-        with patch(
-            "apme_engine.validators.gitleaks.scanner.subprocess.run", side_effect=sp.TimeoutExpired("gitleaks", 120)
+        with (
+            patch(
+                "apme_engine.validators.gitleaks.scanner.subprocess.run",
+                side_effect=sp.TimeoutExpired("gitleaks", 120),
+            ),
+            pytest.raises(GitleaksScannerError, match="timed out"),
         ):
-            result = run_gitleaks(tmp_path)
-        assert result == []
+            run_gitleaks(tmp_path)
+
+    def test_unexpected_exit_raises(self, tmp_path: Path) -> None:
+        """Unexpected gitleaks exit code is surfaced as a scanner failure.
+
+        Args:
+            tmp_path: Pytest temporary directory fixture.
+
+        """
+        mock_proc = MagicMock(returncode=2, stderr="boom")
+        with (
+            patch("apme_engine.validators.gitleaks.scanner.subprocess.run", return_value=mock_proc),
+            pytest.raises(GitleaksScannerError, match="exited 2"),
+        ):
+            run_gitleaks(tmp_path)
+
+    def test_invalid_report_raises(self, tmp_path: Path) -> None:
+        """Malformed gitleaks JSON report is surfaced as a scanner failure.
+
+        Args:
+            tmp_path: Pytest temporary directory fixture.
+
+        """
+        report = tmp_path / "report.json"
+        mock_proc = MagicMock(returncode=0, stderr="")
+        with (
+            patch("apme_engine.validators.gitleaks.scanner.subprocess.run", return_value=mock_proc),
+            patch("apme_engine.validators.gitleaks.scanner.tempfile.NamedTemporaryFile") as mock_tmp,
+            pytest.raises(GitleaksScannerError, match="parse error"),
+        ):
+            mock_tmp.return_value.__enter__ = lambda s: s
+            mock_tmp.return_value.__exit__ = lambda s, *a: None
+            mock_tmp.return_value.name = str(report)
+            report.write_text("{not json")
+            run_gitleaks(tmp_path)
+        assert not report.exists()
 
 
 class TestGitleaksServicer:
@@ -285,6 +328,64 @@ class TestGitleaksServicer:
         resp = await servicer.Validate(request, None)  # type: ignore[arg-type]
         assert len(resp.violations) == 0  # type: ignore[attr-defined]
         assert resp.request_id == "gl-1"  # type: ignore[attr-defined]
+
+    async def test_validate_scanner_failure_returns_infra_violation(self) -> None:
+        """A gitleaks scanner failure is returned as R902, not a clean scan."""
+        from apme.v1 import common_pb2, validate_pb2
+        from apme_engine.daemon.gitleaks_validator_server import GitleaksValidatorServicer
+        from apme_engine.daemon.validator_errors import PUBLIC_VALIDATOR_ERROR, RULE_VALIDATOR_FAILURE
+
+        servicer = GitleaksValidatorServicer()
+        request = validate_pb2.ValidateRequest(
+            request_id="gl-fail",
+            files=[common_pb2.File(path="vars.yml", content=b"api_key: AKIAIOSFODNN7EXAMPLE\n")],
+        )
+        with patch(
+            "apme_engine.daemon.gitleaks_validator_server.run_gitleaks_nodes",
+            side_effect=GitleaksScannerError("gitleaks timed out after 120s"),
+        ):
+            resp = await servicer.Validate(request, None)  # type: ignore[arg-type]
+
+        assert len(resp.violations) == 1  # type: ignore[attr-defined]
+        assert resp.violations[0].rule_id == RULE_VALIDATOR_FAILURE  # type: ignore[attr-defined]
+        assert resp.violations[0].source == "gitleaks"  # type: ignore[attr-defined]
+        assert resp.violations[0].message == PUBLIC_VALIDATOR_ERROR  # type: ignore[attr-defined]
+        assert "timed out" not in resp.violations[0].message  # type: ignore[attr-defined]
+        assert resp.request_id == "gl-fail"  # type: ignore[attr-defined]
+
+    async def test_validate_clean_scan_returns_no_violations(self) -> None:
+        """A successful gitleaks run with no findings is a clean result."""
+        from apme.v1 import common_pb2, validate_pb2
+        from apme_engine.daemon.gitleaks_validator_server import GitleaksValidatorServicer
+
+        servicer = GitleaksValidatorServicer()
+        request = validate_pb2.ValidateRequest(
+            request_id="gl-clean",
+            files=[common_pb2.File(path="clean.yml", content=b"---\n- hosts: all\n")],
+        )
+        with patch("apme_engine.daemon.gitleaks_validator_server.run_gitleaks_nodes", return_value=[]):
+            resp = await servicer.Validate(request, None)  # type: ignore[arg-type]
+
+        assert len(resp.violations) == 0  # type: ignore[attr-defined]
+        assert resp.request_id == "gl-clean"  # type: ignore[attr-defined]
+
+    async def test_validate_scanner_failure_logs_do_not_leak_stderr(self) -> None:
+        """Scanner failure logs returned to clients omit raw subprocess stderr."""
+        from apme.v1 import common_pb2, validate_pb2
+        from apme_engine.daemon.gitleaks_validator_server import GitleaksValidatorServicer
+
+        servicer = GitleaksValidatorServicer()
+        request = validate_pb2.ValidateRequest(
+            request_id="gl-leak",
+            files=[common_pb2.File(path="vars.yml", content=b"api_key: AKIAIOSFODNN7EXAMPLE\n")],
+        )
+        mock_proc = MagicMock(returncode=2, stdout="", stderr="secret-stderr-detail")
+        with patch("apme_engine.validators.gitleaks.scanner.subprocess.run", return_value=mock_proc):
+            resp = await servicer.Validate(request, None)  # type: ignore[arg-type]
+
+        assert resp.violations[0].rule_id == "R902"  # type: ignore[attr-defined]
+        assert resp.violations[0].source == "gitleaks"  # type: ignore[attr-defined]
+        assert all("secret-stderr-detail" not in entry.message for entry in resp.logs)
 
     async def test_validate_with_files(self) -> None:
         """Validate with file content returns violations from gitleaks."""
@@ -562,10 +663,30 @@ class TestRunGitleaksNodes:
         assert run_gitleaks_nodes([]) == []
 
     def test_binary_not_found(self) -> None:
-        """Missing gitleaks binary returns empty list."""
-        with patch("apme_engine.validators.gitleaks.scanner.GITLEAKS_BIN", "/nonexistent/gitleaks"):
-            result = run_gitleaks_nodes([("n1", "secret: abc")])
-        assert result == []
+        """Missing gitleaks binary is surfaced as a scanner failure."""
+        with (
+            patch("apme_engine.validators.gitleaks.scanner.GITLEAKS_BIN", "/nonexistent/gitleaks"),
+            pytest.raises(GitleaksScannerError, match="binary not found"),
+        ):
+            run_gitleaks_nodes([("n1", "secret: abc")])
+
+    def test_malformed_stdout_raises(self) -> None:
+        """Malformed stdin-mode gitleaks output is surfaced as a scanner failure."""
+        mock_proc = MagicMock(returncode=0, stdout="{not json", stderr="")
+        with (
+            patch("apme_engine.validators.gitleaks.scanner.subprocess.run", return_value=mock_proc),
+            pytest.raises(GitleaksScannerError, match="parse error"),
+        ):
+            run_gitleaks_nodes([("n1", "secret: abc")])
+
+    def test_wrong_report_shape_raises(self) -> None:
+        """A non-object-array gitleaks report is surfaced as a scanner failure."""
+        mock_proc = MagicMock(returncode=0, stdout='["not-an-object"]', stderr="")
+        with (
+            patch("apme_engine.validators.gitleaks.scanner.subprocess.run", return_value=mock_proc),
+            pytest.raises(GitleaksScannerError, match="array of objects"),
+        ):
+            run_gitleaks_nodes([("n1", "secret: abc")])
 
     def test_findings_attributed_to_nodes(self) -> None:
         """Findings are correctly attributed to node_ids via delimiter lines."""

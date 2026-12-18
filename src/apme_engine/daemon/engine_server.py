@@ -125,6 +125,10 @@ from apme_engine.daemon.violation_convert import violation_dict_to_proto
 from apme_engine.engine.models import RemediationClass, ViolationDict
 from apme_engine.graph.content_graph import ContentGraph, ContentNode
 from apme_engine.graph.scanner import filter_noqa_violations, graph_rule_opt_in_from_rule_configs
+from apme_engine.infra_violation import (
+    attach_assessment_scope,
+    merge_infrastructure_violations,
+)
 from apme_engine.log_bridge import attach_collector
 from apme_engine.remediation.graph_engine import GraphFixReport, RescanResult, SpliceConflictError
 from apme_engine.rule_ids import normalize_rule_id
@@ -294,6 +298,51 @@ def _write_session_galaxy_cfg(
     except Exception:
         logger.exception("Failed to write session Galaxy config in %s", cfg_dir)
         return None
+
+
+_DEP_HEALTH_SOURCES = frozenset({"collection_health", "dep_audit"})
+_INFRASTRUCTURE_RULES = frozenset({"R901", "R902"})
+
+
+def _merge_session_infrastructure_violations(
+    session: SessionState,
+    violations: list[ViolationDict],
+    *,
+    assessed_sources: Sequence[str] = (),
+    assessed_scopes: Mapping[str, frozenset[str] | None] | None = None,
+) -> None:
+    """Reconcile retained rescan infrastructure failures across approval gates.
+
+    Args:
+        session: Active session retaining run-level findings.
+        violations: Infrastructure failures reported by the latest rescan.
+        assessed_sources: Validator names assessed by this rescan. Retained
+            entries for those sources are cleared when the assessment covers
+            the failed scope, while unassessed or partially assessed sources
+            keep their retained findings.
+        assessed_scopes: Per-source node IDs covered by this rescan. ``None``
+            treats every assessed source as a full-project assessment.
+    """
+    session.infrastructure_violations = merge_infrastructure_violations(
+        session.infrastructure_violations,
+        violations,
+        assessed_sources=assessed_sources,
+        assessed_scopes=assessed_scopes,
+    )
+
+
+def _is_dep_health_finding(violation: Mapping[str, object]) -> bool:
+    """Return whether a violation belongs in dependency-health summaries.
+
+    Args:
+        violation: Violation mapping from a scan or rescan.
+
+    Returns:
+        True for dependency-health findings, excluding validator infrastructure errors.
+    """
+    source = str(violation.get("source") or "")
+    rule_id = normalize_rule_id(str(violation.get("rule_id") or ""))
+    return source in _DEP_HEALTH_SOURCES and rule_id not in _INFRASTRUCTURE_RULES
 
 
 async def _refresh_session_file_violations(session: SessionState) -> None:
@@ -2139,10 +2188,14 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
                 RequiredValidatorDependencyError: If a required validator
                     (native, opa, ansible) is not configured or its RPC fails.
                 GraphTransportError: A validator's complete input cannot be transported.
+                asyncio.CancelledError: If a validator task is cancelled.
+                KeyboardInterrupt: If the process is interrupted during rescan.
+                SystemExit: If the process is asked to exit during rescan.
             """
             from apme_engine.argspec_coverage import ARGSPEC_COVERAGE_KEY, decode_argspec_coverage
 
             all_violations: list[ViolationDict] = []
+            infrastructure_violations: list[ViolationDict] = []
             # No response, old validators and malformed metadata cannot prove
             # argument findings fixed. Only Ansible can establish this coverage.
             unassessed = decode_argspec_coverage(None)
@@ -2159,27 +2212,76 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
                 scan_id=scan_id,
                 session=session,
             )
+            gitleaks_scope = frozenset(node.node_id for node in dirty_nodes if node.yaml_lines)
+            assessment_scopes: dict[str, frozenset[str] | None] = {
+                name: (gitleaks_scope if name == "gitleaks" else frozenset(dirty_ids)) for name in ext_names
+            }
             if ext_coros:
                 results = await asyncio.gather(*ext_coros, return_exceptions=True)
                 for name, result in zip(ext_names, results, strict=True):
                     if isinstance(result, BaseException):
+                        if isinstance(result, asyncio.CancelledError):
+                            raise asyncio.CancelledError from result
+                        if isinstance(result, KeyboardInterrupt):
+                            raise KeyboardInterrupt from result
+                        if isinstance(result, SystemExit):
+                            raise SystemExit from result
                         if isinstance(result, GraphTransportError):
                             raise GraphTransportError(str(result)) from result
                         if name in REQUIRED_VALIDATORS:
                             msg = f"Required validator {name} failed during rescan: {result}"
                             raise RequiredValidatorDependencyError(msg) from result
-                        logger.warning("Rescan: %s failed: %s", name, result)
+                        logger.warning(
+                            "Rescan: optional validator %s failed",
+                            name,
+                            exc_info=(type(result), result, result.__traceback__),
+                        )
+                        infrastructure_violations.append(
+                            attach_assessment_scope(
+                                engine_scan._optional_validator_failure_violation(name),
+                                assessment_scopes.get(name),
+                            )
+                        )
                         continue
                     if name in REQUIRED_VALIDATORS and result.error:
                         msg = f"Required validator {name} RPC failed during rescan: {result.error}"
                         raise RequiredValidatorDependencyError(msg)
-                    all_violations.extend(result.violations)
+                    if result.error:
+                        logger.error("Rescan: optional validator %s RPC failed: %s", name, result.error)
+                        infrastructure_violations.append(
+                            attach_assessment_scope(
+                                engine_scan._optional_validator_failure_violation(name),
+                                assessment_scopes.get(name),
+                            )
+                        )
+                    for violation in result.violations:
+                        if normalize_rule_id(str(violation.get("rule_id", ""))) in _INFRASTRUCTURE_RULES:
+                            infra = dict(violation)
+                            if not infra.get("source"):
+                                infra["source"] = name
+                            infrastructure_violations.append(
+                                attach_assessment_scope(infra, assessment_scopes.get(name))
+                            )
+                        else:
+                            all_violations.append(violation)
                     if name == "ansible":
                         metadata = result.diagnostics.metadata if result.diagnostics is not None else {}
                         unassessed = decode_argspec_coverage(metadata.get(ARGSPEC_COVERAGE_KEY))
 
             all_violations = _apply_rule_configs(all_violations, rule_configs or [])
-            return RescanResult(violations=filter_noqa_violations(all_violations, g), unassessed=unassessed)
+            _merge_session_infrastructure_violations(
+                session,
+                infrastructure_violations,
+                assessed_sources=ext_names,
+                assessed_scopes=assessment_scopes,
+            )
+            return RescanResult(
+                violations=filter_noqa_violations(all_violations, g),
+                unassessed=unassessed,
+                infrastructure_violations=infrastructure_violations,
+                assessed_sources=frozenset(ext_names),
+                assessed_scopes=assessment_scopes,
+            )
 
         return _rescan_bridge
 
@@ -2247,9 +2349,8 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
         # 1. Initial full-pipeline scan to get violations + graph
         initial_violations = await scan_fn(yaml_paths)
 
-        dep_health_sources = {"collection_health", "dep_audit"}
-        dep_health_violations = [v for v in initial_violations if str(v.get("source", "")) in dep_health_sources]
-        project_violations = [v for v in initial_violations if str(v.get("source", "")) not in dep_health_sources]
+        dep_health_violations = [v for v in initial_violations if _is_dep_health_finding(v)]
+        project_violations = [v for v in initial_violations if not _is_dep_health_finding(v)]
         initial_violations = project_violations
 
         graph = captured_graph[0]
@@ -2265,9 +2366,21 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
         session.file_violations = [dict(v) for v in initial_violations if _is_file_finding(v)]
         initial_violations = [v for v in initial_violations if not _is_file_finding(v)]
         # Findings that locate neither a source position nor a node describe the
-        # run itself (e.g. skipped checks). Neither the graph ledger nor a file
-        # rescan can reproduce them, so they are retained for every report.
-        session.unattached_violations = [dict(v) for v in initial_violations if not str(v.get("path", ""))]
+        # run itself. Infrastructure failures can be reassessed by a later
+        # validator rescan, while other unattached findings are retained for
+        # every report because neither the graph ledger nor a file rescan can
+        # reproduce them.
+        run_level_violations = [v for v in initial_violations if not str(v.get("path", ""))]
+        session.unattached_violations = [
+            dict(v)
+            for v in run_level_violations
+            if normalize_rule_id(str(v.get("rule_id", ""))) not in _INFRASTRUCTURE_RULES
+        ]
+        session.infrastructure_violations = [
+            dict(v)
+            for v in run_level_violations
+            if normalize_rule_id(str(v.get("rule_id", ""))) in _INFRASTRUCTURE_RULES
+        ]
         initial_violations = [v for v in initial_violations if str(v.get("path", ""))]
 
         loop = asyncio.get_running_loop()
@@ -2417,7 +2530,7 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
         remaining.extend(dict(v) for v in session.file_violations)
         _extend_with_unattached(remaining, session)
         add_classification_to_violations(remaining)
-        session.dep_health_violations = [dict(v) for v in remaining if str(v.get("source", "")) in dep_health_sources]
+        session.dep_health_violations = [dict(v) for v in remaining if _is_dep_health_finding(v)]
 
         from apme_engine.remediation.partition import count_by_remediation_class
 
@@ -2499,9 +2612,10 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
 
         # ADR-064: assess pause — emit findings, wait for BeginRemediate.
         if assess_pause:
-            _dep_sources = frozenset({"collection_health", "dep_audit"})
             finding_protos = [
-                v for v in list(remaining_protos) + list(fixed_protos) if (v.source or "") not in _dep_sources
+                v
+                for v in list(remaining_protos) + list(fixed_protos)
+                if not _is_dep_health_finding({"source": v.source, "rule_id": v.rule_id})
             ]
             session.awaiting_assess = True
             session.status = AWAITING_APPROVAL

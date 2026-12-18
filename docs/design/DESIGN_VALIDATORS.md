@@ -162,7 +162,12 @@ required. Native, OPA, and Ansible are discovered by environment variable
 via `APME_GALAXY_PROXY_URL`. Missing core addresses fail Engine readiness rather
 than silently reducing results. Optional validators (`GITLEAKS_GRPC_ADDRESS`,
 `COLLECTION_HEALTH_GRPC_ADDRESS`, `DEP_AUDIT_GRPC_ADDRESS`) are skipped when
-unset and start only with `include_optional=True` (or in the full pod).
+unset and start only with `include_optional=True` (or in the full pod); when
+configured, their RPC or scanner failures surface as `R902` infrastructure
+violations rather than empty clean results. Collection Health reports one
+`R902` per failed collection while preserving findings from collections that
+were assessed, and treats a missing curated rule or failed assessment as that
+collection's failure rather than caching it as clean.
 
 ---
 

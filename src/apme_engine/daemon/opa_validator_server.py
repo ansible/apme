@@ -77,7 +77,7 @@ class OpaValidatorServicer(validate_pb2_grpc.ValidatorServicer):
                         hierarchy_payload = json.loads(request.hierarchy_payload)
                     except (json.JSONDecodeError, UnicodeDecodeError):
                         logger.warning("OPA: failed to decode hierarchy_payload (req=%s)", req_id)
-                        return infra_error_response(req_id, sink.entries)
+                        return infra_error_response(req_id, sink.entries, source="opa")
 
                 ctx = contextvars.copy_context()
                 violations = await asyncio.get_event_loop().run_in_executor(
@@ -90,7 +90,7 @@ class OpaValidatorServicer(validate_pb2_grpc.ValidatorServicer):
                 logger.info("OPA: validate done (%.0fms, %d violations, req=%s)", total_ms, len(violations), req_id)
             except Exception:
                 logger.error("OPA: unhandled error (req=%s): [REDACTED]", req_id)
-                return infra_error_response(req_id, sink.entries)
+                return infra_error_response(req_id, sink.entries, source="opa")
 
             total_ms = (time.monotonic() - t0) * 1000
 

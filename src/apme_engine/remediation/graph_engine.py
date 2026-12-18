@@ -19,7 +19,7 @@ import difflib
 import inspect
 import logging
 from collections import defaultdict
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -44,6 +44,7 @@ from apme_engine.graph.scanner import (
     rescan_dirty,
     scan,
 )
+from apme_engine.infra_violation import merge_infrastructure_violations
 from apme_engine.remediation.ai_provider import AIProviderError
 from apme_engine.remediation.partition import is_ai_escalatable, partition_violations
 from apme_engine.remediation.registry import TransformRegistry
@@ -67,10 +68,23 @@ class RescanResult:
         violations: Findings after rule configuration and suppression.
         unassessed: Task IDs mapped to rules with incomplete assessment;
             ``*`` applies to every task when coverage is unavailable.
+        infrastructure_violations: Run-level R901/R902 failures from optional
+            validators that could not assess the rescan. Resolution is deferred
+            only for findings sourced from a validator that failed here.
+        assessed_sources: Validator names that completed assessment in this
+            rescan. Retained failures for these sources are cleared only when
+            the assessment covers the failed scope; sources omitted here keep
+            their retained failures.
+        assessed_scopes: Node IDs assessed successfully per validator source.
+            ``None`` for a source (or for the mapping itself) means a
+            full-project assessment.
     """
 
     violations: list[ViolationDict] = field(default_factory=list)
     unassessed: dict[str, frozenset[str]] = field(default_factory=lambda: decode_argspec_coverage(None))
+    infrastructure_violations: list[ViolationDict] = field(default_factory=list)
+    assessed_sources: frozenset[str] = frozenset()
+    assessed_scopes: Mapping[str, frozenset[str] | None] | None = None
 
 
 RescanFn = Callable[[ContentGraph, frozenset[str]], Awaitable[list[ViolationDict] | RescanResult]]
@@ -258,6 +272,7 @@ class GraphRemediationEngine:
         self._ai_provider = ai_provider
         self._ai_phase_start_cb = ai_phase_start_cb
         self._ai_error: str | None = None
+        self._infrastructure_violations: dict[tuple[str, str, str], ViolationDict] = {}
 
     def _progress(
         self,
@@ -587,6 +602,7 @@ class GraphRemediationEngine:
             The assembled fix report.
         """
         remaining = graph.query_violations(status="open")
+        # Infrastructure failures are run-level findings kept outside the node ledger.
         # Interactive Gate 1: count includes pending_review (awaiting ApprovalRequest;
         # not yet spliced/applied). Non-interactive path uses status "fixed" only.
         fixed_violations = graph.query_violations(status="fixed")
@@ -596,6 +612,7 @@ class GraphRemediationEngine:
         step_diffs = graph.collect_step_diffs()
         tier1_proposals = collect_tier1_proposals(graph) if interactive else []
 
+        remaining.extend(self._infrastructure_violations.values())
         return GraphFixReport(
             passes=passes,
             fixed=len(fixed_violations),
@@ -923,16 +940,37 @@ class GraphRemediationEngine:
         # built-in rescan expands internally as well — scanning only the raw
         # dirty set would resolve ancestors that were never re-evaluated.
         unassessed = decode_argspec_coverage(None)
+        infrastructure_violations: list[ViolationDict] = []
+        assessed_sources: frozenset[str] = frozenset()
+        assessed_scopes: Mapping[str, frozenset[str] | None] | None = None
         if self._rescan_fn is not None:
             result = await self._rescan_fn(graph, effective_dirty)
             if isinstance(result, RescanResult):
                 new_violations = result.violations
                 unassessed = result.unassessed
+                infrastructure_violations = result.infrastructure_violations
+                assessed_sources = result.assessed_sources
+                assessed_scopes = result.assessed_scopes
             else:
                 new_violations = result
         else:
             rescan_report = rescan_dirty(graph, self._rules, effective_dirty)
             new_violations = graph_report_to_violations(rescan_report)
+
+        merged_infrastructure = merge_infrastructure_violations(
+            list(self._infrastructure_violations.values()),
+            infrastructure_violations,
+            assessed_sources=assessed_sources,
+            assessed_scopes=assessed_scopes,
+        )
+        self._infrastructure_violations = {
+            (
+                str(violation.get("rule_id", "")),
+                str(violation.get("source", "")),
+                str(violation.get("message", "")),
+            ): violation
+            for violation in merged_infrastructure
+        }
 
         _record_violations(
             graph,
@@ -942,6 +980,7 @@ class GraphRemediationEngine:
             dirty_node_ids=effective_dirty,
         )
 
+        deferred_sources = frozenset(str(violation.get("source") or "*") for violation in infrastructure_violations)
         if resolve_fixed_by is not None:
             _resolve_dirty_violations(
                 graph,
@@ -951,6 +990,7 @@ class GraphRemediationEngine:
                 pass_number=pass_num,
                 status=resolve_status,
                 unassessed=unassessed,
+                deferred_sources=deferred_sources,
             )
 
         graph.clear_dirty()
@@ -1435,6 +1475,7 @@ def _resolve_dirty_violations(
     pass_number: int,
     status: str = "fixed",
     unassessed: dict[str, frozenset[str]] | None = None,
+    deferred_sources: frozenset[str] = frozenset(),
 ) -> None:
     """Resolve violations on dirty nodes based on rescan results.
 
@@ -1449,6 +1490,8 @@ def _resolve_dirty_violations(
         pass_number: Current convergence pass number.
         status: Target status (``"fixed"`` or ``"proposed"``).
         unassessed: Explicit node/rule coverage exclusions; ``*`` applies to all.
+        deferred_sources: Validator sources whose findings remain open; ``*``
+            defers every source.
     """
     remaining_by_node: dict[str, list[ViolationDict]] = defaultdict(list)
     for v in rescan_violations:
@@ -1470,6 +1513,7 @@ def _resolve_dirty_violations(
                 if unassessed is not None
                 else frozenset()
             ),
+            deferred_sources=deferred_sources,
         )
 
 

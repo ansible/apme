@@ -22,7 +22,7 @@ from apme_engine.daemon.validator_errors import infra_error_response
 from apme_engine.daemon.violation_convert import violation_dict_to_proto
 from apme_engine.engine.models import ViolationDict
 from apme_engine.log_bridge import attach_collector
-from apme_engine.validators.collection_health.scanner import scan_collections
+from apme_engine.validators.collection_health.scanner import CollectionHealthScannerError, scan_collections
 
 logger = logging.getLogger("apme.collection_health")
 
@@ -39,14 +39,17 @@ def _run_scan(venv_path: str, rescan: bool) -> list[ViolationDict]:
 
     Returns:
         List of violation dicts from collection scanning.
+
+    Raises:
+        CollectionHealthScannerError: If the venv path is invalid or scanning fails.
     """
     venv_dir = Path(venv_path).resolve()
     if not venv_dir.is_relative_to(_SESSIONS_ROOT.resolve()):
-        logger.warning("Collection health: venv_path outside sessions root: %s", venv_path)
-        return []
+        logger.warning("Collection health: venv_path outside sessions root")
+        raise CollectionHealthScannerError("venv_path outside sessions root")
     if not venv_dir.is_dir():
-        logger.warning("Collection health: venv_path not a directory: %s", venv_path)
-        return []
+        logger.warning("Collection health: venv_path not a directory")
+        raise CollectionHealthScannerError("venv_path not a directory")
     return scan_collections(venv_dir, rescan=rescan)
 
 
@@ -124,9 +127,9 @@ class CollectionHealthValidatorServicer(validate_pb2_grpc.ValidatorServicer):
                     diagnostics=diag,
                     logs=sink.entries,
                 )
-            except Exception as e:
-                logger.exception("Collection health: unhandled error (req=%s): %s", req_id, e)
-                return infra_error_response(req_id, sink.entries)
+            except Exception:
+                logger.exception("Collection health: unhandled error (req=%s)", req_id)
+                return infra_error_response(req_id, sink.entries, source="collection_health")
 
     async def Health(
         self,

@@ -185,6 +185,9 @@ class SessionState:
         unattached_violations: Findings that locate neither a source position
             nor a graph node, describing the run itself (e.g. skipped checks).
             No rescan can re-derive them, so they are retained verbatim.
+        infrastructure_violations: Run-level R901/R902 failures from validator
+            scans and rescans that must survive approval gates and final
+            reporting until the failed validator is reassessed successfully.
         pending_file_reassessment: Continuation after a failed or interrupted
             applied-file assessment, either completion or the AI gate.
         pending_file_patches: Applied patches awaiting temporary-file writes.
@@ -283,6 +286,7 @@ class SessionState:
     dep_health_violations: list[ViolationDict] = field(default_factory=list)
     file_violations: list[ViolationDict] = field(default_factory=list)
     unattached_violations: list[ViolationDict] = field(default_factory=list)
+    infrastructure_violations: list[ViolationDict] = field(default_factory=list)
     pending_file_reassessment: str = ""
     pending_file_patches: list[SplicedFilePatch] = field(default_factory=list)
     file_reassessment_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
@@ -455,6 +459,7 @@ class SessionState:
         self.dep_health_violations = []
         self.file_violations = []
         self.unattached_violations = []
+        self.infrastructure_violations = []
         self.pending_file_reassessment = ""
         self.pending_file_patches = []
         self.awaiting_tier1_gate = False

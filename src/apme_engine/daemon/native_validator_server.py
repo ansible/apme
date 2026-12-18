@@ -190,7 +190,7 @@ class NativeValidatorServicer(validate_pb2_grpc.ValidatorServicer):
                 )
             except Exception:
                 logger.error("Native: unhandled error (req=%s): [REDACTED]", req_id)
-                return infra_error_response(req_id, sink.entries)
+                return infra_error_response(req_id, sink.entries, source="native")
 
     async def ValidateStream(
         self,
@@ -210,19 +210,19 @@ class NativeValidatorServicer(validate_pb2_grpc.ValidatorServicer):
         try:
             async for chunk in request_iterator:
                 if len(serialized) + len(chunk.serialized_request_chunk) > _MAX_STREAMED_VALIDATE_REQUEST_BYTES:
-                    return infra_error_response("", [])
+                    return infra_error_response("", [], source="native")
                 serialized.extend(chunk.serialized_request_chunk)
         except Exception:
             logger.warning("Native: failed to receive streamed validation request", exc_info=True)
-            return infra_error_response("", [])
+            return infra_error_response("", [], source="native")
         if not serialized:
-            return infra_error_response("", [])
+            return infra_error_response("", [], source="native")
         try:
             request = await asyncio.get_running_loop().run_in_executor(
                 None, lambda: validate_pb2.ValidateRequest.FromString(bytes(serialized))
             )
         except DecodeError:
-            return infra_error_response("", [])
+            return infra_error_response("", [], source="native")
         return await self.Validate(request, context)
 
     async def Health(
