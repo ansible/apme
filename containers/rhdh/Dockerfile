@@ -1,7 +1,7 @@
 # Build the checkout's packages, then bake them into a pinned RHDH host.
 # No APME release or host Node installation is needed by tox -e build.
 ARG NODE_IMAGE=registry.access.redhat.com/ubi10/nodejs-24-minimal:10.2
-ARG RHDH_IMAGE=quay.io/rhdh-community/rhdh@sha256:be563de8b56deb0b7ccde68bfdff8d126de65229489c3883e836198f7504f45e
+ARG RHDH_IMAGE=quay.io/rhdh-community/rhdh@sha256:f11bc482c4d9271fc076c57c97ee224b1082e25df9fbb02e2a862da0cdf1b7a7
 
 FROM ${NODE_IMAGE} AS plugins
 USER root
@@ -29,7 +29,9 @@ COPY containers/rhdh/app-config.yaml containers/rhdh/app-config.yaml
 COPY containers/rhdh/dynamic-plugins.yaml dynamic-plugins.yaml
 COPY containers/rhdh/entrypoint.sh /entrypoint.sh
 # Install at image-build time. Startup needs no registry or package downloads.
+# Refresh the timestamps on unversioned federation files after installation.
 RUN ./install-dynamic-plugins.sh dynamic-plugins-root \
+    && find dynamic-plugins-root -type f \( -name mf-manifest.json -o -name mf-stats.json -o -name remoteEntry.js \) -exec touch {} + \
     && mkdir -p /etc/nginx/conf.d \
     && chmod -R a+rX local-plugins dynamic-plugins-root containers/rhdh \
     && chmod a+rx /entrypoint.sh \
