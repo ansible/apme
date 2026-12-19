@@ -23,10 +23,10 @@ TASK-004 feature coverage and TASK-005 actual-host acceptance.
 
 ## Implementation Notes
 
-Removed the legacy UI image directory, native frontend workspace/pages/vendor snapshot,
+Retired the legacy nginx SPA assets, native frontend workspace/pages/vendor snapshot,
 native-only tox/CI jobs and tests, and stale deployment/architecture references.
 Retained shared packages, Gateway data/identity/API, engine topology, CLI, and
-the RHDH/Backstage Local image.
+the RHDH/Backstage Local image at `containers/ui/`.
 
 ## Files to Create/Modify
 

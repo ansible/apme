@@ -116,7 +116,7 @@ def test_pr_ci_builds_rhdh_image_on_both_arches() -> None:
 
 def test_bootc_ui_origin_override_is_wired() -> None:
     """Bootc UI can use its VM origin through the shared runtime env override."""
-    entrypoint = (REPO_ROOT / "containers" / "rhdh" / "entrypoint.sh").read_text(encoding="utf-8")
+    entrypoint = (REPO_ROOT / "containers" / "ui" / "entrypoint.sh").read_text(encoding="utf-8")
     for key in (
         "APP_CONFIG_app_baseUrl",
         "APP_CONFIG_backend_baseUrl",
