@@ -31,9 +31,9 @@ locally-runnable tox environments; CI just calls them.
    pin. `tox-uv` is CI-only and is pinned in `ci/tox-requirements.txt` (#591).
 
 3. **No scattered version pinning.** Python version is in `pyproject.toml`
-   (`requires-python`). Native UI Node support is in `frontend/package.json`;
-   the shared Backstage/Portal package baseline is in root `package.json`
-   (`engines.node`, constrained to the tested host-compatible major).
+   (`requires-python`). The Backstage/RHDH and Portal package baseline is in
+   root `package.json` (`engines.node`, constrained to the tested host-compatible
+   major).
    Tool versions are managed in `.pre-commit-config.yaml`
    (ruff, mypy) and `pyproject.toml` (deps). Not in workflow YAML.
    Carve-out: CI installs `tox`/`tox-uv` with `uvx` from
@@ -52,12 +52,8 @@ locally-runnable tox environments; CI just calls them.
    in `ui-workflow-release.yml`, use `actions/setup-node`. Their tox
    environments run UI tests and package type checks, tests, builds, and smoke
    checks. The release job verifies both packed consumers and release-mode
-   package manifests before uploading artifacts. The current shared BUI `ui`
-   job reads the root `package.json` because its tox environments install the
-   root workspace; native UI jobs use `frontend/package.json`. The workspace,
-   Backstage, Portal, and release jobs also read the root manifest because
-   they install from the root. Each uses the engine range in the manifest for
-   the workspace it actually installs. Add jobs to this exception only when
+   package manifests before uploading artifacts. The UI, Backstage, Portal,
+   and release jobs read the root workspace manifest and its engine range. Add jobs to this exception only when
    they are introduced with `actions/setup-node`.
 
 5. **Pin actions to commit SHAs.** Mutable tags (`@v4`) allow upstream changes

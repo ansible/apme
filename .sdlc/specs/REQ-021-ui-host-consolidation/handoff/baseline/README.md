@@ -15,7 +15,7 @@ This is the Step 1 record for the [APME UI rollout plan](../APME-UI-rollout-plan
 | Reference Portal development profile | `ansible-automation-platform/automation-portal-local` at `dd588eb9e65f34821b2cfc2106ad111ecabce916`, default `quay.io/rhdh-community/rhdh:1.10`. The tag resolved to `sha256:269ff3e70dca4952557656c71e612be4d38209e011a837101b375eac53e2ce3d` during this check. |
 | Portal RHDH acceptance target | Record the image digest, plugin artifact versions, and installation method when the test environment is ready. |
 
-The reference development deployment loads dynamic plugins. Its checked-in APME export and volume paths still reference the old top-level `plugins/` layout. The Portal checkout here uses `workspaces/apme/plugins/`; use the installer or export configuration for the selected test image. [Standalone Dockerfile](../../../../../containers/rhdh/Dockerfile) · [Reference Portal deployment](https://github.com/ansible-automation-platform/automation-portal-local/tree/dd588eb9e65f34821b2cfc2106ad111ecabce916)
+The reference development deployment loads dynamic plugins. Its checked-in APME export and volume paths still reference the old top-level `plugins/` layout. The Portal checkout here uses `workspaces/apme/plugins/`; use the installer or export configuration for the selected test image. [Standalone Dockerfile](../../../../../containers/ui/Dockerfile) · [Reference Portal deployment](https://github.com/ansible-automation-platform/automation-portal-local/tree/dd588eb9e65f34821b2cfc2106ad111ecabce916)
 
 ## Checks completed
 

@@ -2,7 +2,7 @@
 
 ## Status
 
-Partially Implemented
+Partially Implemented (RHDH Local host, shared packages, and native-UI removal complete; live two-host acceptance remains #833)
 
 ## Date
 
@@ -16,10 +16,11 @@ Portal/AAP workspaces. In the implementation discussion the user approved APME
 ownership, both hosts, all non-fleet features in both hosts, personal Local
 deployments, Portal RBAC integration and versioned APME plugin releases.
 
-The user authorized implementation and removal of the native SPA once the
-replacement works, with no required migration or support period. This supersedes
-the earlier proposal's mandatory native transition window. It does not claim
-that the replacement is already complete or that SDK maintainers agreed to publish.
+The user authorized implementation and removal of the native SPA, with no
+required migration or support period. The native SPA, its nginx image, and its
+build/CI wiring are removed; RHDH Local and Portal are the supported hosts. This
+does not claim that live two-host acceptance is complete or that SDK
+maintainers agreed to publish.
 
 ## Decision
 
@@ -52,9 +53,8 @@ URL sniffing or `isPortal` branches. The full-page entry remains a convenience.
 
 Use BUI for ordinary host layout, controls and the shared workflow presentation
 (issue #860, TASK-023). The workflow targets the shared React 18/Router 6 host
-baseline. The requester waived backward compatibility with the transitional
-native SPA for this migration on 2026-11-12; no native compatibility renderer is
-required. This does not waive TASK-005 runtime acceptance or retire native source.
+baseline. No native compatibility renderer or legacy route is maintained; this
+does not waive TASK-005 runtime acceptance.
 Custom diff/YAML and graph behavior remain, with BUI theme bindings and documented
 specialist styling exceptions. A narrow accessible progress/loading implementation
 is retained because BUI 0.17.1 lacks public primitives. Portal's remaining
@@ -64,16 +64,15 @@ the shared workflow during that transition.
 Use one current Gateway client and one workflow source. Preserve Gateway state,
 `/api/v1`, structured results and Gateway-owned SCM writes.
 
-This ADR amends ADR-030's long-term dual SPA/plugin support: RHDH Local becomes
-the personal UI and the native SPA is removed after feature acceptance. No native
-support window, route migration or migration path is required. Backend topology
-and the CLI remain governed by their existing ADRs.
+This ADR supersedes ADR-030's standalone SPA deployment path: RHDH Local is
+the personal UI and the native SPA is removed. No native support window, route
+migration or migration path is provided. Backend topology and the CLI remain
+governed by their existing ADRs.
 
 ### Local image build contract
 
-The RHDH-based image below is the target Local build contract after the final
-PR in this stack merges. Until then, Local retains the native deployment
-described in [Staged delivery](#staged-delivery).
+The RHDH-based image below is the Local build contract and the published
+`apme-ui` release image.
 
 `tox -e build` builds the current checkout into an RHDH-based `apme-ui`
 image, including frontend and upload backend dynamic plugins and personal-host
@@ -82,6 +81,13 @@ port 8081. No published APME release or manual package installation is required
 for Local. Portal continues to pin standard package artifacts from an APME
 release and compose them with its catalog/RBAC during its own image build.
 The development harness is not the Local runtime.
+
+The container release pipeline builds `apme-ui` from that Dockerfile. The
+native SPA and its nginx image are removed. Operator deployments set
+`spec.exposure.uiBaseURL` (or `spec.exposure.apiBaseURL` for a headless
+API-only deployment) alongside `spec.version` with explicit Route/Ingress
+exposure (`exposure.route.enabled: true` on OpenShift or explicit
+`exposure.ingress` on Kubernetes).
 
 ### Portal integration artifacts
 
@@ -169,10 +175,9 @@ developers and does not meet the approved two-host requirement.
 
 ## Implementation Notes
 
-See [REQ-021](../specs/REQ-021-ui-host-consolidation/requirement.md). Begin with
-the existing client, plugin transport and workflow. Prove a clean install and a
-project workflow before porting the remaining pages or removing the native UI.
-The temporary native workspace/lockfile remains until replacement acceptance.
+See [REQ-021](../specs/REQ-021-ui-host-consolidation/requirement.md). The RHDH
+Local host, shared packages, and Portal adapters are implemented. Live two-host
+acceptance remains tracked in #833.
 
 ## Related Decisions
 
@@ -211,10 +216,11 @@ The temporary native workspace/lockfile remains until replacement acceptance.
 | 2026-12-07 | Codex | Checked the full release asset set before adoption, bound clone credentials to the authorized project snapshot, preserved project tokens for publishing, and required explicit resume for uncorrelated legacy operations. |
 | 2026-12-16 | Codex | Required user SCM read verification before scan starts use Portal integration credentials for manually registered repositories; routed the repository scan action through an APME workflow page so it supplies a caller-scoped SCM token, distinguished the Quality workflow's caller-token credential path from the read-proof header path, and preserved stored-token scans without caller SCM authentication. |
 | 2026-12-19 | David Danielsson | The published `apme-ui` image now builds the RHDH Local host: `containers/rhdh` moved onto the `containers/ui` image path and the nginx SPA build is removed, so the CI image and the Podman local deployment are the same UI. Native source retirement remains in TASK-006; live acceptance remains in #833. |
+| 2026-12-19 | Codex | Removed the native SPA and nginx image, documented `spec.exposure.uiBaseURL`/`spec.exposure.apiBaseURL` with explicit Route/Ingress exposure, and updated deployment/architecture references. |
 
 ## Staged delivery
 
-Implementation is split from #832 under [TASK-022](../specs/REQ-021-ui-host-consolidation/tasks/TASK-022-staged-delivery.md). The complete target design below is delivered in order; the Local default switches only in the last PR. Intermediate merges retain the native deployment. Live two-host acceptance remains in #833.
+Implementation was split from #832 under [TASK-022](../specs/REQ-021-ui-host-consolidation/tasks/TASK-022-staged-delivery.md). The complete target design is delivered; the native SPA and nginx image are removed. Live two-host acceptance remains in #833.
 
 Stage 2 adds host-composable project/data/settings views and the development
 harness. Upload administration, Portal adapters and Local activation follow.
@@ -237,11 +243,5 @@ unchanged. Sign-in and scan authorization do not grant deletion.
 
 Stage 5 activates the RHDH Local image/navigation/theme. The reviewed UI and
 dependency resolution from #832 are preserved, with the upload-capacity and
-Portal-deletion review fixes. Live acceptance and native retirement remain
-tracked in #833. Only the final stage changes the default Local build.
-
-The published `apme-ui` image follows the same cutover: `containers/ui` now
-builds the RHDH Local host (moved from `containers/rhdh`), so the CI-published
-image and the Podman local deployment are the same UI. The SPA image build is
-removed; native source retirement stays in TASK-006 and live acceptance in
-#833.
+Portal-deletion review fixes. The native SPA and nginx image are removed; live
+acceptance remains tracked in #833.

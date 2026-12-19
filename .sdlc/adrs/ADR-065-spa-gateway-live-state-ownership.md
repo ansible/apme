@@ -176,16 +176,15 @@ runs and review analytics (ADR-062).
 
 ### Neutral
 
-- Pure workflow helpers under `frontend/src/remediation/` remain SPA-local;
-  extraction to a shared UI package is delivered as `@apme/ui-workflow`
-  (ADR-066 GitHub Release tarballs); this ADR still owns Gateway vs SPA
+- Pure workflow helpers live in the shared `@apme/ui-workflow` package
+  (ADR-066 GitHub Release tarballs); this ADR still owns Gateway vs host
   state, not the npm publish path.
 - Does not change engine FixSession semantics (ADR-039 / ADR-064).
 
 ## Implementation Notes
 
 - Keep deriving steps from `OperationState` in
-  `frontend/src/remediation/workflowSteps.ts`; reset latch when
+  `frontend/packages/ui-workflow/src/remediation/workflowSteps.ts`; reset latch when
   `operation_id` changes.
 - `useProjectOperationState(..., { enabled })` — poll/SSE only when attached
   or explicitly resumed.

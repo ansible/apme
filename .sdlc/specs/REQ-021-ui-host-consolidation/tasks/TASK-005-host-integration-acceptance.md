@@ -159,7 +159,7 @@ image, include authenticated guest sign-in for this personal-only deployment,
 and wire REST/SSE proxy and upload discovery. Portal uses versioned standard
 release artifacts in its own image build. Do not require a release for Local.
 
-Implementation: `containers/rhdh/Dockerfile` builds the four standard packages,
+Implementation: `containers/ui/Dockerfile` builds the four standard packages,
 exports the NFS Local frontend and a self-contained upload backend, installs them
 and the host guest provider into pinned RHDH. The existing Podman build now uses
 this Dockerfile and the pod publishes port 8081 on loopback. The native image

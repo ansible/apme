@@ -68,7 +68,7 @@ over `127.0.0.1` (ADR-005) except Engine→Abbenay gRPC, which uses a Unix socke
 
 1. **Single workload** — Prefer one Deployment (name may remain `engine` or
    become `apme`; implementation detail). Containers: Engine, validators,
-  Galaxy Proxy, PostgreSQL, Gateway, UI nginx, optional Abbenay (and optional
+  Galaxy Proxy, PostgreSQL, Gateway, UI (RHDH Backstage), optional Abbenay (and optional
   OTel collector per ADR-067). PostgreSQL is persistent and owned by the EAP
   Simple release; an external database remains an explicit advanced override.
 2. **Localhost addresses** — reporting sink and other in-stack clients use

@@ -28,8 +28,7 @@ new env vars, and note Phase 2 completion in ADR-050.
 
 | File | Action | Purpose |
 |------|--------|---------|
-| `frontend/src/pages/ProjectsPage.tsx` | Modify | Provider select + copy |
-| `frontend/src/pages/ProjectDetailPage.tsx` | Modify | Provider select + copy |
+| `frontend/backstage/plugins/backstage-apme/src/components/` and `frontend/packages/ui-workflow/src/` | Modify | Provider select + copy |
 | Docs / operator env examples | Modify | New env vars |
 | `.sdlc/adrs/ADR-050-...md` | Modify | Revision note |
 

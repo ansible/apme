@@ -25,10 +25,6 @@ plugin installation is required. `up` also builds images, using cached layers.
 Use `tox -e build-ui` to build only this image. `tox -e frontend-rhdh-export`
 exports the dynamic plugins on the host for development (requires the Node/npm
 baseline and `tox -e frontend-ci`). Both use the same export script.
-Use the container-built image for runtime previews when the transitional native
-workspace is also installed: host-side exports can resolve its React 19 runtime
-instead of the host's React 18 runtime. Export success alone does not prove that
-such a mixed-install browser bundle is compatible.
 
 RHDH is pinned to the multi-platform community `next-2.1` manifest
 `sha256:be563de8b56deb0b7ccde68bfdff8d126de65229489c3883e836198f7504f45e`,
@@ -71,14 +67,14 @@ catalog/organization/resource authorization.
 
 ## Shared baseline
 
-| Dependency | Initial baseline | Evidence                                                    |
-| ---------- | ---------------- | ----------------------------------------------------------- |
-| Backstage  | 1.54.9           | Both hosts' `backstage.json`                                |
-| React/DOM  | 18.3.1           | RHDH app pin; Portal allows React 18                        |
-| Router     | 6.30.6           | RHDH app pin; Portal's Router 6 range                       |
-| BUI        | 0.17.1           | Both hosts' app manifests                                   |
-| Node       | 24.15.0          | Latest shared declared Node major; satisfies native minimum |
-| TypeScript | 5.9.3            | RHDH app pin; declarations build against React 18           |
+| Dependency | Initial baseline | Evidence                                          |
+| ---------- | ---------------- | ------------------------------------------------- |
+| Backstage  | 1.54.9           | Both hosts' `backstage.json`                      |
+| React/DOM  | 18.3.1           | RHDH app pin; Portal allows React 18              |
+| Router     | 6.30.6           | RHDH app pin; Portal's Router 6 range             |
+| BUI        | 0.17.1           | Both hosts' app manifests                         |
+| Node       | 24.15.0          | Shared workspace Node baseline                    |
+| TypeScript | 5.9.3            | RHDH app pin; declarations build against React 18 |
 
 Evidence collected 2026-10-30:
 [RHDH main](https://github.com/redhat-developer/rhdh/blob/3df3b62caf41a2b7c87c6200e0fb2f8938df6a0d/packages/app/package.json)
@@ -89,14 +85,9 @@ still peers React 17/18 and Router 6. Package checks prove the declared initial
 baseline; they do not constitute RHDH/Portal runtime certification.
 
 The workspace root is the **repository root**, with one lockfile for these
-packages. `frontend/` retains its legacy native workspace/lockfile during the
-replacement. Native backward compatibility is waived for the BUI migration; the legacy
-workspace is not a compatibility target. This does not retire the native UI. Shared
-sources stay in `frontend/packages`; all new host code is under this directory.
-`frontend/packages/*` manifests therefore belong to **both** workspaces: any change
-to them (dependency bumps included) must regenerate **both** lockfiles — `npm
-install` at the repository root and in `frontend/`. PR CI enforces this through
-the `frontend-ci` and `frontend-native-ci` tox environments.
+packages. Shared sources stay in `frontend/packages`; host code is under
+`frontend/backstage` and `containers/ui/plugin`. PR CI installs and validates
+the workspace through the `frontend-ci` and package tox environments.
 
 ## Develop
 
@@ -116,10 +107,7 @@ update it together with the override if the ESLint toolchain changes. Other
 packages keep their own `minimatch` requirements. The 10.x line has no fix for
 [GHSA-g3hv-75wg-m249](https://github.com/isaacs/minimatch/security/advisories/GHSA-g3hv-75wg-m249).
 
-ESLint covers APME-owned TypeScript and TSX. The only source exclusion is the
-exact `frontend/vendor/ansible-ui-framework/` snapshot, an upstream Ansible UI
-dependency with its own lint conventions; the ignore is not applied to other
-vendor directories.
+ESLint covers APME-owned TypeScript and TSX in the Backstage/Portal workspace.
 
 The development harness runs at `http://127.0.0.1:3001` and proxies a running
 Gateway at `127.0.0.1:8080`. It supplies real Backstage API context, React 18,
@@ -151,12 +139,10 @@ CSS-free controller entry point, repository list/register/select, project findin
 inventory, and the shared Gateway operation workflow, using the original plugin transport boundary.
 The workbench also includes searchable/paged rules with overrides and system health.
 Model preferences and Galaxy server management are available through Settings.
-The shared presentation targets the React 18 / Router 6 hosts; native backward
-compatibility is waived for this migration.
+The shared presentation targets the React 18 / Router 6 hosts.
 
-Before native removal, finish
-Portal artifact consumption and contribution integration,
-and actual two-host scan/remediation/SCM and permission-denial acceptance.
+Finish Portal artifact consumption and contribution integration, and actual
+two-host scan/remediation/SCM and permission-denial acceptance.
 Shared workflow presentation uses BUI alongside the host controls. Portal still
 needs its PatternFly theme bridge for remaining Portal-owned PatternFly components
 until those components migrate. Measure real host startup/memory after a runnable RHDH
@@ -172,10 +158,9 @@ when the last Local provider unmounts. BUIProvider supplies component context;
 the host loads `@backstage/ui/css/styles.css` and supplies the BUI palette.
 Local layout colors use BUI tokens without a PatternFly theme class or reset.
 
-The shared BUI contract targets React 18 and Router 6. Native backward
-compatibility is waived; native retirement and issue #833 acceptance are not
-claimed by this migration. Actual two-host workflow, theme, accessibility and
-resource acceptance remain outstanding in TASK-005. Portal's separate PatternFly
+The shared BUI contract targets React 18 and Router 6. Actual two-host
+workflow, theme, accessibility and resource acceptance remain tracked in
+TASK-005. Portal's separate PatternFly
 bridge remains necessary for its unmigrated Portal components.
 
 ### Local navigation and settings
@@ -273,8 +258,8 @@ in browser storage. Delete requires an explicit confirmation in the shared UI.
 
 The project `graph` tab uses `ApmeProjectGraph`. It loads the existing shared
 renderer only on that view, with searchable/paged node details as an alternative
-to the diagram. `@apme/ui-workflow/graph` owns that renderer; the native UI now
-re-exports it. D3/Dagre do not enter the headless or ordinary workflow entries.
+to the diagram. `@apme/ui-workflow/graph` owns that renderer. D3/Dagre do not
+enter the headless or ordinary workflow entries.
 The specialist SVG view retains its existing dark palette as a documented
 presentation exception; host theme/accessibility acceptance remains outstanding.
 Markers have per-instance IDs and listeners/transitions are cleaned up on exit.

@@ -6,7 +6,7 @@ This document is the authoritative source of truth for AI agents. All developmen
 
 ## Overview
 
-APME is a multi-service system that automates policy enforcement and modernization of Ansible content for AAP 2.5+. Services: Engine (including in-process remediation per ADR-009), Native/OPA/Ansible/Gitleaks Validators, Galaxy Proxy, Gateway (REST + persistence), UI (React SPA), CLI.
+APME is a multi-service system that automates policy enforcement and modernization of Ansible content for AAP 2.5+. Services: Engine (including in-process remediation per ADR-009), Native/OPA/Ansible/Gitleaks Validators, Galaxy Proxy, Gateway (REST + persistence), UI (RHDH Backstage host), CLI.
 
 ## Architecture
 
@@ -21,7 +21,7 @@ APME is a multi-service system that automates policy enforcement and modernizati
 │  └──────────────────────────────────────────┘  │  :50057  │          │
 │  ┌──────────────────────┐  ┌──────────┐        └──────────┘          │
 │  │ Gateway :50060/:8080 │  │ UI :8081 │                              │
-│  │ REST + gRPC + DB     │  │ (nginx)  │                              │
+│  │ REST + gRPC + DB     │  │ (RHDH)   │                              │
 │  └──────────────────────┘  └──────────┘                              │
 │  Optional: Collection Health :50058, Dep Audit :50059, OTel :4318/:8889 │
 └────────────────────────────────────────────────────────────────────────┘

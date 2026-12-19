@@ -11,10 +11,8 @@ provide their BUI integration and router, and set BUI's `data-theme-mode` to
 `light` or `dark` on the host theme root. Workflow CSS is imported by the package
 entry. Dialogs follow the host theme, including when rendered in portals.
 
-The legacy native SPA's React 19/Router 8 presentation is no longer a supported
-consumer. This does not mark its replacement accepted or remove it; that work
-remains in #833 and REQ-021/TASK-006. No second presentation implementation or
-native compatibility adapter is maintained.
+The package supports the React 18 / Router 6 BUI host baseline used by Local
+RHDH and Portal.
 
 ## Install
 

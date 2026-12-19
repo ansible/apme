@@ -2,12 +2,10 @@
 
 ## Status
 
-Implemented
+Superseded by [ADR-073](ADR-073-ui-host-composition.md)
 
-Presentation ownership and long-term native SPA support amended by
-[ADR-073](ADR-073-ui-host-composition.md). RHDH Local and Portal are the target
-hosts; native retirement follows replacement acceptance without a required
-migration/support period.
+RHDH Local and Portal are the supported hosts. The standalone SPA path described
+below was removed with no migration or support window.
 
 ## Date
 

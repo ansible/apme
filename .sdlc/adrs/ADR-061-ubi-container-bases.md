@@ -18,7 +18,7 @@ images use heterogeneous upstream bases:
   (Debian Bookworm) via [`containers/base/Dockerfile`](../../containers/base/Dockerfile)
 - **Gateway**: inherits the Debian base and installs `git` with `apt-get`
   (ADR-037)
-- **UI**: `node:22-alpine` build stage + `nginx:1-alpine` serve stage
+- **UI** (at the time): `node:22-alpine` build stage + `nginx:1-alpine` serve stage; the runtime is now the pinned RHDH Backstage host (ADR-073)
 - **bootc host VM image**: `quay.io/centos-bootc/centos-bootc:stream10`
 
 APME targets Red Hat ecosystems for production deployment (operator on
@@ -67,7 +67,7 @@ sequential pull requests.**
 |------------|-------------|
 | Python runtime (`apme-base` + 10 services) | `registry.access.redhat.com/ubi10/python-312-minimal:<pin>` |
 | UI build stage | `registry.access.redhat.com/ubi10/nodejs-24-minimal:<pin>` |
-| UI serve stage | `registry.access.redhat.com/ubi10/nginx-126:<pin>` |
+| UI runtime host | Pinned RHDH Backstage image (`containers/ui/Dockerfile`, ADR-073) |
 
 - Install **uv** by copying the static binary from a pinned
   `ghcr.io/astral-sh/uv:<version>` image (not the Debian-based
@@ -102,13 +102,13 @@ sequential pull requests.**
 |----|-------|
 | **PR 1** | This ADR only (decision record) |
 | **PR 2** | `containers/base/Dockerfile`, `containers/gateway/Dockerfile`, Python-stack documentation |
-| **PR 3** | `containers/ui/Dockerfile`, `deploy/bootc/Containerfile`, bootc docs, integration verification |
+| **PR 3** | UI/runtime container, `deploy/bootc/Containerfile`, bootc docs, integration verification |
 
 ## Alternatives Considered
 
 ### Alternative 1: Keep Debian/Alpine bases
 
-**Description**: Continue using `uv:python3.12-bookworm-slim`, Alpine Node/nginx,
+**Description**: Continue using `uv:python3.12-bookworm-slim`, Alpine Node,
 and CentOS Stream bootc.
 
 **Pros**:
@@ -208,11 +208,11 @@ RUN microdnf install -y git && microdnf clean all
 
 ### UI
 
-- Build: `ubi10/nodejs-24-minimal` — `npm ci && npm run build`
-- Serve: `ubi10/nginx-126` — install `gettext` for `envsubst` via `dnf` (full App Stream image, not minimal); retain existing
-  nginx config template and entrypoint.
-- Do not remove operator emptyDir/initContainer nginx workarounds until OCP
-  restricted SCC testing confirms they are unnecessary.
+- Build stage: `ubi10/nodejs-24-minimal` compiles and exports the APME dynamic
+  plugins inside `containers/ui/Dockerfile`.
+- Runtime: pinned RHDH/Backstage host image with the APME frontend and upload
+  backend plugins baked in; no separate static SPA image or legacy proxy
+  Operator workaround remains.
 
 ### bootc
 

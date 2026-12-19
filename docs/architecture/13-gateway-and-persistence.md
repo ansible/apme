@@ -27,7 +27,7 @@ flowchart LR
     Engine -->|RegisterRules| GRPC
     GRPC -->|ORM rows| DB
     HTTP -->|read queries| DB
-    UI["React SPA :8081"] -->|REST /api/v1/*| HTTP
+    UI["RHDH Backstage UI :8081"] -->|REST /api/v1/*| HTTP
     UI -->|WS /ws/session| HTTP
     UI -->|WS /projects/{id}/ws/operate| HTTP
     HTTP -->|gRPC FixSession| Engine
@@ -291,7 +291,7 @@ sequenceDiagram
     participant Engine as Engine Pod
     participant GW as Gateway
     participant DB as PostgreSQL
-    participant UI as React SPA
+    participant UI as RHDH Backstage UI
 
     Engine->>GW: ReportFixCompleted(FixCompletedEvent)
     GW->>DB: Upsert session, insert scan + children

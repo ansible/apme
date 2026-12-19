@@ -24,7 +24,7 @@ Several independent timers all default to or are derived from **1800s**:
 | gRPC `FixSession` deadline | `scan/driver.py`, `cli/remediate.py` | Hard cap on client wait |
 | Session idle TTL | `daemon/session.py` (`APME_SESSION_TTL`) | Expires session when `last_activity_at` is stale |
 | Session max lifetime | `daemon/session.py` (`APME_SESSION_MAX_LIFETIME`) | Absolute cap (2 h default) |
-| nginx `proxy_read_timeout` | `containers/ui/nginx.conf.template` | 600s on `/api/` (WS risk) |
+| RHDH proxy timeout | `containers/ui/app-config.yaml` (`proxyTimeout: 0`) | Long AI streams may span more than 600s |
 
 Additional gaps:
 
@@ -303,24 +303,22 @@ phase=graph-ai, message="AI 142/645: node play-3/task-7", progress=142/645
 This feeds stall detection, UI progress bars, and budget re-estimation if
 `max_ai_attempts` triggers a second pass.
 
-### 6. nginx / proxy alignment
+### 6. Reverse-proxy alignment
 
-`proxy_read_timeout` limits the **inactivity interval between upstream reads**,
-not total response lifetime. With Engine heartbeats every 15s (and Gateway SSE
-keepalive every 30s) forwarded and flushed through nginx, an active long-running
-stream resets the read timer on each chunk — the connection stays open for the
-full operation without requiring `proxy_read_timeout` to exceed `max_budget`.
+The RHDH Backstage proxy and any fronting Route/Ingress must not time out active
+long-running SSE or WebSocket streams. With Engine heartbeats every 15s (and
+Gateway SSE keepalive every 30s) forwarded and flushed, an active stream resets
+proxy inactivity timers on each chunk and stays open for the full operation.
 
 Requirements:
 
-- SSE and WebSocket upgrade paths must **forward and flush** engine heartbeats
-  (or equivalent keepalive chunks) within the configured `proxy_read_timeout`.
-- Set `proxy_read_timeout` high enough for genuinely idle connections (e.g.
-  approval waits with no server progress) — default **≥ 600s** on `/api/`, or
-  `proxy_read_timeout 0` for dedicated SSE/WS locations.
-- Do **not** assume raising `proxy_read_timeout` to `max_budget` is required
-  for active streams; heartbeat forwarding is the primary long-operation
-  mechanism.
+- SSE and WebSocket paths must **forward and flush** engine heartbeats
+  (or equivalent keepalive chunks).
+- The Backstage `/apme` proxy uses `proxyTimeout: 0`; matching Route/Ingress
+  timeouts must allow genuine approval pauses or disable idle timeouts for the
+  streaming endpoint.
+- Do **not** assume raising a proxy timeout to `max_budget` is required for
+  active streams; heartbeat forwarding is the primary long-operation mechanism.
 
 ## Alternatives Considered
 
@@ -431,7 +429,7 @@ reliable; `extend` remains for **idle** approval waits (ADR-028).
 | `src/apme_gateway/scan/driver.py` | Remove `_FIX_SESSION_TIMEOUT = APME_SESSION_TTL`; omit client gRPC deadline; rely on server enforcement |
 | `src/apme_gateway/session_client.py` | Same; forward `budget_seconds` / AI counters over WS |
 | `src/apme_gateway/api/operation_router.py` | Map `operation_stalled` / budget exceeded to `failed` with distinct error codes |
-| `containers/ui/nginx.conf.template` | Ensure SSE/WS paths forward heartbeats within `proxy_read_timeout`; raise timeout for idle approval waits or use `proxy_read_timeout 0` for dedicated SSE/WS locations |
+| `containers/ui/app-config.yaml` | Keep `/apme` proxyTimeout disabled for long SSE/WS operations; align Route/Ingress timeouts |
 
 ### Phase 3 — CLI
 
@@ -553,6 +551,6 @@ response schemas beyond additive error codes.
 |------|--------|--------|
 | 2026-07-30 | APME Team | Initial proposal |
 | 2026-07-30 | APME Team | Renumber to ADR-068; address review (math, stall formula, budget transport, heartbeat stall semantics) |
-| 2026-07-31 | APME Team | Clarify operation_started_at anchor, session lifetime cap, nginx inactivity timeout, consequence estimate |
+| 2026-07-31 | APME Team | Clarify operation_started_at anchor, session lifetime cap, proxy inactivity timeout, consequence estimate |
 | 2026-07-31 | APME Team | Split AI/non-AI budgets, monotonic lifetime cap, omit response-derived gRPC deadlines, phase progress init, cancel+await pseudocode |
 | 2026-07-31 | APME Team | Budget input validation, phase-scoped progress events, full non-AI enforcement scope, robust cancel cleanup |

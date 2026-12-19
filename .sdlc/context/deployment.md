@@ -298,7 +298,7 @@ tox -e wipe                             # stop + wipe apme-postgres-data/session
 | 50059 | Dep Audit | `APME_DEP_AUDIT_VALIDATOR_LISTEN` |
 | 50060 | Gateway (gRPC) | `APME_GATEWAY_GRPC_LISTEN` |
 | 8080 | Gateway (HTTP) | `APME_GATEWAY_HTTP_PORT` |
-| 8081 | UI (nginx) | — |
+| 8081 | UI (RHDH Backstage host) | — |
 | 8765 | Galaxy Proxy | `APME_GALAXY_PROXY_URL` |
 
 ---

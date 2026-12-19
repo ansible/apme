@@ -17,7 +17,7 @@ remove the Portal DOM insertion workaround.
 ## Prerequisites
 
 - Shared workflow/controller and Backstage host packages are available.
-- The requester explicitly waived native SPA backward compatibility for #860.
+- The Local RHDH host is the BUI target for #860.
 
 ## Implementation Notes
 
@@ -41,7 +41,7 @@ remove the Portal DOM insertion workaround.
 | `frontend/packages/ui-workflow/` | Modify | BUI controls, tokens, host action API and package contract |
 | `frontend/backstage/` | Modify | Host API forwarding and package validation |
 | `frontend/portal/` | Modify | Shared panel composition |
-| `containers/rhdh/plugin/` | Modify | Remove obsolete Local PatternFly theme integration |
+| `containers/ui/plugin/` | Modify | Remove obsolete Local PatternFly theme integration |
 
 ## Verification
 
@@ -61,9 +61,8 @@ remove the Portal DOM insertion workaround.
 
 ## Notes
 
-Native SPA retirement remains gated by #833 and TASK-006; this task does not claim
-feature acceptance or remove that host. The workflow presentation now targets
-Backstage hosts without a native compatibility adapter.
+The native host is removed; live two-host feature acceptance remains in #833.
+The workflow presentation targets Backstage hosts.
 
 ## Results
 

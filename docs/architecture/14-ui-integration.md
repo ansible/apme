@@ -4,68 +4,67 @@
 
 > **Shared workflow package / Portal host / operation API sequence:** see
 > [18 — Shared UI Workflow and Host Integration](18-shared-ui-workflow-and-hosts.md).
-> This document focuses on the native SPA shell, page map, and legacy
-> WebSocket notes. Interactive Quality ops in `@apme/ui-workflow` use REST +
-> SSE (ADR-052 / ADR-065).
+> This document covers the RHDH Backstage host, its shared APME page, and the
+> authenticated upload session channel. Interactive Quality ops in
+> `@apme/ui-workflow` use REST + SSE (ADR-052 / ADR-065).
 
 ## Purpose
 
-The APME UI is a React single-page application served by nginx on port
-8081. It consumes the Gateway's REST API for dashboards and activity
-history. Interactive check/remediate for the shared Quality workflow uses
-**REST + fetch-stream SSE** via `@apme/ui-workflow` (see [18](18-shared-ui-workflow-and-hosts.md);
-ADR-052 / ADR-065). Older WebSocket hooks for project operations are
-documented later in this file for historical context. This document covers
-the SPA frontend architecture, page map, and that legacy WebSocket protocol.
+The `apme-ui` image is an RHDH/Backstage host built from
+`containers/ui/Dockerfile` on port 8081 (ADR-073). At image build time it
+compiles the APME frontend and authenticated upload-backend dynamic plugins and
+bakes them into the pinned RHDH host. The host mounts the APME plugin at
+`/apme`, serves the Projects workbench, and proxies `/apme` to the Gateway at
+`127.0.0.1:8080/api/v1`.
+
+The shared APME package is `@apme/ui-workflow` under
+`frontend/packages/ui-workflow`; the Gateway client is `@apme/client` under
+`frontend/packages/apme-client`. Portal consumes the same released packages
+inside its own Backstage host. Interactive check/remediate uses **REST +
+fetch-stream SSE**; file-upload sandbox sessions use the authenticated upload
+backend WebSocket.
 
 ## Stack
 
 | Layer | Technology |
 |-------|------------|
-| Framework | React 19 with hooks |
-| UI library | PatternFly 6 (`@patternfly/react-core`) |
-| Layout | `@ansible/ansible-ui-framework` (`PageLayout`, `PageHeader`) |
-| Routing | React Router 8 (`react-router`) |
-| Workflow UI | `@apme/ui-workflow` (REST + SSE for project operations) |
-| HTTP client | Native `fetch` API (no axios) |
-| Real-time | SSE via `useProjectWorkflow`; WebSocket for Playground (`useSessionStream`) |
-| Build | Vite |
-| Deployment | nginx static file server in the pod |
+| Host | RHDH/Backstage 1.54 / React 18 host |
+| UI primitives | Backstage UI (BUI) 0.17 with host theme bindings |
+| Routing | Backstage routing; Local sections and project views |
+| Shared workflow | `@apme/ui-workflow` (REST + SSE for project operations) |
+| Gateway client | `@apme/client` via the host proxy |
+| Real-time | SSE via `useProjectWorkflow`; upload WebSocket through the APME backend plugin |
+| Build | Root npm workspace exported into RHDH dynamic plugins |
+| Deployment | RHDH Backstage host in `containers/ui/Dockerfile` |
 
-## Page Structure
+## Local Pages and Project Views
 
-The SPA is organized into pages, each mapped to a route:
+The Local RHDH wrapper registers five sections (`containers/ui/plugin/src/sections.tsx`):
 
-| Page | Route | Purpose |
-|------|-------|---------|
-| `DashboardPage` | `/` | Cross-project summary, rankings, trends |
-| `ProjectsPage` | `/projects` | Project list with health scores |
-| `ProjectDetailPage` | `/projects/:id` | Project detail with tabs: Overview, Activity, Violations, Dependencies, Visualize, Settings |
-| `ActivityPage` | `/activity` | Global activity feed |
-| `ActivityDetailPage` | `/activity/:id` | Single scan detail (violations, proposals, patches, logs) |
-| `SessionsPage` | `/sessions` | CLI session list |
-| `SessionDetailPage` | `/sessions/:id` | Session detail with trend |
-| `RulesPage` | `/rules` | Rule catalog with override management |
-| `CollectionsPage` | `/collections` | Cross-project collection inventory |
-| `CollectionDetailPage` | `/collections/:fqcn` | Collection detail and dependent projects |
-| `PythonPackagesPage` | `/python-packages` | Cross-project Python package inventory |
-| `PythonPackageDetailPage` | `/python-packages/:name` | Package detail |
-| `AnalyticsPage` | `/analytics` | Remediation rates, AI acceptance stats |
-| `PlaygroundPage` | `/playground` | File-upload check/remediate sandbox |
-| `HealthPage` | `/health` | Component health dashboard |
-| `SettingsPage` | `/settings` | Galaxy server configuration, AI model selection |
+| Section | Route | Purpose |
+|---------|-------|---------|
+| Projects | `/` | Repository list and project workbench |
+| Rules | `/apme/rules` | Rule catalog with override management |
+| Health | `/apme/health` | Gateway/component health |
+| Paste / upload | `/apme/upload` | Authenticated upload workbench |
+| Settings | `/apme/settings` | AI providers, model preferences, Galaxy servers |
+
+A selected project exposes host-advertised views from the shared Backstage
+plugin: Workflow, Findings, History, Dependencies, Graph, and Settings.
+Individual exports (`./workflow`, `./findings`, `./activity`, `./dependencies`,
+`./graph`) and capability descriptors let Portal compose the same views inside
+its catalog while retaining Portal ownership of navigation and RBAC.
 
 ## API Service Layer
 
-`frontend/src/services/api.ts` wraps all REST calls with a typed
-`request<T>()` helper that:
+`@apme/client` provides typed Gateway calls over the host-supplied
+`ApmeApiAdapter`. In Local, the adapter resolves
+`discovery('proxy')/apme` and uses Backstage `fetchApi`; the RHDH proxy forwards
+`/apme` to Gateway `/api/v1`. In Portal, the adapter uses
+`/api/catalog/apme` through the Portal backend. REST paths remain relative to
+that base and follow the Gateway `/api/v1` contract (ADR-060).
 
-- Prefixes all paths with `/api/v1`
-- Sets `Accept: application/json`
-- Throws on non-2xx responses with status and body text
-- Returns typed responses
-
-Key API groups:
+Key API groups include:
 
 ```
 Health          → getHealth()
@@ -73,8 +72,6 @@ Projects        → createProject(), listProjects(), getProject(), updateProject
 Project scoped  → listProjectActivity(), listProjectViolations(), getProjectTrend(),
                   getProjectDependencies(), getProjectGraph(), getProjectSbom(),
                   getProjectDepHealth()
-Dep Health      → getDepHealth(), getProjectDepHealth()
-Sessions        → listSessions(), getSession(), getSessionTrend()
 Activity        → listActivity(), getActivity(), deleteActivity()
 Dashboard       → getDashboardSummary(), getDashboardRankings()
 Rules           → listRules(), getRule(), updateRuleConfig(), deleteRuleConfig(), getRuleStats()
@@ -87,19 +84,14 @@ AI Models       → listAiModels()
 
 ## Project Operations (REST + SSE)
 
-`useProjectWorkflow` from `@apme/ui-workflow`
-(`frontend/packages/ui-workflow/src/useProjectWorkflow.ts`) is the primary
-React hook for check/remediate via Gateway REST + SSE (ADR-052). The
-Playground uses WebSocket via `useSessionStream` for file-upload sandbox
-sessions.
-
-All routes below are under `/api/v1/projects/{project_id}/operation`. The
-Gateway resolves the active operation by `project_id` (not by embedding
-`operation_id` in the event URL).
+`useProjectWorkflow` from `@apme/ui-workflow` is the primary hook for
+check/remediate via Gateway REST + SSE (ADR-052). All routes below are under
+`/api/v1/projects/{project_id}/operation`; the Gateway resolves the active
+operation by `project_id`.
 
 ```mermaid
 sequenceDiagram
-    participant UI as React SPA
+    participant UI as RHDH APME page
     participant GW as Gateway :8080
     participant Engine as Engine :50051
 
@@ -126,8 +118,8 @@ sequenceDiagram
 
 ### Operation statuses (Gateway)
 
-Backend `OperationStatus` values (ADR-052). The UI may map these to display
-labels (e.g. `scanning` → “checking”).
+Backend `OperationStatus` values (ADR-052). The UI maps these to display labels
+(e.g. `scanning` → "checking").
 
 ```text
 queued → cloning → scanning → completed
@@ -150,7 +142,7 @@ queued → cloning → scanning → completed
 | `submitting_pr` / `pr_submitted` | PR creation in progress / done |
 | `failed` / `expired` / `cancelled` | Terminal failure or cancel |
 
-### Control Plane (Browser → Gateway REST)
+### Control plane (browser → Gateway REST)
 
 | Request | Purpose |
 |---------|---------|
@@ -163,9 +155,7 @@ queued → cloning → scanning → completed
 | `POST /api/v1/projects/{project_id}/operation/cancel` | Cancel the in-flight operation |
 | `GET /api/v1/projects/{project_id}/operation/events` | SSE stream for the project's active operation |
 
-### Event Plane (Gateway → Browser SSE)
-
-Events actually broadcast by `OperationRegistry` (plus `snapshot` on connect):
+### Event plane (Gateway → browser SSE)
 
 | SSE event | Purpose |
 |-----------|---------|
@@ -179,155 +169,48 @@ Events actually broadcast by `OperationRegistry` (plus `snapshot` on connect):
 | `result` | Final results |
 | `pr_created` | Pull request URL available |
 
-Approvals and failures are reflected via `status_changed` (and updated
-`snapshot` fields), not separate `approval_ack` / `error_event` broadcasts.
+### Upload Sessions
 
-### Playground Sessions
-
-The `PlaygroundPage` uses a separate WebSocket endpoint
-(`/api/v1/ws/session`; router-relative `/ws/session`) via `session_client.py`
-on the Gateway side. The protocol differs slightly:
-
-1. Client sends `{"type": "start", "options": {...}}` with scan options
-2. Client uploads files as `{"type": "file", "path": "...", "content": "<base64>"}`
-3. Client signals `{"type": "files_done"}` to begin processing
-4. Gateway bridges to Engine's `FixSession` and forwards events
-5. Supports `{"type": "approve", "approved_ids": [...]}` for AI approval
-6. Supports session resume via `?resume=<session_id>` query parameter
-
-## Project Detail Page
-
-The `ProjectDetailPage` is the central UI for interacting with a project.
-It uses tabs to organize functionality:
-
-### Overview Tab
-- Health score, violation count, activity count, last checked time
-- Severity breakdown by category
-- Violation trend chart (when 2+ data points exist)
-- During operations: progress panel, proposal review, or result card
-
-### Activity Tab
-- Check options form (ansible version, collections, AI toggle)
-- Check and Remediate buttons
-- Activity history table with type, status, violation counts, AI stats
-
-### Violations Tab
-- Sortable violation table from latest scan
-- Expandable message rows for long descriptions
-- Severity-ordered display
-
-### Dependencies Tab
-- Ansible core version
-- Collection table (FQCN, version, source) — clickable to collection detail
-- Python package table — clickable to package detail
-- License and supplier columns (ADR-040); a license the gateway classifies as
-  `proprietary` renders in red with a legal-review tooltip, while
-  `open-source` and `unknown` (`Not recorded`) stay in the default text color
-- Dependency graph with APME-branded PNG/SVG downloads
-- Requirements file list
-- SBOM download button (CycloneDX JSON)
-
-### Visualize Tab
-- ContentGraph visualization (loaded on demand)
-- Uses the shared `@apme/ui-workflow/graph` renderer for D3/dagre rendering,
-  fit/zoom, and grouping controls
-- Exports rendered graph bounds, including visible group labels, to PNG or SVG
-  with the APME logo and wordmark
-
-Trend charts can also be downloaded as PNG or SVG with the APME logo and
-wordmark, chart title, series labels, and active theme background.
-
-### Settings Tab
-- Project name, repo URL, branch editing
-- Delete project action
-
-## Operation UI Components
-
-### OperationProgressPanel
-Renders real-time progress entries during check/remediate. Shows phase
-badges and messages streaming in as SSE `progress` events arrive.
-Includes a cancel button.
-
-### ProposalReviewPanel
-Displays AI proposals with diff hunks, rule IDs, confidence scores, and
-explanations. Users can approve/reject individual proposals or
-accept/skip all. Sends approve via
-`POST /api/v1/projects/{project_id}/operation/approve`.
-
-### OperationResultCard
-Shows the final operation summary: total violations, fixed count, AI
-proposed/accepted/declined counts, manual review count.
-
-### StatusBadge
-Visual badge showing scan status (pass/fail/running) based on violation
-count and scan type.
-
-### TrendChart
-Line chart showing violation count trends over time for a project or
-session. PNG and SVG downloads include APME branding.
-
-## Data Flow: UI Check Operation
-
-```mermaid
-flowchart TD
-    A[User clicks Check] --> B[useProjectWorkflow.startScan]
-    B --> C[POST /api/v1/projects/{project_id}/operation]
-    C --> D[GET /api/v1/projects/{project_id}/operation/events SSE]
-    D --> E[Gateway clones repo]
-    E --> F[Gateway opens FixSession to Engine]
-    F --> G[Progress events stream to UI via SSE]
-    G --> H{AI proposals?}
-    H -->|Yes| I[ProposalReviewPanel shown]
-    I --> J[User approves/rejects]
-    J --> K[POST /api/v1/projects/{project_id}/operation/approve]
-    H -->|No| L[result SSE event]
-    K --> L
-    L --> M[OperationResultCard displayed]
-    M --> N[fetchData refreshes project state]
-    N --> O[Gateway links scan to project]
-    O --> P[Health score updated]
-```
+The Paste / upload workbench uses the APME backend plugin, mounted in RHDH at
+`/apme`, which authenticates the request and opens the Gateway upload WebSocket
+at `/api/v1/ws/session`. The Gateway bridges the session to Engine's FixSession
+and forwards approval and cancellation events. File-upload sessions are
+available only through a host that provides the authenticated backend plugin;
+Portal does not expose uploads unless its backend mounts that contract.
 
 ## Deployment
 
-The React SPA is built by Vite into static files and served by nginx:
+The `apme-ui` image is an RHDH/Backstage image built from
+`containers/ui/Dockerfile` (ADR-073):
 
 ```
 Container: apme-ui (:8081)
-├── nginx.conf (reverse proxy + static serve)
-├── /usr/share/nginx/html/
-│   ├── index.html
-│   ├── assets/
-│   │   ├── index-*.js
-│   │   └── index-*.css
-│   └── ...
-└── Proxies /api/* → gateway:8080
+├── RHDH Backstage backend + app
+├── containers/ui/app-config.yaml (personal RHDH profile)
+├── local-plugins/apme-frontend (exported dynamic frontend plugin)
+├── local-plugins/apme-backend (exported upload backend plugin)
+├── local-plugins/guest-provider
+├── dynamic-plugins-root/ (installed at image build time)
+└── Backstage proxy /apme → Gateway 127.0.0.1:8080/api/v1
 ```
 
-Nginx handles:
-- Static file serving for the SPA
-- Reverse proxying `/api/*` requests to the Gateway (including SSE for
-  `/api/v1/projects/*/operation/events`)
-- WebSocket upgrade for Playground sessions (`/api/v1/ws/session`)
-- SPA fallback (all non-asset routes serve `index.html`)
+RHDH handles browser auth (guest in the personal profile), the APME plugin at
+`/apme`, dynamic-plugin federation assets, and the authenticated upload backend.
+The `/apme` proxy carries REST and SSE requests to Gateway `/api/v1`.
 
 ## Key Source Files
 
 | File | Purpose |
 |------|---------|
-| `frontend/src/services/api.ts` | Typed REST API client |
+| `containers/ui/Dockerfile` | Pinned RHDH host with baked APME plugins |
+| `containers/ui/app-config.yaml` | Personal RHDH profile and Gateway proxy config |
+| `containers/ui/plugin/src/` | Local navigation, sections, theme, and asset loading |
+| `frontend/backstage/plugins/backstage-apme/` | Shared APME page, project views, and host API |
+| `frontend/backstage/plugins/backstage-apme-backend/` | Authenticated upload backend plugin |
+| `frontend/packages/apme-client/` | Typed Gateway REST/transport client |
 | `frontend/packages/ui-workflow/src/useProjectWorkflow.ts` | SSE hook for project operations |
-| `frontend/src/pages/ProjectDetailPage.tsx` | Main project interaction page |
-| `frontend/src/pages/DashboardPage.tsx` | Cross-project dashboard |
-| `frontend/src/pages/PlaygroundPage.tsx` | File-upload sandbox |
-| `frontend/src/pages/RulesPage.tsx` | Rule catalog and override management |
-| `frontend/src/pages/ActivityDetailPage.tsx` | Scan detail (violations, logs, patches) |
 | `frontend/packages/ui-workflow/src/graph/GraphVisualization.tsx` | Shared ContentGraph and dependency graph D3 renderer |
 | `frontend/packages/ui-workflow/src/graph/SvgExportButtons.tsx` | Branded PNG/SVG export controls and serialization |
-| `frontend/src/components/OperationProgressPanel.tsx` | Real-time progress display |
-| `frontend/src/components/ProposalReviewPanel.tsx` | AI proposal review UI |
-| `frontend/src/components/OperationResultCard.tsx` | Operation result summary |
-| `frontend/src/components/TrendChart.tsx` | Violation trend line chart |
 
 ## Related ADRs
 
@@ -337,6 +220,7 @@ Nginx handles:
 - **ADR-040** — Dependency manifest and SBOM
 - **ADR-041** — Rule catalog and overrides
 - **ADR-045** — Galaxy server settings
+- **ADR-073** — APME UI package ownership and host composition
 
 ---
 

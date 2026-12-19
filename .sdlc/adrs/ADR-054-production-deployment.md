@@ -38,7 +38,7 @@ and single-node evaluation but does not address production deployment:
     Collection Health, Dep Audit, Galaxy Proxy
   - **PostgreSQL** (1 container): `postgres:16` sidecar with `postgres-data` PVC
   - **Gateway** (1 container): REST + Reporting (connects via `APME_DATABASE_URL`)
-  - **Frontend** (1 container): UI nginx (optional via portal profile)
+  - **Frontend** (1 container): RHDH Backstage UI host (optional via portal profile)
   - **Abbenay** (1 container): Optional AI provider
   - **Observability** (1 container): OpenTelemetry Collector sidecar (ADR-067;
     included in reference `pod.yaml`, optional in minimal profiles)
@@ -167,7 +167,7 @@ environment files, and integrate natively with systemd.
 | `apme-dep-audit.container` | Container | Dependency audit |
 | `apme-galaxy-proxy.container` | Container | Galaxy Proxy |
 | `apme-gateway.container` | Container | Gateway + REST API |
-| `apme-ui.container` | Container | UI nginx |
+| `apme-ui.container` | Container | UI (RHDH Backstage host) |
 
 #### Build and deployment workflow
 

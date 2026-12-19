@@ -1,7 +1,6 @@
 """Playwright smoke tests for the default RHDH Local APME experience.
 
-Run with ``tox -e up`` followed by ``tox -e ui``. The separate
-``tox -e ui-native`` environment retains checks for the retired native host.
+Run with ``tox -e up`` followed by ``tox -e ui``.
 """
 
 from __future__ import annotations

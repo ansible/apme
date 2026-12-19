@@ -16,9 +16,8 @@ from that same release.
 
 ## Context
 
-`@apme/ui-workflow` is the shared PatternFly scan → pause → choose → remediate
-UI used by the native APME SPA and the thin Portal Quality host
-(`@ansible/plugin-backstage-apme`). Until a registry publish existed, Portal
+`@apme/ui-workflow` is the shared scan → pause → choose → remediate UI used by
+RHDH Local and the thin Portal Quality host (`@ansible/plugin-backstage-apme`). Until a registry publish existed, Portal
 **vendored** a copy under `plugins/apme-ui-workflow`, which drifted from `main`
 (missing CSS, delayed fixes).
 
@@ -29,7 +28,7 @@ Constraints and drivers:
 - No npmjs org/process is required for the interim EAP path.
 - ~~UI packages iterate faster than full APME product releases (`vX.Y.Z`).~~
   In practice, ui-workflow releases track product releases anyway.
-- Native SPA must keep using the in-repo npm workspace (`workspace:*`).
+- Local RHDH must keep using the in-repo npm workspace (`workspace:*`).
 
 ## Decision
 
@@ -109,7 +108,7 @@ enough and the UI package tracks them naturally.
 - Portal installs from a pinned Release download URL; no vendor tree.
 - Single release cadence — no separate tag lifecycle to manage.
 - Package version always matches the product version (no drift).
-- Native SPA unchanged (`workspace:*`).
+- Local RHDH uses the in-repo workspace (`workspace:*`).
 
 ### Negative
 
@@ -158,7 +157,7 @@ Node patch releases.
 
 ## Related Decisions
 
-- ADR-030: Frontend Deployment Model (SPA + Portal plugin)
+- ADR-030: Frontend Deployment Model (RHDH Local and Portal hosts)
 - ADR-065: SPA vs Gateway live-operation state ownership (Portal shares Gateway
   API; shared UI package was noted as future work — this ADR delivers the
   publish path)

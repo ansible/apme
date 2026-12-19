@@ -20,9 +20,9 @@ ADR-073 accepted through the implementation discussion.
 ## Implementation Notes
 
 1. Move the existing client/types into `frontend/packages/apme-client`.
-2. Keep native imports and workflow provider/default behavior compatible.
+2. Keep workflow provider/default behavior in the shared package.
 3. Add `@apme/ui-workflow/headless` and verify its runtime dependency graph.
-4. Verify both React 18 host and React 19 native builds/tests.
+4. Verify the React 18 RHDH/Backstage host build and tests.
 
 ## Files to Create/Modify
 
@@ -30,8 +30,7 @@ ADR-073 accepted through the implementation discussion.
 |------|--------|---------|
 | `frontend/packages/apme-client/` | Create | Pure Gateway client/transport |
 | `frontend/packages/ui-workflow/` | Modify | Shared dependency and headless exports |
-| `frontend/src/services/api.ts`, `frontend/src/types/api.ts` | Modify | Compatible re-exports |
-| `frontend/tsconfig.json`, `frontend/vite.config.ts` | Modify | Explicit native type/test scope |
+| `frontend/packages/apme-client/src/` | Modify | Shared client and transport |
 
 ## Verification
 

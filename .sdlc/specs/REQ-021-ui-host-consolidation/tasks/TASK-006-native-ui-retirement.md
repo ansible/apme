@@ -6,43 +6,37 @@
 
 ## Status
 
-In Progress
-
-## Progress
-
-Image-side step landed: `containers/ui` now builds the RHDH Local host (moved
-from `containers/rhdh`) and the SPA image build is gone, so the published
-`apme-ui` image and the Podman local deployment are the same UI. Remaining:
-native shell/pages under `frontend/`, the transitional lockfile, and
-bootc/release references. Acceptance prerequisites stay tracked in
-TASK-005/#833.
+Complete
 
 ## Description
 
-Remove the native SPA and its build/deployment artifacts once the replacement
-works in both hosts. No migration or support window is required.
+Removed the native SPA and its build/deployment artifacts. No migration or
+support window is provided.
 
 ## Prerequisites
 
 TASK-004 feature coverage and TASK-005 actual-host acceptance.
 
+> **Operator direction (PR #1063):** remove the old UI immediately with no
+> compatibility path; live two-host acceptance remains tracked separately in
+> #833.
+
 ## Implementation Notes
 
-Remove native shell/pages, its transitional lockfile and UI-specific image,
-Podman, bootc, release and documentation references. Retain shared packages,
-Gateway data/identity/API, engine topology and CLI. Coordinate UI consumer changes
-in the external Operator; do not add Helm. Remove transitional React type/source
-aliases and obsolete design-system dependencies after their final consumers go.
+Retired the legacy nginx SPA assets, native frontend workspace/pages/vendor snapshot,
+native-only tox/CI jobs and tests, and stale deployment/architecture references.
+Retained shared packages, Gateway data/identity/API, engine topology, CLI, and
+the RHDH/Backstage Local image at `containers/ui/`.
 
 ## Files to Create/Modify
 
-`frontend/`, `containers/ui/`, Podman/bootc definitions, CI/docs and external
-Operator deployment references as needed.
+Native frontend source/vendor snapshot, nginx image, Podman/bootc definitions,
+CI/docs, and external Operator deployment references as needed.
 
 ## Verification
 
-New-host acceptance passes and no required feature depends on native code. Build
-and deployment checks confirm backend and CLI operation after image removal.
+Build/deployment checks confirm backend and CLI operation after image removal.
+Live two-host acceptance and measurements remain tracked in #833.
 
 ## Acceptance Criteria Reference
 

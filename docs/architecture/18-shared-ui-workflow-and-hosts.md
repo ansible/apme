@@ -5,18 +5,17 @@
 ## Purpose
 
 APME’s interactive **scan → pause → choose → remediate** experience is shipped
-once as `@apme/ui-workflow` (PatternFly) and mounted by more than one host.
+once as `@apme/ui-workflow` (BUI) and mounted by more than one host.
 This document covers:
 
 - The package and **adapter** contract (pluggable transport / auth)
-- How the **native SPA** and **Portal** hosts wire that adapter
+- How the **Local RHDH Backstage host** and **Portal** hosts wire that adapter
 - An end-to-end **API call sequence** for a Quality / project-operation run
 
 It does **not** replace [14 — UI and WebSocket Integration](14-ui-integration.md)
-(SPA chrome, dashboards, page map). Prefer this document for the shared
+(host chrome, pages, upload sessions). Prefer this document for the shared
 workflow package and dual-host auth path. Live operation transport for the
-shared UI is **REST + fetch-stream SSE** (ADR-052 / ADR-065), not the legacy
-WebSocket hooks described in 14.
+shared UI is **REST + fetch-stream SSE** (ADR-052 / ADR-065).
 
 ## Package
 
@@ -24,7 +23,7 @@ WebSocket hooks described in 14.
 |------|--------|
 | Package | `@apme/ui-workflow` |
 | Source | `frontend/packages/ui-workflow` |
-| Native SPA | npm workspace (`workspace:*`) |
+| Local (RHDH Backstage) | npm workspace (`workspace:*`), baked into `apme-ui` |
 | External hosts (Portal) | GitHub Release `npm pack` tarball (ADR-066), pin URL in consumer `package.json` |
 
 The package owns workflow UI and client orchestration (`useProjectWorkflow`,
@@ -65,20 +64,20 @@ via `useApmeApi()`; plain service modules fall back to the module default
      ┌────┴────────────────────┐
      │                         │
      ▼                         ▼
- Native SPA                 Portal thin host
- apiBase=/api/v1            apiBase=…/api/catalog/apme
- fetch=window.fetch         fetch=Backstage fetchApi
- nginx → Gateway            catalog-backend-module-apme
-                            → Gateway (service call)
+ Local RHDH host             Portal thin host
+ apiBase=/apme               apiBase=…/api/catalog/apme
+ fetch=Backstage fetchApi    fetch=Backstage fetchApi
+ RHDH proxy → Gateway        catalog-backend-module-apme
+ /api/v1                     → Gateway (service call)
 ```
 
 ## Hosts
 
-### Native APME SPA
+### Local APME (RHDH Backstage)
 
-- Shell: React app on `:8081` (nginx); Activity, Analytics, full routing.
-- Default adapter: `apiBase` `/api/v1`, browser `fetch`; nginx proxies to Gateway `:8080`.
-- Theme: sets `pf-v6-theme-dark` on `<html>` when the SPA is in dark mode.
+- Shell: RHDH Backstage host on `:8081` from `containers/ui/Dockerfile`, with APME frontend and upload-backend dynamic plugins and the personal guest profile (ADR-073).
+- Default adapter: `apiBase` via Backstage `discovery('proxy')/apme`; the RHDH backend proxy forwards `/apme` to Gateway `127.0.0.1:8080/api/v1`.
+- Theme: RHDH/Backstage app theme (BUI plus host styling), loopback-only personal deployment.
 
 ### Portal (thin Quality host)
 
@@ -103,13 +102,13 @@ Portal plugin’s `ARCHITECTURE.md` on the consuming branch.
 > go through Portal auth?
 
 **Yes, when the host injects the catalog adapter** as above. The package is
-pluggable for transport/auth; Portal chooses the proxy. The native SPA chooses
-direct Gateway access through its own edge.
+pluggable for transport/auth; Portal chooses the proxy. The Local RHDH host
+uses the Backstage proxy edge.
 
 ## Quality workflow — API sequence
 
-Paths below are **relative to `apiBase`**. On the native SPA that is
-`/api/v1`; on Portal that is `/api/catalog/apme` (which forwards to Gateway
+Paths below are **relative to `apiBase`**. On the Local RHDH host that is
+`/apme`; on Portal that is `/api/catalog/apme` (both forward to Gateway
 `/api/v1`).
 
 Typical interactive path: **assess-pause** + **interactive** Tier-1 review
@@ -125,7 +124,7 @@ sequenceDiagram
   Host->>UI: Mount ProjectWorkflowPanel / CheckOptionsForm
   Note over Host,API: Portal may GET /projects lookup or register first
   UI->>API: GET /projects/{id}/operation
-  API->>GW: Portal backend or SPA nginx to Gateway
+  API->>GW: Portal backend or Local RHDH proxy to Gateway
   UI->>API: POST /projects/{id}/operation action=check assess_pause interactive
   UI->>API: GET /projects/{id}/operation/events (fetch SSE)
   Note over UI,GW: Scan runs; pause after findings
@@ -173,7 +172,7 @@ Portal-only helpers used by the shell (not required by the package core):
 | [ADR-060](../../.sdlc/adrs/ADR-060-rest-api-versioning-contract.md) | `/api/v1` contract |
 | [ADR-062](../../.sdlc/adrs/ADR-062-ephemeral-proposal-working-set.md) | Interactive proposal gates |
 | [ADR-064](../../.sdlc/adrs/ADR-064-assess-pause-session-continue.md) | Assess-pause Scan → Remediate |
-| [ADR-065](../../.sdlc/adrs/ADR-065-spa-gateway-live-state-ownership.md) | SPA vs Gateway live state |
+| [ADR-065](../../.sdlc/adrs/ADR-065-spa-gateway-live-state-ownership.md) | Live operation state ownership |
 | [ADR-066](../../.sdlc/adrs/ADR-066-ui-workflow-github-release-artifacts.md) | Release tarball publish |
 
 ## Key source files
@@ -185,7 +184,6 @@ Portal-only helpers used by the shell (not required by the package core):
 | `frontend/packages/ui-workflow/src/useProjectWorkflow.ts` | Host-facing workflow hook |
 | `frontend/packages/ui-workflow/src/hooks/useProjectOperationActions.ts` | REST actions |
 | `frontend/packages/ui-workflow/src/hooks/useProjectOperationState.ts` | Op state + SSE |
-| `frontend/src/api/apmeApiAdapter.tsx` | SPA re-export / default provider |
 | `ansible-backstage-plugins`: `plugins/backstage-apme/src/api/createApmeUiWorkflowAdapter.ts` | Portal catalog + `fetchApi` adapter (external repo) |
 | `ansible-backstage-plugins`: `plugins/catalog-backend-module-apme/` | Portal `/api/catalog/apme` → Gateway (external repo) |
 

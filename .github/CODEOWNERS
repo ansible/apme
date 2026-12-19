@@ -33,7 +33,7 @@
 # ── Containers & deployment ─────────────────────────────────────────
 /containers/ @ansible/apme-maintainers
 
-# ── Frontend (React SPA) ───────────────────────────────────────────
+# ── Frontend (Backstage/RHDH and shared packages) ──────────────────
 /frontend/ @ansible/apme-maintainers
 
 # ── CI/CD workflows ────────────────────────────────────────────────

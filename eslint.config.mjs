@@ -43,8 +43,6 @@ export default tseslint.config(
             "**/node_modules/**",
             "**/.tox/**",
             "**/.venv/**",
-            // This is an upstream Ansible UI framework snapshot, not APME-owned source.
-            "frontend/vendor/ansible-ui-framework/**",
         ],
     },
     {

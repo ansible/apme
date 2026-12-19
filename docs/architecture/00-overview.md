@@ -127,7 +127,7 @@ The pipeline spans multiple services within the APME pod:
 | Galaxy Proxy | 8765 | PEP 503 index for collection installs |
 | Abbenay | 50057 | AI fix proposals (optional) |
 | Gateway | 50060/8080 | Persistence + REST API (pod-level) |
-| UI | 8081 | React SPA (pod-level) |
+| UI | 8081 | RHDH Backstage UI with APME plugins (pod-level) |
 
 ## Key Source Files
 
