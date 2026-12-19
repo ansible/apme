@@ -33,7 +33,6 @@ Implement L115-L119 against the pinned ADT configuration profile, including sour
 | `src/apme_engine/molecule/data/` | Create | Offline schema/defaults and provenance |
 | `src/apme_engine/validators/native/rules/L115.md through L119.md` | Create | Rule documentation |
 | `tests/test_molecule_validation.py` | Create | Behavioral coverage |
-| `VENDORED.md` | Modify | Attribution and dependency review |
 
 ## Verification
 

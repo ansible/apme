@@ -329,11 +329,11 @@ The Abbenay daemon still binds gRPC TCP on `127.0.0.1:50057`. Engine AI RPCs, Ga
 
 #### UI
 
-The UI container is the RHDH Local Backstage host (`containers/ui/Dockerfile`) with the APME frontend/backend dynamic plugins baked in at build time. It serves the app and its API from `:8081` and proxies `/api/v1` requests to the Gateway at `127.0.0.1:8080` (same pod network namespace).
+The UI container is the RHDH Local Backstage host (`containers/ui/Dockerfile`) with the APME frontend/backend dynamic plugins baked in at build time. It listens on `:8081`, mounts the APME plugin at `/apme`, and proxies `/api/v1` requests to the Gateway at `127.0.0.1:8080` (same pod network namespace). It has no direct Engine connection.
 
-The baked `app-config.yaml` targets loopback (`http://127.0.0.1:8081`). A deployment that serves the UI on another origin overrides it with `APP_CONFIG_` environment variables (Backstage env config uses single-underscore nesting): the operator sets `APP_CONFIG_app_baseUrl`, `APP_CONFIG_backend_baseUrl` and `APP_CONFIG_backend_cors_origin` to the CR's `spec.backstage.baseURL`. Every CSP directive already includes `'self'`, so a same-origin `app.baseUrl`/`backend.baseUrl` pair needs no CSP changes.
+The baked `app-config.yaml` targets loopback (`http://127.0.0.1:8081`). A deployment that serves the UI on another origin overrides it with `APP_CONFIG_` environment variables (Backstage env config uses single-underscore nesting): the operator sets `APP_CONFIG_app_baseUrl`, `APP_CONFIG_backend_baseUrl` and `APP_CONFIG_backend_cors_origin` to the CR's `spec.exposure.uiBaseURL`. Every CSP directive already includes `'self'`, so a same-origin `app.baseUrl`/`backend.baseUrl` pair needs no CSP changes.
 
-The Settings page (`/settings`) provides a model picker that queries available AI models from Abbenay via the gateway. The selected model is stored in the browser's `localStorage`. The Rules page (`/rules`) displays the rule catalog with enable/disable toggles, severity overrides, and category/source filters (ADR-041).
+The Local profile uses guest sign-in and an in-memory RHDH database; APME projects, scans, and settings remain in the Gateway's PostgreSQL database. APME Settings and Rules views are exposed through the APME plugin.
 
 ### Volumes
 
@@ -546,6 +546,36 @@ using the same localhost co-located pod model as the Podman reference deployment
 - PVCs for sessions, Gateway database, and Galaxy Proxy cache
 - Published container images are multi-arch (`linux/amd64` + `linux/arm64`) per ADR-063
 
+The `apme-ui` image is the RHDH Backstage host built from
+`containers/ui/Dockerfile`. Set `spec.exposure.uiBaseURL` to the browser-facing
+origin of the UI (scheme plus optional port, no path or trailing slash). The
+managed Route or Ingress host defaults to that origin's DNS hostname, but
+exposure must be explicit:
+
+```yaml
+spec:
+  version: "<APME release tag with Backstage>"
+  exposure:
+    uiBaseURL: https://apme.apps.example.com
+    route:
+      enabled: true
+```
+
+For a headless API-only deployment (`components.ui: false`), set
+`spec.exposure.apiBaseURL`; the Gateway API is served at `/` instead of
+`/api/v1`. On OpenShift, `exposure.route.enabled: true` is required for
+Backstage: the operator does not enable a managed Route by default in Backstage
+mode and removes an existing managed Route when Route exposure is left
+disabled. A Backstage Route also requires an HTTPS origin with a DNS hostname.
+On vanilla Kubernetes configure `exposure.ingress` explicitly (or disable
+managed exposure when port-forwarding locally); an IP origin produces a
+hostless Ingress.
+
+> **Security:** The published Backstage image uses the personal RHDH profile:
+> guest sign-in (`auth.environment: development`) and Backstage permission
+> checks disabled. Use it on a trusted cluster or behind access controls that
+> authenticate and authorize every connection; do not expose it directly to
+> untrusted networks. The Gateway REST API remains the only product API edge.
 ### Quick start
 
 See the operator repository for installation prerequisites, CRD definitions,

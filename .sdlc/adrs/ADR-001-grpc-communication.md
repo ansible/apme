@@ -27,7 +27,7 @@ APME is a multi-service system. The Engine orchestrator fans out to multiple val
 HTTP/REST is used only for:
 - Galaxy Proxy (PEP 503 simple repository API, :8765)
 - Gateway REST API (external consumers, :8080)
-- UI (nginx-served SPA, :8081)
+- UI (RHDH Backstage host, :8081)
 
 Note: OPA uses `opa eval` subprocess — not REST. The container's vestigial REST
 server on :8181 is unused by application code.

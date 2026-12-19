@@ -98,8 +98,7 @@ export interface ApmeEntityTabProps {
  * Portal host chrome: Overview (idle) vs Session (live op).
  * Findings / history live on Quality activity; this tab starts scans.
  * ``ProjectWorkflowPanel`` is session-only — mounting it when detached shows a
- * permanent "Starting scan…" spinner (native SPA only mounts it when
- * ``sessionTabVisible``).
+ * permanent "Starting scan…" spinner.
  */
 function WorkflowBody({ projectId }: Readonly<{ projectId: string }>) {
   const classes = useWorkflowStyles();

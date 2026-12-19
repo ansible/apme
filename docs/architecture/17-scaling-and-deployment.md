@@ -38,8 +38,8 @@ convention — there is no service discovery, no message queue.
 │  └──────────────────────────────────────────┘                         │
 │                                                                       │
 │  ┌──────────────────┐  ┌──────────────────┐  ┌──────────────────┐     │
-│  │ PostgreSQL :5432 │  │ Gateway :8080    │  │ UI :8081 (nginx) │     │
-│  │ sidecar          │──►│ REST API +       │◄─┤ React SPA        │     │
+│  │ PostgreSQL :5432 │  │ Gateway :8080    │  │ UI :8081 (RHDH)  │     │
+│  │ sidecar          │──►│ REST API +       │◄─┤ Backstage UI     │     │
 │  │ postgres-data vol│  │ gRPC Reporting   │  │ /api/ → Gateway  │     │
 │  │                  │  │ :50060           │  │                  │     │
 │  └──────────────────┘  └──────────────────┘  └──────────────────┘     │
@@ -72,7 +72,7 @@ convention — there is no service discovery, no message queue.
 | 50059 | Dep Audit | gRPC | Python CVE scanner via pip-audit (optional) |
 | 50060 | Gateway | gRPC | Reporting service (receives engine events) |
 | 8080 | Gateway | HTTP | REST API for UI and external consumers |
-| 8081 | UI | HTTP | nginx-served React SPA (proxies `/api/` to Gateway) |
+| 8081 | UI | HTTP | RHDH Backstage host with APME plugins (proxies `/apme` to Gateway `/api/v1`) |
 | 8765 | Galaxy Proxy | HTTP | PEP 503 simple repository API for collection wheels |
 | 8889 | OTel Collector | HTTP | Prometheus metrics scrape (`/metrics`) — ADR-067 |
 
@@ -184,7 +184,7 @@ network.
 | `apme-dep-audit` | Python 3.12 UBI10 + pip-audit | Python CVE scanner server |
 | `apme-galaxy-proxy` | Python 3.12 UBI10 | PEP 503 proxy server |
 | `apme-gateway` | Python 3.12 UBI10 | FastAPI + gRPC Reporting |
-| `apme-ui` | nginx UBI10 | React SPA static files |
+| `apme-ui` | RHDH + UBI10 Node build | Backstage host with APME frontend/upload plugins |
 | `apme-abbenay` | Python 3.12 slim | AI inference gateway (external image) |
 | `apme-cli` | Python 3.12 UBI10 | CLI tools only |
 

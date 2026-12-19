@@ -26,9 +26,9 @@ export interface CheckOptionsFormProps {
    */
   autoApplyTier1?: boolean;
   onAutoApplyTier1Change?: (checked: boolean) => void;
-  /** Platform-level AI availability flag; hides AI controls when false and defaults to true for standalone SPA backward compatibility. */
+  /** Platform-level AI availability flag; hides AI controls when false. Defaults to true when omitted. */
   showAiOptions?: boolean;
-  /** Hide the Collections text input from the form. Defaults to true for standalone SPA backward compatibility. */
+  /** Hide the Collections text input from the form. Defaults to true when omitted. */
   showCollections?: boolean;
   idPrefix?: string;
 }

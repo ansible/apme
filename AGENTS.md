@@ -21,7 +21,7 @@ one needs to change, write an ADR first.
 2. **gRPC everywhere between backend services** (ADR-001). No REST, no message
    queues, no direct function calls between services. The only HTTP endpoints
    for product traffic are Galaxy Proxy (PEP 503), Gateway REST (:8080 for
-   external consumers), and the UI (:8081, nginx-served SPA). Observability
+   external consumers), and the UI (:8081, RHDH Backstage host). Observability
    may add an in-pod OpenTelemetry Collector (OTLP/HTTP :4318, Prometheus
    scrape :8889) per ADR-067 — apps emit OTLP to localhost; business traffic
    between APME services remains gRPC.
@@ -322,7 +322,7 @@ one needs to change, write an ADR first.
 - Must be copy-paste ready
 - Must include clear documentation
 - Must handle common edge cases
-- HTTP endpoints are limited to Galaxy Proxy (PEP 503), Gateway REST, and UI (nginx)
+- HTTP endpoints are limited to Galaxy Proxy (PEP 503), Gateway REST, and UI (RHDH Backstage)
 - **Kubernetes/OpenShift deployments must use the APME Operator** ([ansible/apme-operator](https://github.com/ansible/apme-operator)), never Podman (invariant 16)
 
 ---
@@ -382,7 +382,7 @@ src/
 │   └── venv_manager/             # Session-scoped venvs
 ├── apme_gateway/                 # FastAPI REST + SQLAlchemy DB + Reporting gRPC server
 └── galaxy_proxy/                 # PEP 503 proxy (Galaxy → wheels)
-frontend/                          # React SPA (Vite + TypeScript + PatternFly)
+frontend/                          # Backstage/RHDH host, shared packages, and Portal adapters
 tools/
 └── visualize_graph.py            # ContentGraph HTML visualizer (tox -e graph)
 ```

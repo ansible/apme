@@ -52,6 +52,27 @@ jobs:
           RESULT: ${{ needs.container-base-matrix.result }}
         run: test "$RESULT" = success
 
+  container-ui-matrix:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - name: Build the RHDH Backstage UI image
+        env:
+          PLATFORM: linux/${{ matrix.arch }}
+        run: uvx --with-requirements ci/tox-requirements.txt tox -e build-ui-smoke -- --platform "$PLATFORM" --load
+
   git-fetch-quota:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -247,10 +268,8 @@ jobs:
           fi
 
   # Keep the `ui` job ID/name for required branch protection.
-  # Shared BUI harness smoke plus the native frontend workspace build; the
-  # published `apme-ui` image is the RHDH Local Backstage host built by
-  # container-images.yml from containers/ui/Dockerfile. Real RHDH/Portal
-  # host acceptance stays #833.
+  # Shared BUI harness smoke; `container-ui-matrix` smoke-builds the published
+  # Backstage image on both architectures and release CI publishes it.
   ui:
     runs-on: ubuntu-24.04
     steps:
@@ -263,10 +282,6 @@ jobs:
           cache-dependency-path: package-lock.json
       - name: Install workspace and build shared BUI development harness
         run: uvx --with-requirements ci/tox-requirements.txt tox -e frontend-ci,frontend-dev-build
-      - name: Reproducibly install the native frontend workspace
-        run: uvx --with-requirements ci/tox-requirements.txt tox -e frontend-native-ci
-      - name: Type-check and build the standalone UI
-        run: uvx --with-requirements ci/tox-requirements.txt tox -e frontend-native-build
       - name: Chromium shared workflow harness smoke (not host certification)
         run: uvx --with-requirements ci/tox-requirements.txt tox -e ui-workflow-browser
 

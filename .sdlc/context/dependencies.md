@@ -183,16 +183,15 @@ strict = true
 
 ## Frontend Dependencies
 
-The React SPA (`frontend/`) uses Node.js 24+ for build/CI and depends on:
+The Backstage/RHDH UI workspace (`frontend/backstage`, `frontend/packages`, `containers/ui/plugin`) uses Node.js 24.15+ for build/CI and depends on:
 
 | Package | Purpose |
 |---------|---------|
-| React 19 | UI framework |
-| Vite | Build tool |
-| PatternFly 6 | Red Hat design system (components, charts, table, icons) |
-| React Router 8 | Client-side routing |
-| SWR | Data fetching |
-| i18next | Internationalization |
+| React 18.3 | Host UI framework |
+| Backstage 1.54 / RHDH | Local host and dynamic plugin contract |
+| Backstage UI (BUI) 0.17 | Shared workflow presentation primitives |
+| Vite / Vitest | Build and test tooling |
+| TypeScript 5.9 | Type checking and package declarations |
 
 ---
 

@@ -48,8 +48,7 @@ Shared layouts use BUI tokens and require no PatternFly reset or theme class.
 Portal must retain its separate PatternFly bridge while Portal-owned PatternFly
 components remain.
 
-Native backward compatibility is waived for this BUI migration. This does not
-establish native retirement or issue #833 acceptance; actual RHDH/Portal workflow,
+The shared package targets the BUI host baseline. Actual RHDH/Portal workflow,
 theme, accessibility and resource acceptance remain tracked in TASK-005.
 
 ```tsx
@@ -258,7 +257,7 @@ Tree and Node list alternatives. Containment forms the
 hierarchy; other relationships remain explicit, and shared/cyclic nodes are
 references. Trees are limited to 5,000 lines, with full node access through the
 paginated inspector. See the [functionality audit](../../../../.sdlc/research/apme-local-controls-and-parity-audit.md)
-for the replacement gaps that remain before native UI retirement.
+for the remaining host acceptance gaps.
 
 Opening a project discovers the Gateway workflow but does not attach to it.
 Use Resume workflow to reconnect to a live operation or uncommitted changes, or

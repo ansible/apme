@@ -66,7 +66,6 @@ export default defineConfig({
     include: [
       "frontend/backstage/tests/**/*.test.{ts,tsx}",
       "frontend/packages/ui-workflow/src/**/*.test.{ts,tsx}",
-      "frontend/src/test/{AiEscalationPanel,AssessFindingsPanel,ProposalReviewPanel,DiffView,apmeApiProvider,nodeType,prDiffUrl,proposalTier,ruleFilter,sessionPersistence,severity,sseFetch,useProjectOperationActions,useProjectWorkflow,workflowSteps}.test.{ts,tsx}",
     ],
     setupFiles: [at("./tests/setup.ts")],
   },

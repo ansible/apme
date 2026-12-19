@@ -35,7 +35,7 @@ TASK-001 through TASK-003 complete.
 | File | Action | Purpose |
 |------|--------|---------|
 | `frontend/packages/ui-workflow/src/graph/` | Create | Existing renderer and isolated export |
-| `frontend/src/components/GraphVisualization.tsx` | Replace | Native compatibility export |
+| `frontend/backstage/plugins/backstage-apme/src/components/ApmeProjectGraph.tsx` | Extend | Shared graph view |
 | `frontend/backstage/plugins/backstage-apme/src/components/` | Extend | Shared graph view and SBOM control |
 | Workspace manifests and locks | Extend | Existing graph dependency versions |
 | Host docs and TASK-005 | Extend | Portal route/capability requirements |

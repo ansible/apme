@@ -35,9 +35,10 @@ podman build -f deploy/bootc/Containerfile \
   -t apme-bootc:latest .
 ```
 
-APME **application** container images use UBI10 (`ubi10/python-312-minimal`,
-`ubi10/nodejs-24-minimal`, `ubi10/nginx-126`). The bootc image is the **host
-OS** layer and uses `rhel-bootc`, not a UBI application base.
+APME **application** container images build on UBI10 where applicable
+(`ubi10/python-312-minimal`, `ubi10/nodejs-24-minimal`); the UI uses the pinned
+RHDH Backstage host with APME dynamic plugins. The bootc image is the **host OS**
+layer and uses `rhel-bootc`, not a UBI application base.
 
 ## Build
 
@@ -282,7 +283,7 @@ deploy/bootc/
     ├── apme-dep-audit.container      # Dependency audit
     ├── apme-galaxy-proxy.container   # Galaxy Proxy (PEP 503)
     ├── apme-gateway.container        # Gateway (REST + gRPC + DB)
-    └── apme-ui.container             # UI (nginx)
+    └── apme-ui.container             # UI (RHDH Backstage)
 ```
 
 ## Troubleshooting

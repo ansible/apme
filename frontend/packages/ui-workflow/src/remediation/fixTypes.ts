@@ -1,6 +1,6 @@
 /**
  * Fix-type helpers adapted from ansible-backstage-plugins@prototype/apme
- * (plugins/backstage-apme-common/src/severity.ts) for the standalone SPA.
+ * (plugins/backstage-apme-common/src/severity.ts) for the shared APME UI.
  */
 
 export type FixType = 'auto' | 'ai' | 'manual';

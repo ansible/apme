@@ -335,7 +335,7 @@ Add Gateway endpoints to support queries that existing endpoints cannot answer:
 - `proto/apme/v1/engine.proto` — `Inference` RPC definition
 - `src/apme_engine/remediation/abbenay_provider.py` — existing `AbbenayClient.chat()` usage pattern
 - `src/apme_gateway/api/router.py` — Gateway REST router (report endpoint location)
-- `frontend/src/services/api.ts` — Frontend API client (report generation call)
+- `frontend/packages/apme-client/` — Frontend API client (report generation call)
 - `@patternfly/react-charts` — PatternFly charting library (Victory/D3)
 
 ---

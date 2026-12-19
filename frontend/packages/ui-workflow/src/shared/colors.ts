@@ -97,8 +97,7 @@ export function dependencySourceColorTokens(mode: ThemeMode) {
  * scope that workflow content, graph SVGs and body-portaled overlays inherit —
  * matching whatever theme it selected. Without that declaration browsers use
  * the light half, which is why badges and filter pills washed out on dark
- * surfaces. The standalone SPA declares it on `:root`/`.pf-v6-theme-dark` and
- * the BUI hosts on `[data-theme-mode]` in their theme stylesheet.
+ * surfaces. Hosts declare it on `[data-theme-mode]` in their theme stylesheet.
  */
 export function themeColor(color: Color): string {
   return `light-dark(${colors[color].light}, ${colors[color].dark})`;

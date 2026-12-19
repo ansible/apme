@@ -32,7 +32,6 @@ COPY containers/ui/entrypoint.sh /entrypoint.sh
 # Refresh the timestamps on unversioned federation files after installation.
 RUN ./install-dynamic-plugins.sh dynamic-plugins-root \
     && find dynamic-plugins-root -type f \( -name mf-manifest.json -o -name mf-stats.json -o -name remoteEntry.js \) -exec touch {} + \
-    && mkdir -p /etc/nginx/conf.d \
     && chmod -R a+rX local-plugins dynamic-plugins-root containers/ui \
     && chmod a+rx /entrypoint.sh \
     && chown -R 1001:0 dynamic-plugins-root

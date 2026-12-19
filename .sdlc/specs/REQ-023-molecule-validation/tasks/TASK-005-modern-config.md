@@ -37,7 +37,6 @@ using pinned offline profiles and preserving source attribution after migration.
 | `molecule/data/` | Add | Pinned modern schema/defaults |
 | `tests/test_molecule_validation.py` | Modify | Legacy/native regression coverage |
 | `docs/guides/MOLECULE.md` and rule docs | Modify | Compatibility and coverage |
-| `VENDORED.md` | Modify | Source provenance |
 
 ## Verification
 

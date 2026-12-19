@@ -693,7 +693,7 @@ critical/high/medium/low.
   checkout `persist-credentials: false` when write-scoped tokens
   must not remain in local Git config for later steps.
   Tool versions in workflow YAML vs the repo-managed source
-  (``requires-python``, ``frontend/package.json`` ``engines.node``):
+  (``requires-python``, root ``package.json`` ``engines.node``):
   prefer ``node-version-file`` over a hard-coded number. Extra setup
   actions need an explicit lean-ci exception next to the job.
 - Match each CI job's setup manifest to the workspace its tox command installs,

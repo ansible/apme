@@ -36,7 +36,6 @@ Decisions that are fully reflected in the codebase.
 | [ADR-026](ADR-026-rule-scope-metadata.md) | Rule Scope as First-Class Metadata | 2026-03-19 |
 | [ADR-028](ADR-028-session-based-fix-workflow.md) | Session-Based Fix Workflow with Bidirectional Streaming | 2026-03-19 |
 | [ADR-029](ADR-029-web-gateway-architecture.md) | Web Gateway Architecture | 2026-03-19 |
-| [ADR-030](ADR-030-frontend-deployment-model.md) | Frontend Deployment Model | 2026-03-19 |
 | [ADR-031](ADR-031-unified-collection-cache.md) | Unified Collection Cache as Single Authoritative Source | 2026-03-19 |
 | [ADR-032](ADR-032-fqcn-collection-auto-discovery.md) | FQCN-Based Collection Auto-Discovery | 2026-03-19 |
 | [ADR-033](ADR-033-centralized-log-bridge.md) | Centralized Log Bridge with gRPC Transport | 2026-03-22 |
@@ -82,7 +81,7 @@ Decisions with substantial code shipped; ADR-defined scope still incomplete.
 | [ADR-055](ADR-055-violation-fingerprint-suppression.md) | Content-Based Violation Fingerprinting and Suppression (Partially Implemented (rule_module mode and export/import remain)) | 2026-05-21 |
 | [ADR-056](ADR-056-apme-owns-scm-commit-push.md) | APME Owns SCM Commit and Push (Partially Implemented (fixed APME commit author and committer identity pending)) | 2026-07-06 |
 | [ADR-060](ADR-060-rest-api-versioning-contract.md) | REST API Versioning Contract (Partially Implemented (deprecation middleware and break-diff CI pending)) | 2026-07-08 |
-| [ADR-073](ADR-073-ui-host-composition.md) | APME UI Package Ownership and Host Composition | 2026-10-30 |
+| [ADR-073](ADR-073-ui-host-composition.md) | APME UI Package Ownership and Host Composition (Partially Implemented (RHDH Local host, shared packages, and native-UI removal complete; live two-host acceptance remains #833)) | 2026-10-30 |
 | [ADR-074](ADR-074-host-upload-session-channel.md) | Authenticated Host Upload Session Channel | 2026-10-30 |
 
 ## Accepted
@@ -115,6 +114,7 @@ Decisions replaced by newer ADRs.
 | ADR | Title | Date |
 |-----|-------|------|
 | [ADR-006](ADR-006-ephemeral-venvs.md) | Ephemeral Per-Request venvs for Ansible Validator (Superseded by [ADR-022](ADR-022-session-scoped-venvs.md) and [ADR-031](ADR-031-unified-collection-cache.md)) | 2026-03 |
+| [ADR-030](ADR-030-frontend-deployment-model.md) | Frontend Deployment Model (Superseded by [ADR-073](ADR-073-ui-host-composition.md)) | 2026-03-19 |
 | [ADR-035](ADR-035-secret-externalization.md) | Secret Externalization for Ansible Content (Proposed — implementation approach superseded by ADR-036) | 2026-03-23 |
 | [ADR-069](ADR-069-helm-simple-all-in-one.md) | Helm Chart Simple All-in-One Topology (EAP / Upstream) (Superseded by [ADR-054](ADR-054-production-deployment.md) (2026-09-02: in-repo Helm chart removed; use [apme-operator](https://github.com/ansible/apme-operator))) | 2026-08-03 |
 

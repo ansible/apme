@@ -3,17 +3,95 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
 import subprocess
 import tempfile
 from pathlib import Path
 
+import pytest
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SUPPLY_CHAIN_SH = REPO_ROOT / "containers" / "ci" / "supply-chain.sh"
 PYTHON_SBOM_SH = REPO_ROOT / "containers" / "ci" / "generate-python-sbom.sh"
 CONTAINER_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "container-images.yml"
+TEST_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "test.yml"
+TOX_INI = REPO_ROOT / "tox.ini"
 IMAGES_FILE = REPO_ROOT / "containers" / "ci" / "images.txt"
+
+
+def test_backstage_docs_cover_operator_contract_and_security() -> None:
+    """Deployment docs describe the Backstage operator contract and security caveat."""
+    guide = (REPO_ROOT / "docs" / "guides" / "DEPLOYMENT.md").read_text(encoding="utf-8")
+    adr = (REPO_ROOT / ".sdlc" / "adrs" / "ADR-073-ui-host-composition.md").read_text(encoding="utf-8")
+    assert "spec.exposure.uiBaseURL" in guide
+    assert "spec.exposure.apiBaseURL" in guide
+    assert "exposure.route.enabled: true" in guide
+    assert "guest sign-in" in guide
+    assert "trusted cluster or behind access controls" in guide
+    assert "containers/ui/Dockerfile" in guide
+    assert "Backstage profile" not in adr
+    assert "spec.exposure.uiBaseURL" in adr
+    assert "spec.exposure.apiBaseURL" in adr
+    assert "containers/ui" in adr
+
+
+def test_legacy_nginx_ui_and_native_workspace_are_removed() -> None:
+    """The RHDH Backstage host is the sole UI; old SPA assets do not remain."""
+    assert not (REPO_ROOT / "containers" / "rhdh").exists()
+    assert not (REPO_ROOT / "containers" / "ui" / "nginx.conf").exists()
+    assert not (REPO_ROOT / "containers" / "ui" / "nginx.conf.template").exists()
+    assert (REPO_ROOT / "containers" / "ui" / "Dockerfile").is_file()
+    assert (REPO_ROOT / "containers" / "ui" / "app-config.yaml").is_file()
+    assert not (REPO_ROOT / "frontend" / "src").exists()
+    assert not (REPO_ROOT / "frontend" / "vendor").exists()
+    assert not (REPO_ROOT / "frontend" / "package.json").exists()
+    assert not (REPO_ROOT / "frontend" / "package-lock.json").exists()
+
+
+def test_release_matrix_builds_backstage_as_apme_ui(tmp_path: Path) -> None:
+    """Publish Backstage through the existing `apme-ui` repository.
+
+    Args:
+        tmp_path: Directory for the GitHub Actions output file.
+    """
+    if shutil.which("jq") is None:
+        pytest.skip("the release matrix requires jq")
+
+    workflow = yaml.safe_load(CONTAINER_WORKFLOW.read_text(encoding="utf-8"))
+    matrix = next(step for step in workflow["jobs"]["prepare"]["steps"] if step.get("id") == "matrix")
+    output = tmp_path / "matrix-output"
+    subprocess.run(
+        ["bash", "-euo", "pipefail", "-c", matrix["run"]],
+        cwd=REPO_ROOT,
+        env={**os.environ, "GITHUB_OUTPUT": str(output)},
+        check=True,
+    )
+
+    services = json.loads(output.read_text(encoding="utf-8").removeprefix("services="))
+    ui_services = [item for item in services if item["name"] in {"ui", "rhdh"}]
+    assert ui_services == [{"name": "ui", "file": "containers/ui/Dockerfile"}]
+    assert all((REPO_ROOT / item["file"]).is_file() for item in services)
+
+
+def test_pr_ci_builds_rhdh_image_on_both_arches() -> None:
+    """PR CI smoke-builds the release RHDH image on amd64 and arm64."""
+    workflow = yaml.safe_load(TEST_WORKFLOW.read_text(encoding="utf-8"))
+    job = workflow["jobs"]["container-ui-matrix"]
+    include = job["strategy"]["matrix"]["include"]
+    assert {(entry["arch"], entry["runner"]) for entry in include} == {
+        ("amd64", "ubuntu-24.04"),
+        ("arm64", "ubuntu-24.04-arm"),
+    }
+    steps = job["steps"]
+    build_step = next(
+        step for step in steps if isinstance(step, dict) and "tox -e build-ui-smoke" in step.get("run", "")
+    )
+    assert build_step["env"]["PLATFORM"] == "linux/${{ matrix.arch }}"
+    assert '--platform "$PLATFORM" --load' in build_step["run"]
+    tox_config = TOX_INI.read_text(encoding="utf-8")
+    assert "docker buildx build --file containers/ui/Dockerfile" in tox_config
 
 
 def test_supply_chain_parallel_allowlist_includes_dispatch_function() -> None:
