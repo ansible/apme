@@ -53,6 +53,13 @@ export function ApmeGitRequirementsSettings({
         HTTPS Git repositories. Project SCM credentials are used by default.
         Projects can supply a separate requirements credential.
       </Text>
+      <Text>
+        Using Git requirements requires deployment storage that an administrator
+        must configure: a dedicated, writable tmpfs mount with kernel-enforced
+        limits of at most 512 MiB and 65,536 inodes (set APME_GIT_FETCH_ROOT;
+        with the Kubernetes operator, set spec.storage.gitFetchClaimName on the
+        Apme resource).
+      </Text>
     </Flex>
   );
 }
