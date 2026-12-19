@@ -595,8 +595,8 @@ async def list_projects(
         items: list[ProjectSummary] = []
         for proj in projects:
             scan_cnt = await q.project_scan_count(db, proj.id)
-            trend_scans = await q.project_trend(db, proj.id, limit=5)
-            last_scan_at = trend_scans[-1].created_at if trend_scans else None
+            trend_scans = await q.project_trend(db, proj.id, limit=2)
+            last_scan_at = trend_scans[0].created_at if trend_scans else None
             vt = _compute_violation_trend(trend_scans)
             violation_count = await q.project_violation_count(db, proj.id)
 
@@ -633,20 +633,22 @@ async def list_projects(
 
 
 def _compute_violation_trend(scans: list[Scan]) -> str:
-    """Derive a trend direction from recent run violation counts.
+    """Derive a trend direction from the latest and previous run counts.
 
     Args:
-        scans: Recent Scan ORM rows ordered oldest-first (asc).
+        scans: Recent Scan ORM rows ordered newest-first (desc).
 
     Returns:
-        One of ``"improving"``, ``"declining"``, or ``"stable"``.
+        ``"improving"`` when the latest run has fewer violations than the
+        previous run, ``"declining"`` when it has more, or ``"stable"``.
     """
     if len(scans) < 2:
         return "stable"
-    counts = [s.total_violations for s in scans]
-    if counts[-1] < counts[0]:
+    latest = scans[0].total_violations
+    previous = scans[1].total_violations
+    if latest < previous:
         return "improving"
-    if counts[-1] > counts[0]:
+    if latest > previous:
         return "declining"
     return "stable"
 
@@ -675,14 +677,14 @@ async def get_project_detail(project_id: str) -> ProjectDetail:
         if not proj:
             raise HTTPException(status_code=404, detail="Project not found")
         severity = await q.project_severity_breakdown(db, proj.id)
-        trend = await q.project_trend(db, proj.id, limit=5)
+        trend = await q.project_trend(db, proj.id, limit=2)
         scan_cnt = await q.project_scan_count(db, proj.id)
         scans = await q.project_scans(db, proj.id, limit=1)
         latest = scans[0] if scans else None
         total_v = latest.total_violations if latest else 0
         latest_summary = _to_activity_summary(latest) if latest else None
         vt = _compute_violation_trend(trend)
-        last_scan_at = trend[-1].created_at if trend else None
+        last_scan_at = trend[0].created_at if trend else None
         git_policy = await db.get(GitRequirementsSettings, 1)
         git_requirements_enabled = bool(git_policy and git_policy.enabled)
 
