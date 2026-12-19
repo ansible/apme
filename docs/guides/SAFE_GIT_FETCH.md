@@ -61,8 +61,10 @@ Ambient Git configuration, proxies, credential helpers, hooks and TLS bypass
 variables are excluded from this fetch path. Explicit custom CA bundles remain
 supported. Only HTTPS transport is allowed; submodules are not initialized.
 
-This prerequisite adds the shared helper. PR #879 wires Git requirements to it;
-existing project clone operations retain their established behavior.
+The shared destination validator is used by Git requirement snapshots and by
+project clone and remote-head (`ls-remote`) operations. Project clone and
+`ls-remote` also disable Git HTTP redirects and proxies for the subprocess;
+they do not use the bounded snapshot checkout mount described above.
 
 ## Diagnostics and verification
 
