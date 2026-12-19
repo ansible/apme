@@ -39,7 +39,7 @@ it.each(["ok", "degraded"])(
       "Abbenay AI": "unavailable",
     };
     for (const [name, status] of Object.entries(expectedStatuses)) {
-      const row = within(table).getByRole("row", { name });
+      const row = await within(table).findByRole("row", { name });
       expect(within(row).getByRole("gridcell", { name: status })).toBeTruthy();
     }
   },
