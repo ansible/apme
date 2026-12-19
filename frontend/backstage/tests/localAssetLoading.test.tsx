@@ -1,5 +1,5 @@
 import { render, screen } from "@testing-library/react";
-import { loadLocalPage } from "../../../containers/rhdh/plugin/src/assetLoading";
+import { loadLocalPage } from "../../../containers/ui/plugin/src/assetLoading";
 it("recovers a failed settings CSS chunk with an explicit reload instead of an app crash", async () => {
   const error = new Error("Loading CSS chunk 889 failed.");
   error.name = "ChunkLoadError";

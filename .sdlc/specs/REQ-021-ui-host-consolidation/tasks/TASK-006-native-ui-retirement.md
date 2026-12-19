@@ -6,7 +6,16 @@
 
 ## Status
 
-Pending
+In Progress
+
+## Progress
+
+Image-side step landed: `containers/ui` now builds the RHDH Local host (moved
+from `containers/rhdh`) and the SPA image build is gone, so the published
+`apme-ui` image and the Podman local deployment are the same UI. Remaining:
+native shell/pages under `frontend/`, the transitional lockfile, and
+bootc/release references. Acceptance prerequisites stay tracked in
+TASK-005/#833.
 
 ## Description
 

@@ -1,47 +1,41 @@
-# Standalone UI: React SPA served by nginx.
-# Talks only to the gateway container — never directly to the engine pod.
-# Two-stage build: Node for Vite build, nginx for serving (UBI10, ADR-061).
+# Build the checkout's packages, then bake them into a pinned RHDH host.
+# No APME release or host Node installation is needed by tox -e build.
+ARG NODE_IMAGE=registry.access.redhat.com/ubi10/nodejs-24-minimal:10.2
+ARG RHDH_IMAGE=quay.io/rhdh-community/rhdh@sha256:f11bc482c4d9271fc076c57c97ee224b1082e25df9fbb02e2a862da0cdf1b7a7
 
-ARG UBI_NODEJS_IMAGE=registry.access.redhat.com/ubi10/nodejs-24-minimal:10.2
-ARG UBI_NGINX_IMAGE=registry.access.redhat.com/ubi10/nginx-126:10.2
-
-# --- Stage 1: Build ---
-FROM ${UBI_NODEJS_IMAGE} AS build
-
+FROM ${NODE_IMAGE} AS plugins
 USER root
 WORKDIR /app
-# npm workspaces + file: deps must exist before ``npm ci`` (``workspace:*`` is
-# not a registry URL; without packages/*/package.json npm fails with
-# EUNSUPPORTEDPROTOCOL).
-COPY frontend/package.json frontend/package-lock.json* ./
-COPY frontend/packages/ui-workflow/package.json ./packages/ui-workflow/
-COPY frontend/packages/apme-client/package.json ./packages/apme-client/
-COPY frontend/vendor ./vendor
-# The shared workflow package is consumed by both the React 18 Backstage portal
-# and the React 19 standalone SPA, so npm's strict workspace peer resolver cannot
-# satisfy both host contracts in this combined image build.
-RUN npm ci --legacy-peer-deps
-COPY frontend/ .
-RUN npm run build
+COPY package.json package-lock.json tsconfig.json ./
+COPY frontend/packages/apme-client/package.json frontend/packages/apme-client/
+COPY frontend/packages/ui-workflow/package.json frontend/packages/ui-workflow/
+COPY frontend/backstage/plugins/backstage-apme/package.json frontend/backstage/plugins/backstage-apme/
+COPY frontend/backstage/plugins/backstage-apme-backend/package.json frontend/backstage/plugins/backstage-apme-backend/
+COPY containers/ui/plugin/package.json containers/ui/plugin/
+RUN npm ci
+COPY frontend/packages frontend/packages
+COPY frontend/backstage frontend/backstage
+COPY frontend/public/apme.svg frontend/public/apme.svg
+COPY containers/ui/plugin containers/ui/plugin
+RUN npm run build && node frontend/backstage/scripts/build-rhdh.mjs
 
-# --- Stage 2: Serve ---
-FROM ${UBI_NGINX_IMAGE}
-
+FROM ${RHDH_IMAGE}
 USER root
-RUN dnf install -y gettext && dnf clean all
-
-COPY containers/ui/nginx.conf /etc/nginx/nginx.conf
-COPY containers/ui/nginx.conf.template /etc/nginx/conf.d/default.conf.template
+WORKDIR /opt/app-root/src
+COPY --from=plugins /app/containers/ui/plugin/dist-dynamic local-plugins/apme-frontend
+COPY --from=plugins /app/frontend/backstage/plugins/backstage-apme-backend/dist-dynamic local-plugins/apme-backend
+COPY containers/ui/guest-provider local-plugins/guest-provider
+COPY containers/ui/app-config.yaml containers/ui/app-config.yaml
+COPY containers/ui/dynamic-plugins.yaml dynamic-plugins.yaml
 COPY containers/ui/entrypoint.sh /entrypoint.sh
-# Host checkouts on virtiofs may present git 0644 files as 0600; UID 1001 must
-# read nginx configs and the entrypoint (shell scripts need +r, not only +x).
-RUN chmod a+rx /entrypoint.sh \
-    && chmod a+r /etc/nginx/nginx.conf /etc/nginx/conf.d/default.conf.template
-COPY --from=build /app/dist /usr/share/nginx/html
-
-RUN chmod -R a+rX /usr/share/nginx/html \
-    && chmod -R g+w /etc/nginx/conf.d /var/log/nginx /run
+# Install at image-build time. Startup needs no registry or package downloads.
+# Refresh the timestamps on unversioned federation files after installation.
+RUN ./install-dynamic-plugins.sh dynamic-plugins-root \
+    && find dynamic-plugins-root -type f \( -name mf-manifest.json -o -name mf-stats.json -o -name remoteEntry.js \) -exec touch {} + \
+    && mkdir -p /etc/nginx/conf.d \
+    && chmod -R a+rX local-plugins dynamic-plugins-root containers/ui \
+    && chmod a+rx /entrypoint.sh \
+    && chown -R 1001:0 dynamic-plugins-root
 USER 1001
-
 EXPOSE 8081
 ENTRYPOINT ["/entrypoint.sh"]

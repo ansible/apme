@@ -86,4 +86,4 @@ frontend/backstage/dist-dev/
 
 # RHDH dynamic plugin export output
 **/dist-dynamic/
-containers/rhdh/plugin/dist/
+containers/ui/plugin/dist/

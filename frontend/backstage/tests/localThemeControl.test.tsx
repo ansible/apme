@@ -1,8 +1,8 @@
 import { StrictMode } from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { Dialog, DialogBody, DialogHeader } from "@backstage/ui";
-import { LocalThemeControl } from "../../../containers/rhdh/plugin/src/LocalThemeControl";
-import { LocalThemeProvider } from "../../../containers/rhdh/plugin/src/LocalThemeProvider";
+import { LocalThemeControl } from "../../../containers/ui/plugin/src/LocalThemeControl";
+import { LocalThemeProvider } from "../../../containers/ui/plugin/src/LocalThemeProvider";
 const { getApi } = vi.hoisted(() => ({ getApi: vi.fn() }));
 vi.mock("@backstage/core-plugin-api", async (original) => ({
   ...(await original<object>()),

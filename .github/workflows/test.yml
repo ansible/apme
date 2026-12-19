@@ -247,9 +247,10 @@ jobs:
           fi
 
   # Keep the `ui` job ID/name for required branch protection.
-  # Shared BUI harness smoke plus the standalone SPA build (same `npm run
-  # build` as containers/ui/Dockerfile, which only runs post-merge);
-  # real RHDH/Portal host acceptance stays #833.
+  # Shared BUI harness smoke plus the native frontend workspace build; the
+  # published `apme-ui` image is the RHDH Local Backstage host built by
+  # container-images.yml from containers/ui/Dockerfile. Real RHDH/Portal
+  # host acceptance stays #833.
   ui:
     runs-on: ubuntu-24.04
     steps:

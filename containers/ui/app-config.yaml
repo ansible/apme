@@ -1,4 +1,8 @@
 # Personal, loopback-only RHDH profile. Portal supplies its own identity and RBAC.
+# APP_CONFIG_ environment variables override these values at runtime
+# (single-underscore nesting, e.g. APP_CONFIG_app_baseUrl); the operator uses
+# that to pin a non-loopback origin. Every CSP directive includes 'self', so
+# a same-origin app.baseUrl/backend.baseUrl pair needs no CSP edits.
 app:
   title: APME
   baseUrl: http://127.0.0.1:8081

@@ -13,7 +13,7 @@ import { build } from "esbuild";
 import { loadConfigSchema } from "@backstage/config-loader";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
-const frontend = resolve(root, "containers/rhdh/plugin");
+const frontend = resolve(root, "containers/ui/plugin");
 execFileSync(
     process.execPath,
     [

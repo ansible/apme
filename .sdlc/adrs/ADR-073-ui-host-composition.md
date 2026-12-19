@@ -210,6 +210,7 @@ The temporary native workspace/lockfile remains until replacement acceptance.
 | 2026-12-07 | Codex | Applied the Gateway override credential rule to publishing and required a known baseline for recovery on older Gateways. |
 | 2026-12-07 | Codex | Checked the full release asset set before adoption, bound clone credentials to the authorized project snapshot, preserved project tokens for publishing, and required explicit resume for uncorrelated legacy operations. |
 | 2026-12-16 | Codex | Required user SCM read verification before scan starts use Portal integration credentials for manually registered repositories; routed the repository scan action through an APME workflow page so it supplies a caller-scoped SCM token, distinguished the Quality workflow's caller-token credential path from the read-proof header path, and preserved stored-token scans without caller SCM authentication. |
+| 2026-12-19 | David Danielsson | The published `apme-ui` image now builds the RHDH Local host: `containers/rhdh` moved onto the `containers/ui` image path and the nginx SPA build is removed, so the CI image and the Podman local deployment are the same UI. Native source retirement remains in TASK-006; live acceptance remains in #833. |
 
 ## Staged delivery
 
@@ -238,3 +239,9 @@ Stage 5 activates the RHDH Local image/navigation/theme. The reviewed UI and
 dependency resolution from #832 are preserved, with the upload-capacity and
 Portal-deletion review fixes. Live acceptance and native retirement remain
 tracked in #833. Only the final stage changes the default Local build.
+
+The published `apme-ui` image follows the same cutover: `containers/ui` now
+builds the RHDH Local host (moved from `containers/rhdh`), so the CI-published
+image and the Podman local deployment are the same UI. The SPA image build is
+removed; native source retirement stays in TASK-006 and live acceptance in
+#833.
