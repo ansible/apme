@@ -11,8 +11,9 @@ The bootc image builds on **RHEL 10 image mode** (`rhel10/rhel-bootc`, ADR-061) 
 - **Quadlet files** that define each APME service as a systemd-managed container
 - **Persistent storage** under `/var/lib/apme/` for sessions, Gateway DB, and
   proxy cache
-- **Firewall rules** for ports 8080 (Gateway REST), 8081 (UI), and 50051
-  (Engine gRPC)
+- **Firewall rules** that open only the UI port (8081) in the public zone;
+  Gateway REST (8080) and Engine gRPC (50051) are published on host loopback
+  only
 
 All containers run in a single Podman pod (`apme-pod`), matching the reference
 topology from `containers/podman/pod.yaml` and preserving ADR-005 localhost
@@ -126,7 +127,47 @@ browser-facing origin (for example `http://192.0.2.10:8081`) in
 `app.baseUrl`, `backend.baseUrl`, and `backend.cors.origin`. Without it the
 image uses loopback-only defaults. The personal RHDH guest profile has no
 authentication or permission checks; restrict port 8081 to trusted networks
-or place it behind an authenticating proxy.
+or place it behind an authenticating proxy. The UI proxies `/api/v1` requests
+to the Gateway on loopback, so ordinary browser use does not require exposing
+the Gateway REST port.
+
+The Gateway REST API (8080) and Engine gRPC (50051) are published only on host
+loopback by default. Gateway REST has no application authentication (ADR-048,
+ADR-070) and the Engine `FixSession` RPC is unauthenticated (#664), so the
+public firewall zone does not open either port. Never expose them directly to
+an untrusted network. To use the API from an operator workstation, open an SSH
+tunnel:
+
+```bash
+ssh -L 8080:127.0.0.1:8080 admin@<vm-ip>
+# Use http://127.0.0.1:8080 from the workstation
+```
+
+For shared API access, install an authenticating TLS reverse proxy on the VM
+that forwards to `127.0.0.1:8080`, open only the proxy's port in firewalld, and
+point clients at the proxy. Reach Engine gRPC only through an SSH tunnel or VPN
+(for example `ssh -L 50051:127.0.0.1:50051 admin@<vm-ip>`); do not put
+unauthenticated Engine gRPC behind a public port. To intentionally change the
+bindings, copy `apme.pod` to `/etc/containers/systemd/`, update
+`PublishPort=`, add any matching firewalld port, and run
+`systemctl daemon-reload && systemctl restart apme-pod.service`.
+
+### Git collections and roles
+
+The Gateway Quadlet mounts a private 512 MiB tmpfs with an 8192-inode limit at
+`/run/apme-git` and sets `APME_GIT_FETCH_ROOT=/run/apme-git`. This satisfies the
+bounded storage requirement in ADR-077 for Git dependencies; without it Git
+dependency fetches fail closed. Keep the tmpfs limits within 512 MiB and 65,536
+inodes, and do not replace it with a disk-backed volume. The shared quota covers
+all concurrent fetches and counts toward VM memory usage.
+
+Only public HTTPS Git servers are allowed by default. If a Git dependency server
+uses a private address, set `APME_GIT_PRIVATE_CIDRS` in
+`/etc/apme/env/apme.env` to the exact allowed CIDRs (for example
+`10.20.30.40/32,fd00:1234::10/128`). Loopback, link-local, multicast,
+unspecified, NAT64, 6to4, and Teredo destinations remain prohibited. See
+[Gateway Git fetch safeguards](../../docs/guides/SAFE_GIT_FETCH.md) and
+[Git requirements](../../docs/guides/GIT_REQUIREMENTS.md).
 
 ### Optional AI remediation
 
@@ -174,9 +215,12 @@ catalog during normal startup and does not need a separate restart.
 |----------|---------|
 | `APME_DATABASE_URL` | Required external PostgreSQL connection URL |
 | `APME_PROXY_ADMIN_TOKEN` | Required shared ASCII admin token for Engine, Gateway, and Galaxy Proxy |
+| `APME_PUBLIC_BASE_URL` | Optional browser-facing UI origin (`http://<vm-ip>:8081`) |
 | `APME_ABBENAY_ADDR` | Optional gRPC endpoint of a separately provisioned Abbenay service |
 | `APME_ABBENAY_TOKEN` | Engine gRPC consumer token required when Abbenay enforces consumer authentication |
 | `APME_AI_MODEL` | Optional default model for requests that enable AI |
+| `APME_GIT_FETCH_ROOT` | Set by the Gateway Quadlet to `/run/apme-git`; backed by the bounded tmpfs for Git dependency fetches. Do not override |
+| `APME_GIT_PRIVATE_CIDRS` | Optional comma-separated CIDRs allowed for private HTTPS Git dependency servers |
 | `APME_FEEDBACK_ENABLED` | Enable Gateway feedback feature |
 | `APME_FEEDBACK_GITHUB_REPO` | GitHub repo for feedback issues |
 | `APME_FEEDBACK_GITHUB_TOKEN` | GitHub token for feedback |
@@ -215,6 +259,7 @@ systemctl disable apme-pod.service
 | `/var/lib/apme/sessions/` | Session venvs (ephemeral, rebuilt on scan) | No |
 | `/var/lib/apme/gateway/` | Legacy Gateway mount (pre-PostgreSQL SQLite file) | Rollback only |
 | `/var/lib/apme/proxy-cache/` | Galaxy Proxy wheel cache | No |
+| `/run/apme-git` | Ephemeral 512 MiB tmpfs for Gateway Git dependency fetches (8192 inodes; not persistent) | No |
 
 Gateway scan history lives in the **external PostgreSQL** service configured by
 `APME_DATABASE_URL` — bootc does not mount a local PostgreSQL data directory.
@@ -263,16 +308,27 @@ bootc images do not ship `tox` or Podman volume names. Before upgrading:
 
 Automated SQLite-to-PostgreSQL migration tooling is tracked in ansible/apme#627.
 
-## Exposed Ports
+## Network Exposure
 
-| Port | Service | Protocol |
-|------|---------|----------|
-| 8080 | Gateway REST API | HTTP |
-| 8081 | UI (dashboard) | HTTP |
-| 50051 | Engine gRPC | gRPC |
+| Port | Service | Host binding | Protocol |
+|------|---------|--------------|----------|
+| 8081 | UI (dashboard) | All interfaces (`PublishPort=8081:8081`), opened in the public firewalld zone | HTTP |
+| 8080 | Gateway REST API | Loopback only (`127.0.0.1`) | HTTP |
+| 50051 | Engine gRPC | Loopback only (`127.0.0.1`) | gRPC |
 
-Set `APME_PUBLIC_BASE_URL=http://<vm-ip>:8081` as described above, then access
-the UI at `http://<vm-ip>:8081` and the API at `http://<vm-ip>:8080`.
+Only the UI is reachable outside the VM by default. Set
+`APME_PUBLIC_BASE_URL=http://<vm-ip>:8081` as described above, then access the
+UI at `http://<vm-ip>:8081`. The UI proxies `/api/v1` requests to the loopback
+Gateway, so normal browser use does not require exposing port 8080. The RHDH
+personal guest profile has no authentication or permission checks; restrict
+port 8081 to trusted networks or place it behind an authenticating proxy.
+
+Gateway REST (`127.0.0.1:8080`) and Engine gRPC (`127.0.0.1:50051`) are
+published on host loopback only and are not opened by the public firewall zone.
+Neither has application-layer authentication (ADR-048, ADR-070, #664). Use an
+SSH tunnel or a host-local authenticating TLS reverse proxy for the API, and
+use an SSH tunnel or VPN for Engine gRPC. Publishing either port directly on an
+untrusted network is unsupported.
 
 ## File Layout
 
@@ -280,7 +336,7 @@ the UI at `http://<vm-ip>:8081` and the API at `http://<vm-ip>:8080`.
 deploy/bootc/
 ├── Containerfile                     # bootc image definition
 ├── README.md                         # This file
-├── apme-firewall.xml                 # firewalld service definition
+├── apme-firewall.xml                 # firewalld service definition (UI 8081 only)
 ├── apme.env.example                  # Runtime configuration → /etc/apme/env/apme.env
 └── quadlet/
     ├── apme.pod                      # Pod definition (ports, dependencies)
@@ -319,8 +375,9 @@ sudo podman pull "$(sed -n 's/^Image=//p' "$quadlet")"
 
 ### Port conflicts
 
-If ports 8080/8081/50051 are in use, either stop the conflicting service or
-edit the quadlet files under `/usr/share/containers/systemd/` and run
+If host ports 8081/8080/50051 are in use, either stop the conflicting service
+or copy the relevant quadlet from `/usr/share/containers/systemd/` to
+`/etc/containers/systemd/`, update its `PublishPort=` entry, and run
 `systemctl daemon-reload`.
 
 ### Viewing generated systemd units

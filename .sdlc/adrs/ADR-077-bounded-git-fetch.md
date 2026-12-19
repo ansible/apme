@@ -75,3 +75,4 @@ not changed by this prerequisite; PR #879 consumes the helper for requirements.
 | 2026-11-16 | Added Gateway-local fetch boundary and operator requirements. |
 | 2026-11-16 | Addressed review: translated-address policy, held mount descriptors, process-creation cancellation, bounded diagnostics and mandatory production-path quota CI. |
 | 2026-11-16 | Final review: fail closed on absent/malformed mount identity and drain buffered diagnostics through bounded EOF cleanup. |
+| 2026-12-19 | bootc Gateway Quadlet provisions the bounded `/run/apme-git` tmpfs and sets `APME_GIT_FETCH_ROOT`. |

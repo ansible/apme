@@ -273,7 +273,7 @@ collections continue to abort scans; no implicit public Galaxy fallback is added
 | `APME_GATEWAY_GRPC_LISTEN` | `0.0.0.0:50060` | gRPC Reporting service listen address |
 | `APME_GATEWAY_HTTP_HOST` | `0.0.0.0` | REST API bind host |
 | `APME_GATEWAY_HTTP_PORT` | `8080` | REST API bind port |
-| `APME_GIT_FETCH_ROOT` | `/run/apme-git` in the Podman pod | Gateway Git dependency checkout directory. The reference Podman configuration mounts a private tmpfs with limits of 512 MiB and 8192 inodes. See [Git fetch safeguards](SAFE_GIT_FETCH.md) for other deployments. |
+| `APME_GIT_FETCH_ROOT` | `/run/apme-git` in the Podman pod and bootc Gateway | Gateway Git dependency checkout directory. The reference Podman and bootc configurations mount a private tmpfs with limits of 512 MiB and 8192 inodes. See [Git fetch safeguards](SAFE_GIT_FETCH.md) for other deployments. |
 
 #### Abbenay AI
 
@@ -499,7 +499,14 @@ on first boot. Systemd manages automatic startup and lifecycle.
 - Systemd quadlet files for each service (automatic restart, dependency ordering)
 - Atomic upgrades with automatic rollback on failure (`bootc switch`)
 - Persistent storage at `/var/lib/apme/`
-- Firewall rules expose only ports 8080 (REST), 8081 (UI), 50051 (gRPC)
+- Firewall rules open only the UI port 8081; Gateway REST (8080) and Engine
+  gRPC (50051) publish on host loopback only because neither has application
+  authentication (ADR-048, ADR-070, #664). Use an SSH tunnel or an
+  authenticating host-local reverse proxy to reach them. The public UI on
+  port 8081 proxies `/api/v1` to the Gateway with guest sign-in, so restrict
+  port 8081 to trusted networks or place it behind an authenticating proxy.
+- Gateway Git dependency fetches use a private 512 MiB / 8192-inode tmpfs at
+  `/run/apme-git` provisioned by the Gateway Quadlet (ADR-077)
 
 ### Quick start
 
