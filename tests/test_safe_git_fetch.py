@@ -106,7 +106,30 @@ def test_storage_requires_enforced_mount(tmp_path: Path, monkeypatch: pytest.Mon
         monkeypatch: Deployment setting.
     """
     monkeypatch.setenv("APME_GIT_FETCH_ROOT", str(tmp_path))
-    with pytest.raises(RuntimeError, match="tmpfs"):
+    with pytest.raises(RuntimeError, match="tmpfs.*ask an administrator"):
+        safe_fetch._storage_root()
+
+
+def test_missing_storage_root_reports_admin_action(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Unconfigured fetch storage tells users an administrator must provision it.
+
+    Args:
+        monkeypatch: Clear the deployment setting.
+    """
+    monkeypatch.delenv("APME_GIT_FETCH_ROOT", raising=False)
+    with pytest.raises(RuntimeError, match="ask an administrator.*APME_GIT_FETCH_ROOT"):
+        safe_fetch._storage_root()
+
+
+def test_unavailable_storage_root_reports_admin_action(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A missing configured path points users to the administrator and mount.
+
+    Args:
+        tmp_path: Directory providing a nonexistent mount path.
+        monkeypatch: Deployment setting override.
+    """
+    monkeypatch.setenv("APME_GIT_FETCH_ROOT", str(tmp_path / "missing"))
+    with pytest.raises(RuntimeError, match="ask an administrator.*APME_GIT_FETCH_ROOT.*mount"):
         safe_fetch._storage_root()
 
 
@@ -131,7 +154,7 @@ def test_kernel_byte_and_inode_limits(
     if accepted:
         assert safe_fetch._storage_root() == tmp_path
     else:
-        with pytest.raises(RuntimeError, match="capped"):
+        with pytest.raises(RuntimeError, match="limits of at most 512 MiB and 65,536 inodes.*ask an administrator"):
             safe_fetch._storage_root()
 
 
@@ -421,7 +444,7 @@ def test_replaced_storage_is_revalidated(tmp_path: Path, monkeypatch: pytest.Mon
         monkeypatch: Simulate a successful earlier pathname validation.
     """
     monkeypatch.setattr(safe_fetch, "_storage_root", lambda: tmp_path)
-    with pytest.raises(RuntimeError, match="changed or lost"):
+    with pytest.raises(RuntimeError, match="no longer meets.*ask an administrator"):
         safe_fetch._open_storage()
 
 
@@ -459,6 +482,21 @@ async def test_failure_diagnostics_are_bounded_and_do_not_expose_stderr() -> Non
         await safe_fetch._run(command, dict(os.environ))
 
 
+async def test_full_storage_diagnostic_does_not_assume_tmpfs() -> None:
+    """Disk-full errors do not identify a filesystem, so guidance stays neutral."""
+    command = [
+        sys.executable,
+        "-c",
+        "import sys; sys.stderr.write('fatal: write error: No space left on device\\n'); sys.exit(1)",
+    ]
+    with pytest.raises(
+        RuntimeError,
+        match=r"storage quota exhausted; ask an administrator to check the Gateway's deployment storage capacity",
+    ) as exc:
+        await safe_fetch._run(command, dict(os.environ))
+    assert "tmpfs" not in str(exc.value)
+
+
 def test_checkout_allocation_failure_closes_descriptor(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Exhausted shared metadata capacity produces a public fetch error without leaking a handle.
 
@@ -471,7 +509,7 @@ def test_checkout_allocation_failure_closes_descriptor(tmp_path: Path, monkeypat
     descriptor = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
     monkeypatch.setattr(safe_fetch, "_open_storage", lambda: descriptor)
     monkeypatch.setattr(tempfile, "TemporaryDirectory", Mock(side_effect=OSError(28, "No space left")))
-    with pytest.raises(RuntimeError, match="storage allocation failed"):
+    with pytest.raises(RuntimeError, match="could not allocate deployment storage.*ask an administrator"):
         safe_fetch._create_checkout()
     with pytest.raises(OSError):
         os.fstat(descriptor)
@@ -526,6 +564,25 @@ async def test_missing_git_is_sanitized(monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.setattr(asyncio, "create_subprocess_exec", AsyncMock(side_effect=FileNotFoundError("SECRET")))
     with pytest.raises(RuntimeError, match="^Git process could not be started$"):
         await safe_fetch._run(["git"], {})
+
+
+async def test_snapshot_mount_open_failure_reports_admin_action(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A mount that cannot be opened tells users an administrator must check it.
+
+    Args:
+        monkeypatch: Capability probe and storage open overrides.
+    """
+    monkeypatch.setattr(safe_fetch, "_destination", AsyncMock(return_value=("https://git.example/repo", "pin")))
+    capability = SimpleNamespace(returncode=0, communicate=AsyncMock(return_value=(b"http.curloptResolve\n", None)))
+    monkeypatch.setattr(safe_fetch, "_spawn", AsyncMock(return_value=capability))
+
+    def unavailable() -> int:
+        raise OSError("storage unavailable")
+
+    monkeypatch.setattr(safe_fetch, "_open_storage", unavailable)
+    with pytest.raises(RuntimeError, match="ask an administrator.*APME_GIT_FETCH_ROOT.*mount"):
+        async with safe_fetch.git_snapshot("https://git.example/repo", "HEAD"):
+            pytest.fail("Unavailable storage must not yield a snapshot")
 
 
 async def test_cancel_during_creation_drains_full_pipe(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -690,7 +747,7 @@ def test_missing_mount_identity_fails_closed_and_closes_fd(
         return original_read(path)
 
     monkeypatch.setattr(Path, "read_text", read)
-    with pytest.raises(RuntimeError, match="storage changed or lost its kernel quota"):
+    with pytest.raises(RuntimeError, match="no longer meets.*ask an administrator"):
         safe_fetch._open_storage()
     with pytest.raises(OSError):
         os.fstat(descriptors[0])

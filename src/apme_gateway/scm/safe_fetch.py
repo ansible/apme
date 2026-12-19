@@ -17,6 +17,9 @@ from urllib.parse import urlsplit, urlunsplit
 
 _MAX_STORAGE = 512 * 1024 * 1024
 _MAX_INODES = 65536
+_STORAGE_REQUIREMENT = (
+    "a dedicated, writable tmpfs mount with kernel-enforced limits of at most 512 MiB and 65,536 inodes"
+)
 
 
 def _storage_root() -> Path:
@@ -30,11 +33,17 @@ def _storage_root() -> Path:
     """
     raw = os.environ.get("APME_GIT_FETCH_ROOT", "")
     if not raw:
-        raise RuntimeError("Configure APME_GIT_FETCH_ROOT as a bounded tmpfs before fetching Git requirements")
+        raise RuntimeError(
+            f"Git requirements need deployment storage configured as {_STORAGE_REQUIREMENT}; "
+            "ask an administrator to set APME_GIT_FETCH_ROOT for the Gateway"
+        )
     try:
         root = Path(raw).resolve(strict=True)
     except OSError as exc:
-        raise RuntimeError("Git fetch storage is unavailable") from exc
+        raise RuntimeError(
+            f"Git requirements need deployment storage configured as {_STORAGE_REQUIREMENT}, but the configured "
+            "mount is unavailable; ask an administrator to check APME_GIT_FETCH_ROOT and the Gateway's mount"
+        ) from exc
     mounted = False
     for line in Path("/proc/self/mountinfo").read_text().splitlines():
         fields, filesystem = line.split(" - ", 1)
@@ -43,7 +52,10 @@ def _storage_root() -> Path:
             mounted = True
     stats = os.statvfs(root)
     if not mounted or not 0 < stats.f_blocks * stats.f_frsize <= _MAX_STORAGE or not 0 < stats.f_files <= _MAX_INODES:
-        raise RuntimeError("Git fetch storage must be a tmpfs mount capped at 512 MiB and 65536 inodes")
+        raise RuntimeError(
+            f"Git requirements need deployment storage configured as {_STORAGE_REQUIREMENT}; "
+            "ask an administrator to fix the Gateway deployment"
+        )
     return root
 
 
@@ -65,7 +77,10 @@ def _open_storage() -> int:
             (line.partition(":")[2].strip() for line in info.splitlines() if line.startswith("mnt_id:")), ""
         )
         if not mount_id.isdecimal():
-            raise RuntimeError("Git fetch storage changed or lost its kernel quota")
+            raise RuntimeError(
+                f"Git requirements found deployment storage that no longer meets the required bounds "
+                f"({_STORAGE_REQUIREMENT}); ask an administrator to check the Gateway's mount"
+            )
         entries = Path("/proc/self/mountinfo").read_text().splitlines()
         matching = [line for line in entries if line.split()[0] == mount_id]
         stats = os.fstatvfs(descriptor)
@@ -74,7 +89,10 @@ def _open_storage() -> int:
             or matching[0].split(" - ")[1].split()[0] != "tmpfs"
             or not (0 < stats.f_blocks * stats.f_frsize <= _MAX_STORAGE and 0 < stats.f_files <= _MAX_INODES)
         ):
-            raise RuntimeError("Git fetch storage changed or lost its kernel quota")
+            raise RuntimeError(
+                f"Git requirements found deployment storage that no longer meets the required bounds "
+                f"({_STORAGE_REQUIREMENT}); ask an administrator to check the Gateway's mount"
+            )
         return descriptor
     except BaseException:
         os.close(descriptor)
@@ -99,7 +117,8 @@ def _create_checkout() -> tuple[int, tempfile.TemporaryDirectory[str]]:
         os.close(descriptor)
         if isinstance(exc, OSError):
             raise RuntimeError(
-                "Git fetch storage allocation failed; check shared quota and mount permissions"
+                f"Git requirements could not allocate deployment storage ({_STORAGE_REQUIREMENT}); "
+                "ask an administrator to check the Gateway's shared quota and mount permissions"
             ) from None
         raise
 
@@ -307,7 +326,10 @@ async def _run(command: list[str], env: dict[str, str], *, storage_fd: int | Non
         stage = next((part for part in ("init", "fetch", "checkout", "clone") if part in command), "git")
         lowered = bytes(diagnostic).lower()
         categories = (
-            (b"no space left", "storage quota exhausted"),
+            (
+                b"no space left",
+                "storage quota exhausted; ask an administrator to check the Gateway's deployment storage capacity",
+            ),
             (b"authentication failed", "authentication failed"),
             (b"certificate", "TLS certificate verification failed"),
             (b"couldn't find remote ref", "ref not found"),
@@ -316,7 +338,10 @@ async def _run(command: list[str], env: dict[str, str], *, storage_fd: int | Non
         )
         reason = next(
             (message for pattern, message in categories if pattern in lowered),
-            "check repository access, version and fetch storage capacity",
+            (
+                "check repository access and version, or ask an administrator to check the Gateway's "
+                "deployment storage capacity"
+            ),
         )
         raise RuntimeError(f"Git fetch failed (stage {stage}, exit {process.returncode}): {reason}")
 
@@ -417,7 +442,10 @@ async def git_snapshot(
     try:
         descriptor, temporary = await asyncio.shield(creation)
     except OSError:
-        raise RuntimeError("Git fetch storage is unavailable") from None
+        raise RuntimeError(
+            f"Git requirements need deployment storage configured as {_STORAGE_REQUIREMENT}, but the configured "
+            "mount is unavailable; ask an administrator to check APME_GIT_FETCH_ROOT and the Gateway's mount"
+        ) from None
     except asyncio.CancelledError:
 
         async def cleanup_created() -> None:

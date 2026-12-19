@@ -18,6 +18,22 @@ it("persists the global Git requirements policy", async () => {
   const toggle = await screen.findByRole("checkbox", {
     name: "Allow Git requirements for all projects",
   });
+  expect(
+    screen.getByText(
+      /administrator must configure: a dedicated, writable tmpfs mount/i,
+    ),
+  ).toBeTruthy();
+  expect(
+    screen.getByText(
+      /kernel-enforced limits of at most 512 MiB and 65,536 inodes/i,
+    ),
+  ).toBeTruthy();
+  expect(screen.getByText(/APME_GIT_FETCH_ROOT/)).toBeTruthy();
+  expect(
+    screen.getByText(
+      /spec\.storage\.gitFetchClaimName to an existing claim backed by that tmpfs/i,
+    ),
+  ).toBeTruthy();
   await waitFor(() =>
     expect((toggle as HTMLInputElement).disabled).toBe(false),
   );

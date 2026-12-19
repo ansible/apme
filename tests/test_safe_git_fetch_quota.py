@@ -251,7 +251,8 @@ async def _exercise_https_snapshot(
             # can fail in storage allocation or any Git stage as quota is shared.
             assert any("storage quota exhausted" in str(value) for value in results), results
             assert all(
-                "Git fetch failed" in str(value) or "storage allocation failed" in str(value) for value in results
+                "Git fetch failed" in str(value) or "could not allocate deployment storage" in str(value)
+                for value in results
             )
         else:
             assert all(
