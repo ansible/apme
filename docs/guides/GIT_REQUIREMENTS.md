@@ -66,7 +66,9 @@ Disk cleanup follow-up: [ansible/apme#878](https://github.com/ansible/apme/issue
 
 Git requirement fetching uses the safeguards from [PR #886](https://github.com/ansible/apme/pull/886).
 The local Podman pod provisions the bounded `APME_GIT_FETCH_ROOT` mount. For
-other deployments, configure that mount before enabling the feature.
+other deployments, configure that mount before enabling the feature; with the
+Kubernetes operator, set `spec.storage.gitFetchClaimName` on the `Apme`
+resource to an existing claim that provides it.
 Private Git server addresses require deployment configuration through
 `APME_GIT_PRIVATE_CIDRS`. See [Gateway Git fetch safeguards](SAFE_GIT_FETCH.md)
 for exact limits, destination rules and examples. Missing enforcement fails closed.

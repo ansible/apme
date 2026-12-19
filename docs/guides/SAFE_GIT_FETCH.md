@@ -11,11 +11,14 @@ The local Podman pod provides the Gateway with a 512 MiB tmpfs at
 `/run/apme-git` with an 8192-inode limit.
 
 Set `APME_GIT_FETCH_ROOT` to a dedicated, writable **tmpfs mount root** with at
-most 512 MiB and 65536 inodes. For example, an administrator can provision a
+most 512 MiB and 65,536 inodes. For example, an administrator can provision a
 Linux tmpfs with `size=512m,nr_inodes=8192,mode=0700,uid=1001,gid=0` at
 `/var/run/apme-git` and set `APME_GIT_FETCH_ROOT=/var/run/apme-git`.
 Use the actual Gateway runtime UID/GID. Configure the mount through the target
 deployment system and ensure it exists in the Gateway container mount namespace.
+For Kubernetes deployments managed by the APME Operator, set
+`spec.storage.gitFetchClaimName` on the `Apme` resource to an existing claim
+that provides this mount.
 
 The helper checks `/proc/self/mountinfo` and filesystem capacity before every
 fetch, then revalidates and holds an open descriptor to the actual mount.
