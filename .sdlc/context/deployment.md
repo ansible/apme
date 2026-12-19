@@ -54,7 +54,7 @@ This builds eleven images:
 | `apme-dep-audit:latest` | `containers/dep-audit/Dockerfile` | Python CVE scanner (pip-audit) |
 | `apme-galaxy-proxy:latest` | `containers/galaxy-proxy/Dockerfile` | PEP 503 proxy: Galaxy tarballs → Python wheels |
 | `apme-gateway:latest` | `containers/gateway/Dockerfile` | REST/gRPC gateway + PostgreSQL persistence |
-| `apme-ui:latest` | `containers/ui/Dockerfile` | React SPA dashboard (nginx) |
+| `apme-ui:latest` | `containers/ui/Dockerfile` | RHDH Local Backstage host (APME plugins; proxies `/api/v1` to Gateway) |
 | `apme-cli:latest` | `containers/cli/Dockerfile` | CLI client |
 
 The Abbenay AI image (`ghcr.io/redhat-developer/abbenay`) is pulled from the registry.

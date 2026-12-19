@@ -1,7 +1,7 @@
 import type { AnchorHTMLAttributes, ComponentType, ReactNode } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import type { NavContentComponentProps } from "@backstage/plugin-app-react";
-import { LocalNavigation } from "../../../containers/rhdh/plugin/src/LocalNavigation";
+import { LocalNavigation } from "../../../containers/ui/plugin/src/LocalNavigation";
 
 type SidebarItemProps = Omit<
   AnchorHTMLAttributes<HTMLAnchorElement>,
@@ -36,7 +36,7 @@ vi.mock("@backstage/core-components", async () => {
   };
 });
 
-vi.mock("../../../containers/rhdh/plugin/src/LocalThemeControl", () => ({
+vi.mock("../../../containers/ui/plugin/src/LocalThemeControl", () => ({
   LocalThemeControl: () => null,
 }));
 

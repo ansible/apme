@@ -58,7 +58,7 @@ This builds a shared base image, eleven service images, and pulls two official i
 | `apme-dep-audit:latest` | `containers/dep-audit/Dockerfile` | Python CVE scanner (pip-audit) |
 | `apme-galaxy-proxy:latest` | `containers/galaxy-proxy/Dockerfile` | PEP 503 proxy: Galaxy tarballs → Python wheels |
 | `apme-gateway:latest` | `containers/gateway/Dockerfile` | REST API + gRPC Reporting service (PostgreSQL) |
-| `apme-ui:latest` | `containers/ui/Dockerfile` | React SPA served by nginx (proxies API to Gateway) |
+| `apme-ui:latest` | `containers/ui/Dockerfile` | RHDH Local Backstage host with the APME plugins (proxies `/api/v1` to Gateway) |
 | `apme-cli:latest` | `containers/cli/Dockerfile` | CLI client |
 | `postgres:16` | [Official image](https://hub.docker.com/_/postgres) (pulled) | PostgreSQL sidecar for Gateway persistence (`tox -e up`; preload for offline use) |
 | `ghcr.io/redhat-developer/abbenay:v2026.9.0` | [Official image](https://github.com/redhat-developer/abbenay/pkgs/container/abbenay) (pulled) | Abbenay AI daemon (LLM gateway for Tier 2 remediation) |
@@ -329,7 +329,9 @@ The Abbenay daemon still binds gRPC TCP on `127.0.0.1:50057`. Engine AI RPCs, Ga
 
 #### UI
 
-The UI container has no environment variables. It serves the React SPA via nginx and proxies `/api/` requests to the Gateway at `127.0.0.1:8080` (same pod network namespace).
+The UI container is the RHDH Local Backstage host (`containers/ui/Dockerfile`) with the APME frontend/backend dynamic plugins baked in at build time. It serves the app and its API from `:8081` and proxies `/api/v1` requests to the Gateway at `127.0.0.1:8080` (same pod network namespace).
+
+The baked `app-config.yaml` targets loopback (`http://127.0.0.1:8081`). A deployment that serves the UI on another origin overrides it with `APP_CONFIG_` environment variables (Backstage env config uses single-underscore nesting): the operator sets `APP_CONFIG_app_baseUrl`, `APP_CONFIG_backend_baseUrl` and `APP_CONFIG_backend_cors_origin` to the CR's `spec.backstage.baseURL`. Every CSP directive already includes `'self'`, so a same-origin `app.baseUrl`/`backend.baseUrl` pair needs no CSP changes.
 
 The Settings page (`/settings`) provides a model picker that queries available AI models from Abbenay via the gateway. The selected model is stored in the browser's `localStorage`. The Rules page (`/rules`) displays the rule catalog with enable/disable toggles, severity overrides, and category/source filters (ADR-041).
 
@@ -470,7 +472,7 @@ See [PODMAN_OPA_ISSUES.md](PODMAN_OPA_ISSUES.md) for common Podman rootless issu
 | 50059 | Dep Audit | `APME_DEP_AUDIT_VALIDATOR_LISTEN` |
 | 50060 | Gateway (gRPC) | `APME_GATEWAY_GRPC_LISTEN` |
 | 8080 | Gateway (HTTP) | `APME_GATEWAY_HTTP_PORT` |
-| 8081 | UI (nginx) | — |
+| 8081 | UI (RHDH Local Backstage host) | — |
 | 8765 | Galaxy Proxy | `APME_GALAXY_PROXY_URL` |
 | 8787 | Abbenay HTTP admin UI (Podman `hostPort`, `hostIP: 127.0.0.1`) | `--host 0.0.0.0 --port` |
 
