@@ -482,6 +482,21 @@ async def test_failure_diagnostics_are_bounded_and_do_not_expose_stderr() -> Non
         await safe_fetch._run(command, dict(os.environ))
 
 
+async def test_full_storage_diagnostic_does_not_assume_tmpfs() -> None:
+    """Disk-full errors do not identify a filesystem, so guidance stays neutral."""
+    command = [
+        sys.executable,
+        "-c",
+        "import sys; sys.stderr.write('fatal: write error: No space left on device\\n'); sys.exit(1)",
+    ]
+    with pytest.raises(
+        RuntimeError,
+        match=r"storage quota exhausted; ask an administrator to check the Gateway's deployment storage capacity",
+    ) as exc:
+        await safe_fetch._run(command, dict(os.environ))
+    assert "tmpfs" not in str(exc.value)
+
+
 def test_checkout_allocation_failure_closes_descriptor(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Exhausted shared metadata capacity produces a public fetch error without leaking a handle.
 

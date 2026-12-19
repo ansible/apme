@@ -18,7 +18,8 @@ Use the actual Gateway runtime UID/GID. Configure the mount through the target
 deployment system and ensure it exists in the Gateway container mount namespace.
 For Kubernetes deployments managed by the APME Operator, set
 `spec.storage.gitFetchClaimName` on the `Apme` resource to an existing claim
-that provides this mount.
+backed by a dedicated, writable tmpfs with kernel-enforced limits of at most
+512 MiB and 65,536 inodes. A generic disk-backed claim is not sufficient.
 
 The helper checks `/proc/self/mountinfo` and filesystem capacity before every
 fetch, then revalidates and holds an open descriptor to the actual mount.

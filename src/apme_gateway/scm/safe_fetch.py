@@ -328,7 +328,7 @@ async def _run(command: list[str], env: dict[str, str], *, storage_fd: int | Non
         categories = (
             (
                 b"no space left",
-                "storage quota exhausted; ask an administrator to check the Gateway's bounded tmpfs capacity",
+                "storage quota exhausted; ask an administrator to check the Gateway's deployment storage capacity",
             ),
             (b"authentication failed", "authentication failed"),
             (b"certificate", "TLS certificate verification failed"),

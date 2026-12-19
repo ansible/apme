@@ -29,7 +29,11 @@ it("persists the global Git requirements policy", async () => {
     ),
   ).toBeTruthy();
   expect(screen.getByText(/APME_GIT_FETCH_ROOT/)).toBeTruthy();
-  expect(screen.getByText(/spec\.storage\.gitFetchClaimName/)).toBeTruthy();
+  expect(
+    screen.getByText(
+      /spec\.storage\.gitFetchClaimName to an existing claim backed by that tmpfs/i,
+    ),
+  ).toBeTruthy();
   await waitFor(() =>
     expect((toggle as HTMLInputElement).disabled).toBe(false),
   );
