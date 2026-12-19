@@ -55,7 +55,7 @@
     "vite": "8.4.4",
     "vitest": "5.1.0",
     "@red-hat-developer-hub/cli": "2.1.2",
-    "@testing-library/jest-dom": "^7.0.1",
+    "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/user-event": "^14.6.1"
   },
   "overrides": {
