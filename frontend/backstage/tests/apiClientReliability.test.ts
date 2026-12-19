@@ -34,15 +34,15 @@ it("cancels successful mutation response bodies", async () => {
   expect(notifications.cancel).toHaveBeenCalledOnce();
 });
 
-it.each(["not ok", "degraded", "unknown"])(
-  "rejects a non-healthy Gateway status (%s)",
+it.each(["not ok", "unknown"])(
+  "rejects an unsupported Gateway health status (%s)",
   async (status) => {
     const fetch = vi.fn(async () =>
       Response.json({ status, database: "ok", components: [] }),
     );
     await expect(
       getHealth(createDefaultApmeApiAdapter({ fetch })),
-    ).rejects.toThrow("Gateway health check did not report ok");
+    ).rejects.toThrow("Gateway returned an invalid health status");
   },
 );
 

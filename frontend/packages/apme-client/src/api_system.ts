@@ -40,13 +40,14 @@ export function apiErrorMessage(
   return fallback;
 }
 
-/** Fetch Gateway health and reject responses that do not report `status: ok`. */
+/** Fetch the Gateway health report, including degraded component statuses. */
 export function getHealth(
   adapter: ApmeApiAdapter = getApmeApiAdapter(),
 ): Promise<HealthStatus> {
   return request<HealthStatus>("/health", undefined, adapter).then((health) => {
-    if (!health || typeof health !== "object" || health.status !== "ok")
-      throw new Error("Gateway health check did not report ok");
+    if (health?.status !== "ok" && health?.status !== "degraded") {
+      throw new Error("Gateway returned an invalid health status");
+    }
     return health;
   });
 }
