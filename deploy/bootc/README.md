@@ -120,6 +120,14 @@ sudo systemctl restart apme-pod.service
 Edit `/etc/apme/env/apme.env` on the running VM and restart
 `apme-pod.service` to apply configuration changes.
 
+For browser access from another host, set `APME_PUBLIC_BASE_URL` to that
+browser-facing origin (for example `http://192.0.2.10:8081`) in
+`/etc/apme/env/apme.env` and restart the pod. The UI entrypoint applies it to
+`app.baseUrl`, `backend.baseUrl`, and `backend.cors.origin`. Without it the
+image uses loopback-only defaults. The personal RHDH guest profile has no
+authentication or permission checks; restrict port 8081 to trusted networks
+or place it behind an authenticating proxy.
+
 ### Optional AI remediation
 
 The bootc image does not deploy Abbenay. To enable AI remediation, provision
@@ -139,10 +147,11 @@ Podman deployment.
 
 ### Container Images
 
-The shipped Quadlets pin the ten APME `2026.10.4` application images by their
-multi-platform manifest digests. When updating the bundled release, resolve
-each new release tag to its manifest digest after the images are published and
-update all ten `Image=` entries together.
+The shipped Quadlets pin the APME `2026.10.4` application images by their
+multi-platform manifest digests; the UI entry tracks `apme-ui:latest` until the
+first Backstage release publishes its digest. When updating the bundled release,
+resolve each new release tag (including the Backstage `apme-ui` image) to its
+manifest digest after publication and update all `Image=` entries together.
 
 To override an image, copy its Quadlet from `/usr/share/containers/systemd/`
 to `/etc/containers/systemd/`, update its `Image=` entry, and run
@@ -262,7 +271,8 @@ Automated SQLite-to-PostgreSQL migration tooling is tracked in ansible/apme#627.
 | 8081 | UI (dashboard) | HTTP |
 | 50051 | Engine gRPC | gRPC |
 
-Access the UI at `http://<vm-ip>:8081` and the API at `http://<vm-ip>:8080`.
+Set `APME_PUBLIC_BASE_URL=http://<vm-ip>:8081` as described above, then access
+the UI at `http://<vm-ip>:8081` and the API at `http://<vm-ip>:8080`.
 
 ## File Layout
 

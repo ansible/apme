@@ -60,7 +60,11 @@ def test_release_matrix_builds_backstage_as_apme_ui(tmp_path: Path) -> None:
         pytest.skip("the release matrix requires jq")
 
     workflow = yaml.safe_load(CONTAINER_WORKFLOW.read_text(encoding="utf-8"))
-    matrix = next(step for step in workflow["jobs"]["prepare"]["steps"] if step.get("id") == "matrix")
+    matrix = next(
+        (step for step in workflow["jobs"]["prepare"]["steps"] if step.get("id") == "matrix"),
+        None,
+    )
+    assert matrix is not None, "release workflow must define the prepare matrix step"
     output = tmp_path / "matrix-output"
     subprocess.run(
         ["bash", "-euo", "pipefail", "-c", matrix["run"]],
@@ -86,12 +90,45 @@ def test_pr_ci_builds_rhdh_image_on_both_arches() -> None:
     }
     steps = job["steps"]
     build_step = next(
-        step for step in steps if isinstance(step, dict) and "tox -e build-ui-smoke" in step.get("run", "")
+        (step for step in steps if isinstance(step, dict) and "tox -e build-ui-smoke" in step.get("run", "")),
+        None,
     )
+    assert build_step is not None, "container-ui-matrix must run tox -e build-ui-smoke"
     assert build_step["env"]["PLATFORM"] == "linux/${{ matrix.arch }}"
     assert '--platform "$PLATFORM" --load' in build_step["run"]
     tox_config = TOX_INI.read_text(encoding="utf-8")
     assert "docker buildx build --file containers/ui/Dockerfile" in tox_config
+
+    ui_job = workflow["jobs"]["ui"]
+    assert ui_job["needs"] == "container-ui-matrix"
+    assert ui_job.get("if") == "always()"
+    gate_step = next(
+        (
+            step
+            for step in ui_job["steps"]
+            if isinstance(step, dict) and step.get("if") == "always()" and "RESULT" in step.get("env", {})
+        ),
+        None,
+    )
+    assert gate_step is not None, "ui must retain an always-running image-build result gate"
+    assert gate_step["env"]["RESULT"] == "${{ needs.container-ui-matrix.result }}"
+
+
+def test_bootc_ui_origin_override_is_wired() -> None:
+    """Bootc UI can use its VM origin through the shared runtime env override."""
+    entrypoint = (REPO_ROOT / "containers" / "rhdh" / "entrypoint.sh").read_text(encoding="utf-8")
+    for key in (
+        "APP_CONFIG_app_baseUrl",
+        "APP_CONFIG_backend_baseUrl",
+        "APP_CONFIG_backend_cors_origin",
+    ):
+        assert key in entrypoint
+    quadlet = (REPO_ROOT / "deploy" / "bootc" / "quadlet" / "apme-ui.container").read_text(encoding="utf-8")
+    assert "EnvironmentFile=/etc/apme/env/apme.env" in quadlet
+    env_example = (REPO_ROOT / "deploy" / "bootc" / "apme.env.example").read_text(encoding="utf-8")
+    assert "APME_PUBLIC_BASE_URL" in env_example
+    readme = (REPO_ROOT / "deploy" / "bootc" / "README.md").read_text(encoding="utf-8")
+    assert "APME_PUBLIC_BASE_URL" in readme
 
 
 def test_supply_chain_parallel_allowlist_includes_dispatch_function() -> None:

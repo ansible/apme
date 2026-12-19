@@ -17,6 +17,10 @@ support window is provided.
 
 TASK-004 feature coverage and TASK-005 actual-host acceptance.
 
+> **Operator direction (PR #1063):** remove the old UI immediately with no
+> compatibility path; live two-host acceptance remains tracked separately in
+> #833.
+
 ## Implementation Notes
 
 Removed the legacy UI image directory, native frontend workspace/pages/vendor snapshot,
@@ -31,8 +35,8 @@ CI/docs, and external Operator deployment references as needed.
 
 ## Verification
 
-New-host acceptance passes and no required feature depends on native code. Build
-and deployment checks confirm backend and CLI operation after image removal.
+Build/deployment checks confirm backend and CLI operation after image removal.
+Live two-host acceptance and measurements remain tracked in #833.
 
 ## Acceptance Criteria Reference
 

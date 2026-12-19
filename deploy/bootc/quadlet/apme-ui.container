@@ -3,8 +3,10 @@ Description=APME UI (RHDH Backstage)
 After=apme-pod.service
 
 [Container]
+# Pin to the published Backstage apme-ui digest after its first release.
 Image=ghcr.io/ansible/apme-ui:latest
 Pod=apme.pod
+EnvironmentFile=/etc/apme/env/apme.env
 
 [Install]
 WantedBy=apme-pod.service
