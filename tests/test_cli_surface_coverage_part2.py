@@ -512,6 +512,77 @@ def test_check_grpc_error_exits(tmp_path: Path) -> None:
     assert exc.value.code == EXIT_ERROR
 
 
+def test_check_error_event_exits_and_closes_channel(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """CLI check surfaces SessionEvent.error like remediate and stops cleanly.
+
+    Args:
+        tmp_path: Temporary directory fixture.
+        capsys: Pytest capture fixture.
+    """
+    from apme_engine.cli.check import run_check
+
+    target = tmp_path / "site.yml"
+    target.write_text("a: 1\n", encoding="utf-8")
+    err = _mk_event("error")
+    err.error.code = "operation_stalled"
+    err.error.message = "no progress within stall window"
+    channel = MagicMock()
+    stub = MagicMock()
+    stub.FixSession.return_value = [err]
+    with (
+        patch("apme_engine.cli.check.discover_project_root", return_value=tmp_path),
+        patch("apme_engine.cli.check.discover_galaxy_servers", return_value=[]),
+        patch("apme_engine.cli.check.load_rule_configs_from_project", return_value=[]),
+        patch("apme_engine.cli.check.yield_scan_chunks", return_value=iter([_scan_chunk()])),
+        patch("apme_engine.cli.check.resolve_engine", return_value=(channel, "addr")),
+        patch("apme_engine.cli.check.engine_pb2_grpc.EngineStub", return_value=stub),
+        pytest.raises(SystemExit) as exc,
+    ):
+        run_check(_check_args_ns(str(target)))
+    assert exc.value.code == EXIT_ERROR
+    stderr = capsys.readouterr().err
+    assert "operation_stalled" in stderr
+    assert "no progress within stall window" in stderr
+    channel.close.assert_called_once()
+
+
+def test_check_empty_repository_handles_empty_result(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """An empty target directory sends an empty terminal chunk and accepts zero results.
+
+    Args:
+        tmp_path: Temporary empty repository directory.
+        capsys: Pytest capture fixture.
+    """
+    from apme_engine.cli.check import run_check
+    from apme_engine.daemon.chunked_fs import yield_scan_chunks
+
+    chunks = list(yield_scan_chunks(tmp_path))
+    assert len(chunks) == 1
+    assert list(chunks[0].files) == []
+    assert chunks[0].last is True
+
+    created = _mk_event("created")
+    tier1 = _mk_event("tier1_complete")
+    tier1.tier1_complete.report = FixReport()
+    result = _mk_event("result")
+    result.result.remaining_violations = []
+    result.result.patches = []
+    channel = MagicMock()
+    stub = MagicMock()
+    stub.FixSession.return_value = [created, tier1, result, _mk_event("closed")]
+    with (
+        patch("apme_engine.cli.check.discover_project_root", return_value=tmp_path),
+        patch("apme_engine.cli.check.discover_galaxy_servers", return_value=[]),
+        patch("apme_engine.cli.check.load_rule_configs_from_project", return_value=[]),
+        patch("apme_engine.cli.check.yield_scan_chunks", return_value=iter(chunks)),
+        patch("apme_engine.cli.check.resolve_engine", return_value=(channel, "addr")),
+        patch("apme_engine.cli.check.engine_pb2_grpc.EngineStub", return_value=stub),
+    ):
+        run_check(_check_args_ns(str(tmp_path), show_suppressed=True))
+    captured = capsys.readouterr()
+    assert "Error:" not in captured.err
+
+
 def test_check_no_result_exits(tmp_path: Path) -> None:
     """Empty event stream exits with EXIT_ERROR.
 

@@ -351,6 +351,21 @@ class TestLoadGraphRules:
         ]
         assert graph_rule_opt_in_from_rule_configs(configs) == ["R402"]
 
+    def test_enforced_rule_ids_from_rule_configs(self) -> None:
+        """Enforced IDs are normalized, enabled-only, and last-wins."""
+        from apme.v1.engine_pb2 import RuleConfig
+        from apme_engine.graph.scanner import enforced_rule_ids_from_rule_configs
+
+        configs = [
+            RuleConfig(rule_id="native:L026", enabled=True, enforced=True),
+            RuleConfig(rule_id="R108", enabled=True, enforced=False),
+            RuleConfig(rule_id="L068", enabled=False, enforced=True),
+            RuleConfig(rule_id="L044", enabled=True, enforced=True),
+            RuleConfig(rule_id="L044", enabled=True, enforced=False),
+        ]
+        assert enforced_rule_ids_from_rule_configs(configs) == ["L026"]
+        assert enforced_rule_ids_from_rule_configs(None) == []
+
     def test_rule_id_list_opt_in_loads_r402(self) -> None:
         """Explicit rule_id_list opt-in loads disabled-by-default R402."""
         rules_dir = native_rules_dir()

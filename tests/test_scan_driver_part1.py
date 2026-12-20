@@ -309,6 +309,84 @@ async def test_run_project_operation_check_flow(tmp_path: Path, monkeypatch: pyt
 
 
 @pytest.mark.asyncio  # type: ignore[untyped-decorator]
+async def test_run_project_operation_empty_repository_returns_result(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An empty cloned repository streams an empty chunk and returns the engine result.
+
+    Args:
+        tmp_path: Temporary directory used by the fake clone.
+        monkeypatch: Isolated dependency configuration.
+    """
+    from apme.v1.engine_pb2 import FixReport, SessionResult
+
+    repo_url = "https://github.com/test/empty-repo.git"
+
+    async def clone(_url: str, _branch: str, directory: str, **kwargs: object) -> None:
+        (Path(directory) / ".keep").write_text("", encoding="utf-8")
+
+    monkeypatch.setenv("APME_SCM_TOKEN", "")
+    uploaded: list[engine_pb2.SessionCommand] = []
+
+    async def fake_fix_stream(
+        command_iter: AsyncIterator[engine_pb2.SessionCommand],
+    ) -> AsyncIterator[engine_pb2.SessionEvent]:
+        first = await anext(command_iter)
+        uploaded.append(first)
+        yield engine_pb2.SessionEvent(result=SessionResult(report=FixReport(), remaining_violations=[], patches=[]))
+
+    class _Stub:
+        """Fake Engine stub yielding one empty-session result."""
+
+        def FixSession(
+            self, command_iter: AsyncIterator[engine_pb2.SessionCommand]
+        ) -> AsyncIterator[engine_pb2.SessionEvent]:
+            """Return a scripted event stream.
+
+            Args:
+                command_iter: Client command stream.
+
+            Returns:
+                Async iterator of SessionEvent messages.
+            """
+            return fake_fix_stream(command_iter)
+
+    with (
+        patch("apme_gateway.scan.driver.clone_repo", new_callable=AsyncMock, side_effect=clone),
+        patch("apme_gateway.scan.driver.get_clone_head", return_value="abc123def456" * 4),
+        patch(
+            "apme_gateway.scan.git_requirements.resolve_git_requirements",
+            new_callable=AsyncMock,
+            return_value={},
+        ),
+        patch("apme_gateway.scan.driver.grpc.aio.insecure_channel") as mock_channel_cls,
+        patch("apme_gateway.scan.driver.engine_pb2_grpc.EngineStub", return_value=_Stub()),
+    ):
+        mock_channel = MagicMock()
+        mock_channel.close = AsyncMock()
+        mock_channel_cls.return_value = mock_channel
+        scan_id, result, commit_sha = await run_project_operation(
+            project_id="empty-proj",
+            repo_url=repo_url,
+            branch="main",
+            engine_address="127.0.0.1:50051",
+            remediate=False,
+        )
+
+    assert scan_id
+    assert result is not None
+    assert result.report is not None
+    assert result.report.fixed == 0
+    assert commit_sha == "abc123def456" * 4
+    assert len(uploaded) == 1
+    command = uploaded[0]
+    assert command.WhichOneof("command") == "upload"
+    assert list(command.upload.files) == []
+    assert command.upload.last is True
+    mock_channel.close.assert_awaited_once()
+
+
+@pytest.mark.asyncio  # type: ignore[untyped-decorator]
 async def test_fetch_remote_head_success() -> None:
     """Verify fetch_remote_head returns SHA from ls-remote output."""
     fake_sha = "a" * 40

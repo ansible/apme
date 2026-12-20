@@ -721,6 +721,31 @@ def _extract_json_object(text: str) -> dict | None:  # type: ignore[type-arg]
     return None
 
 
+def _coerce_line_number(value: object) -> int:
+    """Parse an LLM-provided line number without raising on prose values.
+
+    Args:
+        value: Raw ``line`` value from the parsed LLM JSON.
+
+    Returns:
+        Integer line number, or 0 when the value is missing or non-numeric.
+    """
+    if isinstance(value, bool):
+        return 0
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return int(value) if value.is_integer() else 0
+    if isinstance(value, str):
+        text = value.strip()
+        if text:
+            try:
+                return int(text)
+            except ValueError:
+                return 0
+    return 0
+
+
 def _parse_skipped(data: dict) -> list[AISkipped]:  # type: ignore[type-arg]
     """Extract skipped violations from the parsed LLM JSON.
 
@@ -739,14 +764,13 @@ def _parse_skipped(data: dict) -> list[AISkipped]:  # type: ignore[type-arg]
         if not isinstance(entry, dict):
             continue
         rule_id = str(entry.get("rule_id", ""))
-        line = entry.get("line", 0)
         reason = str(entry.get("reason", ""))
         suggestion = str(entry.get("suggestion", ""))
         if rule_id and (reason or suggestion):
             result.append(
                 AISkipped(
                     rule_id=rule_id,
-                    line=int(line) if line else 0,
+                    line=_coerce_line_number(entry.get("line", 0)),
                     reason=reason,
                     suggestion=suggestion,
                 )

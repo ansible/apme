@@ -124,7 +124,11 @@ from apme_engine.daemon.session_approval import (
 from apme_engine.daemon.violation_convert import violation_dict_to_proto
 from apme_engine.engine.models import RemediationClass, ViolationDict
 from apme_engine.graph.content_graph import ContentGraph, ContentNode
-from apme_engine.graph.scanner import filter_noqa_violations, graph_rule_opt_in_from_rule_configs
+from apme_engine.graph.scanner import (
+    enforced_rule_ids_from_rule_configs,
+    filter_noqa_violations,
+    graph_rule_opt_in_from_rule_configs,
+)
 from apme_engine.infra_violation import (
     attach_assessment_scope,
     merge_infrastructure_violations,
@@ -1549,13 +1553,25 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
                 )
 
         if not all_files:
+            self._begin_non_ai_operation_budget(session, violation_count=0)
+            yield SessionEvent(
+                created=SessionCreated(
+                    session_id=session.session_id,
+                    ttl_seconds=session.ttl_seconds,
+                    operation_budget_seconds=session.operation_budget_s,
+                ),
+            )
+            session.idempotency_ok = True
+            session.report = FixReport()
             session.status = COMPLETE
             yield SessionEvent(
                 tier1_complete=Tier1Summary(
                     idempotency_ok=True,
-                    report=FixReport(),
+                    report=session.report,
                 ),
             )
+            async for event in self._session_build_result(session):
+                yield event
             return
 
         self._begin_non_ai_operation_budget(session, violation_count=0)
@@ -1990,6 +2006,7 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
         dirty_nodes: list[ContentNode],
         dirty_ids: frozenset[str],
         opt_in_rules: list[str],
+        enforced_rule_ids: list[str] | None = None,
         scan_id: str,
         session: SessionState,
     ) -> tuple[list[Awaitable[_ValidatorResult]], list[str]]:
@@ -2000,6 +2017,7 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
             dirty_nodes: Nodes that changed since the last pass.
             dirty_ids: IDs of the dirty nodes.
             opt_in_rules: Opt-in graph rule IDs.
+            enforced_rule_ids: Enforced rule IDs that bypass inline ``# noqa``.
             scan_id: Request identifier for logging.
             session: Active session state.
 
@@ -2035,6 +2053,7 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
                         content_graph_data=graph_data,
                         dirty_node_ids=sorted(dirty_ids),
                         graph_rule_opt_in=opt_in_rules,
+                        enforced_rule_ids=enforced_rule_ids or [],
                     ),
                     stream_large_request=True,
                     fail_on_infra=True,
@@ -2175,6 +2194,7 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
         Returns:
             Async callback that rescans the supplied dirty nodes.
         """
+        enforced_rule_ids = enforced_rule_ids_from_rule_configs(rule_configs)
 
         async def _rescan_bridge(
             g: ContentGraph,
@@ -2219,6 +2239,7 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
                 dirty_nodes=dirty_nodes,
                 dirty_ids=dirty_ids,
                 opt_in_rules=opt_in_rules,
+                enforced_rule_ids=enforced_rule_ids,
                 scan_id=scan_id,
                 session=session,
             )

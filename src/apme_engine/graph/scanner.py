@@ -9,8 +9,10 @@ the ``ViolationDict`` format expected by the gRPC response path.
 
 Supports inline ``# noqa: <rule_id>`` comments in YAML to suppress
 specific rules on a per-task basis.  Native rules skip noqa'd IDs during
-``scan()``; ``filter_noqa_violations()`` applies the same comments to
-merged validator findings (e.g. OPA) in the engine after fan-out.
+``scan()`` unless the rule is enforced via ``RuleConfig`` (ADR-041);
+``filter_noqa_violations()`` applies the same comments to merged
+validator findings (e.g. OPA) in the engine after fan-out while honoring
+the resolved ``_enforced`` metadata.
 """
 
 from __future__ import annotations
@@ -32,6 +34,7 @@ from apme_engine.graph.content_graph import ContentGraph, ContentNode, NodeScope
 from apme_engine.graph.rule_base import GraphRule, GraphRuleResult
 from apme_engine.graph.severity import get_severity, severity_to_label
 from apme_engine.graph.types import RuleScope, ViolationDict
+from apme_engine.rule_ids import normalize_rule_id
 
 logger = logging.getLogger(__name__)
 
@@ -334,6 +337,30 @@ def graph_rule_opt_in_from_rule_configs(rule_configs: Sequence[object] | None) -
     )
 
 
+def enforced_rule_ids_from_rule_configs(rule_configs: Sequence[object] | None) -> list[str]:
+    """Return enabled, enforced RuleConfig IDs for native graph noqa bypass.
+
+    Duplicate normalized IDs resolve last-wins, matching the engine's
+    ``_apply_rule_configs`` behavior. Legacy validator prefixes such as
+    ``native:`` are stripped and IDs are uppercased to match ``parse_noqa``.
+
+    Args:
+        rule_configs: Proto ``RuleConfig`` messages from ``ScanOptions``.
+
+    Returns:
+        Sorted rule IDs whose resolved configuration is enabled and enforced.
+    """
+    if not rule_configs:
+        return []
+    resolved: dict[str, bool] = {}
+    for rc in rule_configs:
+        rule_id = normalize_rule_id(str(rc.rule_id).strip()).upper()  # type: ignore[attr-defined]
+        if not rule_id:
+            continue
+        resolved[rule_id] = bool(rc.enabled and rc.enforced)  # type: ignore[attr-defined]
+    return sorted(rule_id for rule_id, enforced in resolved.items() if enforced)
+
+
 def load_graph_rules(
     rules_dir: str = "",
     rule_id_list: list[str] | None = None,
@@ -486,8 +513,10 @@ def filter_noqa_violations(
     Used by the engine after validator fan-out so inline noqa comments
     work for findings that carry a ContentGraph ``path`` (node id) with
     non-empty ``yaml_lines`` — notably OPA task-scoped rules such as
-    L068.  Native rules already skip noqa'd IDs at match time; filtering
-    again here is a no-op for those findings.
+    L068.  Native rules already skip noqa'd IDs at match time unless the
+    rule is enforced; filtering again here is a no-op for those findings.
+    Violations carrying resolved ``_enforced`` metadata (ADR-041) bypass
+    inline suppression.
 
     Lookup is by violation ``path`` (ContentGraph ``node_id``).  When
     *graph* is ``None``, or a violation has no matching node / empty
@@ -498,7 +527,8 @@ def filter_noqa_violations(
         graph: ContentGraph with ``yaml_lines`` on nodes, or ``None``.
 
     Returns:
-        Violations whose rule ID is not listed in a matching noqa.
+        Violations whose rule ID is not listed in a matching noqa, plus
+        all enforced violations regardless of noqa.
     """
     if graph is None or not violations:
         return list(violations)
@@ -507,6 +537,9 @@ def filter_noqa_violations(
     dropped = 0
     noqa_by_path: dict[str, frozenset[str]] = {}
     for violation in violations:
+        if violation.get("_enforced"):
+            kept.append(violation)
+            continue
         path = str(violation.get("path") or "").strip()
         rule_id = str(violation.get("rule_id") or "").strip().upper()
         if not path or not rule_id:
@@ -545,17 +578,20 @@ def _evaluate_node(
     node: ContentNode,
     enabled_rules: list[GraphRule],
     report: GraphScanReport,
+    enforced_rule_ids: frozenset[str] = frozenset(),
 ) -> None:
     """Run all rules against a single node and append results to ``report``.
 
     Rules suppressed via ``# noqa: <rule_id>`` in the node's YAML are
-    skipped and are not included in the node's recorded rule results.
+    skipped unless their rule ID is in ``enforced_rule_ids``. Suppressed
+    rules are not included in the node's recorded rule results.
 
     Args:
         graph: ContentGraph being scanned.
         node: Node to evaluate.
         enabled_rules: Pre-filtered list of enabled rules.
         report: Report to accumulate results into (mutated in place).
+        enforced_rule_ids: Normalized uppercase rule IDs that bypass noqa.
     """
     report.nodes_scanned += 1
     node_result = GraphNodeResult(node_id=node.node_id, node=node)
@@ -563,7 +599,8 @@ def _evaluate_node(
     suppressed = parse_noqa(node.yaml_lines) if node.yaml_lines else frozenset()
 
     for rule in enabled_rules:
-        if rule.rule_id.upper() in suppressed:
+        rule_id = rule.rule_id.upper()
+        if rule_id in suppressed and rule_id not in enforced_rule_ids:
             continue
         try:
             matched = rule.match(graph, node.node_id)
@@ -600,6 +637,7 @@ def scan(
     *,
     owned_only: bool = True,
     missing_requested_rule_ids: list[str] | None = None,
+    enforced_rule_ids: Sequence[str] = (),
 ) -> GraphScanReport:
     """Evaluate all rules against every eligible node in a ContentGraph.
 
@@ -613,6 +651,8 @@ def scan(
         owned_only: If True (default), skip ``REFERENCED`` nodes.
         missing_requested_rule_ids: Rule IDs that were requested at load time
             but could not be instantiated (surfaced on the report).
+        enforced_rule_ids: Rule IDs whose resolved config has
+            ``enforced=true``; inline ``# noqa`` cannot suppress them.
 
     Returns:
         GraphScanReport with per-node results and timing.
@@ -624,6 +664,9 @@ def scan(
         missing_requested_rule_ids=list(missing_requested_rule_ids or ()),
     )
     _reset_rule_scan_state(enabled_rules)
+    normalized_enforced = frozenset(
+        normalize_rule_id(str(rule_id).strip()).upper() for rule_id in enforced_rule_ids if str(rule_id).strip()
+    )
 
     all_nodes = sorted(graph.nodes(), key=lambda n: n.node_id)
 
@@ -632,7 +675,7 @@ def scan(
             continue
         if owned_only and node.scope != NodeScope.OWNED:
             continue
-        _evaluate_node(graph, node, enabled_rules, report)
+        _evaluate_node(graph, node, enabled_rules, report, normalized_enforced)
 
     report.elapsed_ms = round((time.monotonic() - start) * 1000, 3)
     return report
@@ -644,6 +687,7 @@ def rescan_dirty(
     dirty_node_ids: frozenset[str],
     *,
     owned_only: bool = True,
+    enforced_rule_ids: Sequence[str] = (),
 ) -> GraphScanReport:
     """Re-evaluate rules against only the specified (dirty) nodes.
 
@@ -658,6 +702,8 @@ def rescan_dirty(
         dirty_node_ids: Node IDs to re-evaluate.
         owned_only: If True (default), skip ``REFERENCED`` nodes
             (consistent with ``scan()``).
+        enforced_rule_ids: Rule IDs whose resolved config has
+            ``enforced=true``; inline ``# noqa`` cannot suppress them.
 
     Returns:
         GraphScanReport scoped to the dirty nodes.
@@ -666,6 +712,9 @@ def rescan_dirty(
     enabled_rules = [r for r in rules if r.enabled]
     report = GraphScanReport(rules_evaluated=len(enabled_rules))
     _reset_rule_scan_state(enabled_rules)
+    normalized_enforced = frozenset(
+        normalize_rule_id(str(rule_id).strip()).upper() for rule_id in enforced_rule_ids if str(rule_id).strip()
+    )
 
     effective_dirty_ids = expand_dirty_node_ids(graph, enabled_rules, dirty_node_ids)
     for node_id in sorted(effective_dirty_ids):
@@ -676,7 +725,7 @@ def rescan_dirty(
             continue
         if owned_only and node.scope != NodeScope.OWNED:
             continue
-        _evaluate_node(graph, node, enabled_rules, report)
+        _evaluate_node(graph, node, enabled_rules, report, normalized_enforced)
 
     report.elapsed_ms = round((time.monotonic() - start) * 1000, 3)
     return report
