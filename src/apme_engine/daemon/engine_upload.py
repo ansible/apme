@@ -3,13 +3,13 @@
 Extracted from :mod:`apme_engine.daemon.engine_server` so upload admission
 has a focused owner and test target. Behavior-preserving move: per-session
 aggregate caps (``APME_SESSION_MAX_UPLOAD_BYTES`` /
-``APME_SESSION_MAX_UPLOAD_FILES``) are enforced before mutating any state.
+``APME_SESSION_MAX_UPLOAD_FILES``) are enforced before mutating any state and
+shared with the Gateway WebSocket upload path.
 """
 
 from __future__ import annotations
 
 import hashlib
-import logging
 import posixpath
 import re
 from collections.abc import Mapping
@@ -20,7 +20,6 @@ from apme.v1.engine_pb2 import ScanChunk
 from apme_engine.config_env import get_env_int
 from apme_engine.daemon.session import SessionState
 
-logger = logging.getLogger("apme.engine")
 _DEPENDENCY_FILES_FIELD = "dependency_files"
 
 
@@ -37,15 +36,39 @@ def dependency_upload_files(chunk: ScanChunk) -> list[File]:
 
 
 # Per-session aggregate upload caps enforced in _session_upload_append and
-# _accumulate_chunks (PE-35).
-# Parsed safely: env typos fall back to defaults with a warning instead of
-# crashing the daemon at import or inverting a guard.
-_SESSION_MAX_UPLOAD_BYTES = get_env_int("APME_SESSION_MAX_UPLOAD_BYTES", 256 * 1024 * 1024)
-_SESSION_MAX_UPLOAD_FILES = get_env_int("APME_SESSION_MAX_UPLOAD_FILES", 2000)
-if _SESSION_MAX_UPLOAD_BYTES <= 0 or _SESSION_MAX_UPLOAD_FILES <= 0:
-    logger.warning("Non-positive upload caps are meaningless — using defaults (bytes=256MiB, files=2000)")
-    _SESSION_MAX_UPLOAD_BYTES = 256 * 1024 * 1024
-    _SESSION_MAX_UPLOAD_FILES = 2000
+# _accumulate_chunks (PE-35), and mirrored by the Gateway WebSocket upload
+# path. Parsed safely: env typos fall back to defaults with a warning instead
+# of crashing the daemon at import or inverting a guard.
+SESSION_MAX_UPLOAD_BYTES_DEFAULT = 256 * 1024 * 1024
+SESSION_MAX_UPLOAD_FILES_DEFAULT = 2000
+
+
+def session_max_upload_bytes() -> int:
+    """Return the per-session aggregate upload byte limit.
+
+    Reads ``APME_SESSION_MAX_UPLOAD_BYTES`` using the shared safe parser so
+    invalid, non-positive, or non-integer values fall back to the default.
+
+    Returns:
+        Positive maximum upload bytes per session.
+    """
+    return get_env_int("APME_SESSION_MAX_UPLOAD_BYTES", SESSION_MAX_UPLOAD_BYTES_DEFAULT, min_value=1)
+
+
+def session_max_upload_files() -> int:
+    """Return the per-session aggregate upload file-count limit.
+
+    Reads ``APME_SESSION_MAX_UPLOAD_FILES`` using the shared safe parser so
+    invalid, non-positive, or non-integer values fall back to the default.
+
+    Returns:
+        Positive maximum upload file count per session.
+    """
+    return get_env_int("APME_SESSION_MAX_UPLOAD_FILES", SESSION_MAX_UPLOAD_FILES_DEFAULT, min_value=1)
+
+
+_SESSION_MAX_UPLOAD_BYTES = session_max_upload_bytes()
+_SESSION_MAX_UPLOAD_FILES = session_max_upload_files()
 
 
 def _normalize_upload_path(path: str) -> str:

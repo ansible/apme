@@ -409,3 +409,4 @@ engine pod. It needs:
 |------|--------|--------|
 | 2026-03-19 | AI Agent | Initial proposal |
 | 2026-03-22 | AI Agent | Replace SSE POST /scans with unified WS /ws/session; update file ingestion paths to include browser upload; expand WS protocol table |
+| 2026-12-19 | AI Agent | Enforce the Engine's per-session upload file/byte caps in the Gateway WebSocket upload path before writing; document cleanup on violation |

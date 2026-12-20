@@ -832,7 +832,7 @@ def test_chunked_build_bundle_read_error_skipped(tmp_path: Path) -> None:
 
     target = tmp_path / "play.yml"
     target.write_text("- hosts: all\n")
-    with patch.object(Path, "read_bytes", side_effect=OSError("denied")):
+    with patch("apme_engine.daemon.chunked_fs._read_file_beneath", side_effect=OSError("denied")):
         bundle = build_scan_bundle(target, scan_id="r1")
     assert bundle.files == []
 

@@ -163,7 +163,7 @@ def test_chunked_load_ignore_oserror_returns_empty(tmp_path: Path) -> None:
     from apme_engine.daemon.chunked_fs import _load_apmeignore
 
     (tmp_path / ".apmeignore").write_text("*.log\n")
-    with patch.object(Path, "read_text", side_effect=OSError("denied")):
+    with patch("apme_engine.daemon.chunked_fs._read_file_beneath", side_effect=OSError("denied")):
         assert _load_apmeignore(tmp_path) == []
 
 
