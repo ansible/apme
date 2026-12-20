@@ -165,9 +165,12 @@ Shared-token auth was added on `/admin/*` ahead of the topology trigger
 (`APME_PROXY_ADMIN_TOKEN` / `x-apme-proxy-token`), and the default is now
 **fail-closed**: unconfigured tokens reject admin requests unless the
 operator explicitly opts out with `APME_PROXY_ALLOW_UNAUTH_ADMIN=1`
-(single-host local daemon only). Pushed Galaxy server URLs are validated
-(https, no userinfo, no loopback/link-local targets) before storage so a
-compromised push cannot redirect token-bearing downloads. Gateway-first
+(single-host local daemon only). Pushed Galaxy server URLs (`url` and the
+optional `auth_url`) are validated (https, no userinfo, no loopback/link-local
+targets) before storage. Hostnames are not restricted, so a compromised push
+can still send downloads or token-exchange requests to a public host it names.
+Gateway sync omits unsafe legacy `auth_url` values from pushes so remaining
+safe servers still restore. Gateway-first
 rollout order is unchanged. Secret wiring for Podman/Helm deployments
 landed with the shared token env in both containers
 (`APME_PROXY_ADMIN_TOKEN` via `engine.galaxyProxy.adminToken` /
@@ -187,3 +190,4 @@ receive 403 and Galaxy server updates do not reach the proxy.
 | 2026-10-02 | Agent | Amendment — shared-token auth added; fail-closed default with explicit local-daemon opt-out; pushed URL validation (PR #708 review finding #1) |
 | 2026-10-03 | Agent | Amendment — Podman/Helm secret wiring landed (shared token env in both containers); unset token stays fail-closed with degraded-health signal |
 | 2026-10-04 | Agent | Amendment — Bootc/Quadlet gap documented; Helm chart generates stable proxy-admin-token when operator supplies none |
+| 2026-12-19 | AI-assisted | Amendment — Pushed Galaxy URL validation covers `auth_url`; hostnames remain unrestricted; Gateway sync omits unsafe legacy `auth_url` values (finding F12) |

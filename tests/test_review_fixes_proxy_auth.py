@@ -13,7 +13,9 @@ no network.
 from __future__ import annotations
 
 import hmac
+import logging
 import tempfile
+from collections.abc import Sequence
 from pathlib import Path
 from types import TracebackType
 
@@ -70,7 +72,11 @@ def _files_containing(root: Path, needle: str) -> list[str]:
     )
 
 
-def _install_push_stubs(monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
+def _install_push_stubs(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    servers: Sequence[object] | None = None,
+) -> dict[str, object]:
     """Stub the gateway DB layer and httpx client for ``push_galaxy_config``.
 
     Stubs at the narrowest seam that still proves the header reaches the
@@ -79,6 +85,7 @@ def _install_push_stubs(monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
 
     Args:
         monkeypatch: Pytest fixture for patching.
+        servers: Optional server rows returned by the stubbed DB query.
 
     Returns:
         Capture dict populated with the outgoing POST url and kwargs.
@@ -134,8 +141,8 @@ def _install_push_stubs(monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
         ) -> None:
             return None
 
-    async def _fake_list_servers(db: object) -> list[_FakeServer]:
-        return [_FakeServer()]
+    async def _fake_list_servers(db: object) -> list[object]:
+        return [_FakeServer()] if servers is None else list(servers)
 
     def _fake_get_session() -> _FakeSession:
         return _FakeSession()
@@ -330,7 +337,7 @@ class TestGalaxyServerUrlRejectionMessages:
             proxy_server._validate_galaxy_server_url(url)
         assert excinfo.value.status_code == 422
         message = str(excinfo.value.detail)
-        assert message == "Galaxy server URL must not embed userinfo credentials."
+        assert message == "Galaxy server url must not embed userinfo credentials."
         assert url not in message
         assert url.split("://", 1)[1] not in message
         assert "hunter2" not in message
@@ -342,7 +349,7 @@ class TestGalaxyServerUrlRejectionMessages:
             proxy_server._validate_galaxy_server_url(url)
         assert excinfo.value.status_code == 422
         message = str(excinfo.value.detail)
-        assert message == "Galaxy server URL must use https with a host."
+        assert message == "Galaxy server url must use https with a host."
         assert url not in message
         assert "hunter2" not in message
 
@@ -363,7 +370,7 @@ class TestGalaxyServerUrlRejectionMessages:
             proxy_server._validate_galaxy_server_url(url)
         assert excinfo.value.status_code == 422
         message = str(excinfo.value.detail)
-        assert message == "Galaxy server URL must use https with a host."
+        assert message == "Galaxy server url must use https with a host."
         assert url not in message
 
     @pytest.mark.parametrize(
@@ -385,7 +392,7 @@ class TestGalaxyServerUrlRejectionMessages:
             proxy_server._validate_galaxy_server_url(url)
         assert excinfo.value.status_code == 422
         message = str(excinfo.value.detail)
-        assert message == "Galaxy server URL must not target a local/link-local address."
+        assert message == "Galaxy server url must not target a local/link-local address."
         assert url not in message
 
     @pytest.mark.parametrize(
@@ -411,7 +418,7 @@ class TestGalaxyServerUrlRejectionMessages:
             proxy_server._validate_galaxy_server_url(url)
         assert excinfo.value.status_code == 422
         message = str(excinfo.value.detail)
-        assert message == "Galaxy server URL could not be parsed as a URL."
+        assert message == "Galaxy server url could not be parsed as a URL."
         assert url not in message
         assert "user:" not in message
         assert "hunter2" not in message
@@ -435,9 +442,249 @@ class TestGalaxyServerUrlRejectionMessages:
                 headers=headers,
             )
         assert resp.status_code == 422
-        assert resp.json()["detail"] == "Galaxy server URL must not embed userinfo credentials."
+        assert resp.json()["detail"] == "Galaxy server url must not embed userinfo credentials."
         assert url not in resp.text
         assert "hunter2" not in resp.text
+
+
+class TestGalaxyServerAuthUrlValidation:
+    """Pushed Galaxy auth URLs use the same safety gate as server URLs."""
+
+    @pytest.mark.parametrize(
+        "auth_url",
+        [
+            pytest.param("http://sso.example.com/auth", id="http-scheme"),
+            pytest.param("ftp://sso.example.com/auth", id="non-http-scheme"),
+            pytest.param("https://user:secret@sso.example.com/auth", id="embedded-userinfo"),
+            pytest.param("https://localhost/auth", id="localhost"),
+            pytest.param("https://127.0.0.1:9999/auth", id="ipv4-loopback"),
+            pytest.param("https://[::1]/auth", id="ipv6-loopback"),
+            pytest.param("https://169.254.169.254/latest/meta-data", id="cloud-metadata"),
+            pytest.param("https://169.254.10.20/auth", id="link-local"),
+            pytest.param("https://0.0.0.0/auth", id="unspecified"),
+            pytest.param("not-a-url", id="no-host"),
+        ],
+    )  # type: ignore[untyped-decorator]
+    def test_unsafe_auth_url_rejected(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        auth_url: str,
+    ) -> None:
+        """Unsafe auth_url pushes return 422 before reaching app state.
+
+        Args:
+            monkeypatch: Pytest fixture for modifying environment.
+            tmp_path: Pytest-provided temporary directory.
+            auth_url: Unsafe Galaxy auth URL under test.
+        """
+        monkeypatch.setenv(proxy_server._ADMIN_TOKEN_ENV, _TEST_TOKEN)
+        app = create_app(cache_dir=tmp_path / "cache", enable_passthrough=False)
+        headers = {proxy_server._ADMIN_TOKEN_HEADER: _TEST_TOKEN}
+        with TestClient(app) as client:
+            resp = client.post(
+                "/admin/galaxy-config",
+                json={
+                    "servers": [
+                        {
+                            "name": "hub",
+                            "url": "https://hub.example.com/api/",
+                            "auth_url": auth_url,
+                        },
+                    ],
+                },
+                headers=headers,
+            )
+        assert resp.status_code == 422
+        assert client.app.state.galaxy_servers is None
+
+    def test_safe_auth_url_accepted(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        """A valid HTTPS auth_url is accepted and stored.
+
+        Args:
+            monkeypatch: Pytest fixture for modifying environment.
+            tmp_path: Pytest-provided temporary directory.
+        """
+        monkeypatch.setenv(proxy_server._ADMIN_TOKEN_ENV, _TEST_TOKEN)
+        app = create_app(cache_dir=tmp_path / "cache", enable_passthrough=False)
+        headers = {proxy_server._ADMIN_TOKEN_HEADER: _TEST_TOKEN}
+        auth_url = "https://sso.example.com/auth"
+        with TestClient(app) as client:
+            resp = client.post(
+                "/admin/galaxy-config",
+                json={
+                    "servers": [
+                        {
+                            "name": "hub",
+                            "url": "https://hub.example.com/api/",
+                            "auth_url": auth_url,
+                        },
+                    ],
+                },
+                headers=headers,
+            )
+        assert resp.status_code == 200
+        assert client.app.state.galaxy_servers[0].auth_url == auth_url
+
+    @pytest.mark.parametrize("auth_url", ["", "   "])  # type: ignore[untyped-decorator]
+    def test_empty_auth_url_accepted(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        auth_url: str,
+    ) -> None:
+        """Empty or blank optional auth_url values remain accepted.
+
+        Args:
+            monkeypatch: Pytest fixture for modifying environment.
+            tmp_path: Pytest-provided temporary directory.
+            auth_url: Empty or whitespace-only auth URL under test.
+        """
+        monkeypatch.setenv(proxy_server._ADMIN_TOKEN_ENV, _TEST_TOKEN)
+        app = create_app(cache_dir=tmp_path / "cache", enable_passthrough=False)
+        headers = {proxy_server._ADMIN_TOKEN_HEADER: _TEST_TOKEN}
+        with TestClient(app) as client:
+            resp = client.post(
+                "/admin/galaxy-config",
+                json={
+                    "servers": [
+                        {
+                            "name": "hub",
+                            "url": "https://hub.example.com/api/",
+                            "auth_url": auth_url,
+                        },
+                    ],
+                },
+                headers=headers,
+            )
+        assert resp.status_code == 200
+
+    def test_auth_url_rejection_omits_raw_url(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        """The HTTP 422 detail for a bad auth_url omits credentials.
+
+        Args:
+            monkeypatch: Pytest fixture for modifying environment.
+            tmp_path: Pytest-provided temporary directory.
+        """
+        monkeypatch.setenv(proxy_server._ADMIN_TOKEN_ENV, _TEST_TOKEN)
+        app = create_app(cache_dir=tmp_path / "cache", enable_passthrough=False)
+        headers = {proxy_server._ADMIN_TOKEN_HEADER: _TEST_TOKEN}
+        auth_url = "https://user:hunter2@sso.example.com/auth"
+        with TestClient(app) as client:
+            resp = client.post(
+                "/admin/galaxy-config",
+                json={
+                    "servers": [
+                        {
+                            "name": "hub",
+                            "url": "https://hub.example.com/api/",
+                            "auth_url": auth_url,
+                        },
+                    ],
+                },
+                headers=headers,
+            )
+        assert resp.status_code == 422
+        assert resp.json()["detail"] == "Galaxy server auth_url must not embed userinfo credentials."
+        assert auth_url not in resp.text
+        assert "hunter2" not in resp.text
+
+    def test_auth_url_scheme_rejection_names_field(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        """The 422 detail names ``auth_url`` for scheme rejections too.
+
+        Args:
+            monkeypatch: Pytest fixture for modifying environment.
+            tmp_path: Pytest-provided temporary directory.
+        """
+        monkeypatch.setenv(proxy_server._ADMIN_TOKEN_ENV, _TEST_TOKEN)
+        app = create_app(cache_dir=tmp_path / "cache", enable_passthrough=False)
+        headers = {proxy_server._ADMIN_TOKEN_HEADER: _TEST_TOKEN}
+        with TestClient(app) as client:
+            resp = client.post(
+                "/admin/galaxy-config",
+                json={
+                    "servers": [
+                        {
+                            "name": "hub",
+                            "url": "https://hub.example.com/api/",
+                            "auth_url": "http://sso.example.com/auth",
+                        },
+                    ],
+                },
+                headers=headers,
+            )
+        assert resp.status_code == 422
+        assert resp.json()["detail"] == "Galaxy server auth_url must use https with a host."
+
+
+class TestLegacyGalaxyAuthUrlReconciliation:
+    """Gateway sync drops unsafe legacy auth_url values and restores safe config."""
+
+    async def test_sync_omits_legacy_unsafe_auth_url_and_restores_safe_servers(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """A legacy unsafe auth_url does not block a restarted proxy's config push.
+
+        Args:
+            monkeypatch: Pytest fixture for patching.
+            tmp_path: Pytest-provided temporary directory.
+            caplog: Pytest log capture fixture.
+        """
+        from apme_gateway import _galaxy_proxy_sync as sync
+
+        class _Server:
+            def __init__(self, name: str, url: str, auth_url: str) -> None:
+                self.name = name
+                self.url = url
+                self.token = ""
+                self.auth_url = auth_url
+                self.validate_certs: bool | None = None
+
+        servers = [
+            _Server("legacy", "https://legacy.example.com/api/", "https://user:secret@sso.example.com/auth"),
+            _Server("safe", "https://safe.example.com/api/", "https://sso.example.com/auth"),
+        ]
+        monkeypatch.setenv(proxy_server._ADMIN_TOKEN_ENV, _TEST_TOKEN)
+        monkeypatch.delenv("APME_GALAXY_PROXY_URL", raising=False)
+        posted = _install_push_stubs(monkeypatch, servers=servers)
+        caplog.set_level(logging.WARNING, logger=sync.__name__)
+
+        assert await sync.push_galaxy_config() is True
+        raw_kwargs = posted["kwargs"]
+        assert isinstance(raw_kwargs, dict)
+        payload = raw_kwargs["json"]
+        assert payload == {
+            "servers": [
+                {
+                    "name": "legacy",
+                    "url": "https://legacy.example.com/api/",
+                    "token": "",
+                    "auth_url": "",
+                    "validate_certs": None,
+                },
+                {
+                    "name": "safe",
+                    "url": "https://safe.example.com/api/",
+                    "token": "",
+                    "auth_url": "https://sso.example.com/auth",
+                    "validate_certs": None,
+                },
+            ]
+        }
+        assert any("legacy" in record.getMessage() and "auth_url" in record.getMessage() for record in caplog.records)
+        assert "secret" not in caplog.text
+
+        app = create_app(cache_dir=tmp_path / "cache", enable_passthrough=False)
+        headers = {proxy_server._ADMIN_TOKEN_HEADER: _TEST_TOKEN}
+        with TestClient(app) as client:
+            resp = client.post("/admin/galaxy-config", json=payload, headers=headers)
+        assert resp.status_code == 200
+        assert [s.name for s in client.app.state.galaxy_servers] == ["legacy", "safe"]
+        assert client.app.state.galaxy_servers[0].auth_url is None
+        assert client.app.state.galaxy_servers[1].auth_url == "https://sso.example.com/auth"
 
 
 class TestSetTokenEnforcement:

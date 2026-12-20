@@ -205,13 +205,14 @@ def _safe_server_label(raw_url: str) -> str:
         return "unknown"
 
 
-def _validate_galaxy_server_url(raw_url: str) -> None:
+def _validate_galaxy_server_url(raw_url: str, *, allow_empty: bool = False, field: str = "url") -> None:
     """Reject Galaxy server URLs that cannot safely receive stored tokens.
 
     A pushed server URL later receives the victim's stored Galaxy token in
-    the Authorization header on every CLI download, so
+    the Authorization header on every CLI download, and a pushed ``auth_url``
+    is contacted during token exchange, so
     an attacker who can POST ``/admin/galaxy-config`` must not be able to
-    point it at an arbitrary host. This rejects non-HTTPS schemes (tokens
+    point either at an arbitrary host. This rejects non-HTTPS schemes (tokens
     would travel in cleartext), embedded userinfo (credentials the proxy
     would forward), and literal IPs that target this host or the local link
     (loopback, link-local including the cloud-metadata address, multicast,
@@ -224,13 +225,21 @@ def _validate_galaxy_server_url(raw_url: str) -> None:
     them.
 
     Args:
-        raw_url: Galaxy server URL from the admin config push.
+        raw_url: Galaxy server URL (or optional auth URL) from the admin
+            config push.
+        allow_empty: Return without error for an empty or whitespace-only
+            value instead of rejecting it (for optional fields such as
+            ``auth_url``).
+        field: Configuration field name included in rejection diagnostics
+            so operators can identify whether ``url`` or ``auth_url`` failed.
 
     Raises:
         HTTPException: 422 describing why the URL is rejected, without
             echoing the rejected URL.
     """
     url = (raw_url or "").strip()
+    if allow_empty and not url:
+        return
     try:
         parsed = urlsplit(url)
     except ValueError:
@@ -241,24 +250,24 @@ def _validate_galaxy_server_url(raw_url: str) -> None:
         # instead; the caller already holds the URL it submitted.
         raise HTTPException(
             status_code=422,
-            detail="Galaxy server URL could not be parsed as a URL.",
+            detail=f"Galaxy server {field} could not be parsed as a URL.",
         ) from None
     if parsed.scheme != "https" or not parsed.hostname:
         raise HTTPException(
             status_code=422,
-            detail="Galaxy server URL must use https with a host.",
+            detail=f"Galaxy server {field} must use https with a host.",
         )
     if parsed.username or parsed.password:
         raise HTTPException(
             status_code=422,
-            detail="Galaxy server URL must not embed userinfo credentials.",
+            detail=f"Galaxy server {field} must not embed userinfo credentials.",
         )
     host = parsed.hostname
     bare_host = host.rstrip(".")
     if bare_host == "localhost" or bare_host.endswith(".localhost"):
         raise HTTPException(
             status_code=422,
-            detail="Galaxy server URL must not target a local/link-local address.",
+            detail=f"Galaxy server {field} must not target a local/link-local address.",
         )
     try:
         ip = ipaddress.ip_address(host)
@@ -274,7 +283,7 @@ def _validate_galaxy_server_url(raw_url: str) -> None:
             return  # Hostname: cannot judge without DNS; allowed.
         raise HTTPException(
             status_code=422,
-            detail="Galaxy server URL must not target a local/link-local address.",
+            detail=f"Galaxy server {field} must not target a local/link-local address.",
         ) from None
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
         # IPv4-mapped IPv6 literals (e.g. ::ffff:127.0.0.1) report
@@ -284,7 +293,7 @@ def _validate_galaxy_server_url(raw_url: str) -> None:
     if ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_unspecified or ip.is_reserved:
         raise HTTPException(
             status_code=422,
-            detail="Galaxy server URL must not target a local/link-local address.",
+            detail=f"Galaxy server {field} must not target a local/link-local address.",
         )
 
 
@@ -897,8 +906,8 @@ def create_app(
         Raises:
             HTTPException: 403 if the admin token is invalid or unconfigured;
                 422 if any server name is empty, invalid, or duplicated, or
-                any server URL is unsafe (non-https, embedded userinfo, or
-                local/link-local target).
+                any server URL or auth URL is unsafe (non-https, embedded
+                userinfo, or local/link-local target).
         """
         _require_admin_token(request)
         seen: set[str] = set()
@@ -912,10 +921,12 @@ def create_app(
                 raise HTTPException(status_code=422, detail=f"Duplicate server name: {s.name!r}")
             seen.add(name.upper())
             # Fail closed before storing: a stored URL later receives the
-            # victim's Galaxy token on every download, so an unsafe URL must
-            # never reach app state (tokens are never attached to hosts that
-            # fail validation because they are never stored).
+            # victim's Galaxy token on every download and a stored auth_url is
+            # contacted during token exchange, so an unsafe URL must never
+            # reach app state (tokens are never attached to hosts that fail
+            # validation because they are never stored).
             _validate_galaxy_server_url(s.url)
+            _validate_galaxy_server_url(s.auth_url, allow_empty=True, field="auth_url")
 
         desired_servers = [
             GalaxyServerConfig(

@@ -162,22 +162,29 @@ class GalaxyServerSchema(BaseModel):  # type: ignore[misc]
     updated_at: str
 
 
-def _require_https_galaxy_url(url: str) -> str:
+def _require_https_galaxy_url(url: str, *, allow_empty: bool = False) -> str:
     """Reject Galaxy server URLs the proxy would refuse with 422.
 
     Mirrors the proxy's scheme/userinfo/host gate (including the
     encoded-literal and IPv4-mapped-IPv6 traps) so one bad row is
     rejected at the row that caused it instead of failing the entire
-    pushed server list at sync time. Existing ``http://`` rows should
-    be updated to ``https://`` or deleted; they can no longer be created.
-    Rejection messages deliberately omit the raw URL: a rejected URL may
-    embed userinfo credentials (including characters no downstream
-    scrubber can reliably match, such as whitespace), and validation
-    errors flow into Gateway and MCP diagnostics where an echoed URL
-    would expose them.
+    pushed server list at sync time. The same gate applies to the
+    optional ``auth_url`` endpoint (contacted during token exchange);
+    callers validating it pass ``allow_empty=True`` so an absent/blank
+    value stays valid. Existing unsafe rows (for example ``http://``)
+    should be updated or deleted; they can no longer be created, and
+    Gateway proxy sync omits unsafe legacy ``auth_url`` values from its
+    push so remaining safe servers still restore. Rejection messages
+    deliberately omit the raw URL: a rejected URL may embed userinfo
+    credentials (including characters no downstream scrubber can
+    reliably match, such as whitespace), and validation errors flow
+    into Gateway and MCP diagnostics where an echoed URL would expose
+    them.
 
     Args:
-        url: Galaxy server base API URL.
+        url: Galaxy server base API URL or optional auth URL.
+        allow_empty: Return an empty or whitespace-only value unchanged
+            instead of rejecting it (for optional fields such as ``auth_url``).
 
     Returns:
         The unchanged URL.
@@ -187,6 +194,8 @@ def _require_https_galaxy_url(url: str) -> str:
             userinfo, targets a local/link-local literal address, or
             cannot be parsed as a URL at all.
     """
+    if allow_empty and not (url or "").strip():
+        return url
     try:
         parsed = urlsplit((url or "").strip())
     except ValueError:
@@ -226,7 +235,7 @@ class CreateGalaxyServerRequest(BaseModel):  # type: ignore[misc]
         name: Short label.
         url: Base API URL (``https://`` only — mirrors the proxy's 422 gate).
         token: API token (optional, empty for public Galaxy).
-        auth_url: SSO/Keycloak token endpoint (optional).
+        auth_url: SSO/Keycloak token endpoint (optional, same gate as ``url``).
         validate_certs: TLS verification override, or null to inherit the proxy default.
     """
 
@@ -249,6 +258,19 @@ class CreateGalaxyServerRequest(BaseModel):  # type: ignore[misc]
         """
         return _require_https_galaxy_url(url)
 
+    @field_validator("auth_url")  # type: ignore[untyped-decorator]
+    @classmethod
+    def _validate_auth_url(cls, auth_url: str) -> str:
+        """Validate the optional SSO endpoint with the same URL gate.
+
+        Args:
+            auth_url: Optional SSO/Keycloak token endpoint.
+
+        Returns:
+            The unchanged auth URL (empty values are allowed).
+        """
+        return _require_https_galaxy_url(auth_url, allow_empty=True)
+
 
 class UpdateGalaxyServerRequest(BaseModel):  # type: ignore[misc]
     """Partial update for Galaxy server fields.
@@ -257,7 +279,7 @@ class UpdateGalaxyServerRequest(BaseModel):  # type: ignore[misc]
         name: New display label.
         url: New base API URL (``https://`` only when provided).
         token: New API token (omit or None to leave unchanged).
-        auth_url: New SSO endpoint.
+        auth_url: New SSO endpoint (same gate as ``url``; empty clears).
         validate_certs: TLS policy; explicit null resets to the proxy default.
     """
 
@@ -281,6 +303,21 @@ class UpdateGalaxyServerRequest(BaseModel):  # type: ignore[misc]
         if url is None:
             return None
         return _require_https_galaxy_url(url)
+
+    @field_validator("auth_url")  # type: ignore[untyped-decorator]
+    @classmethod
+    def _validate_auth_url(cls, auth_url: str | None) -> str | None:
+        """Validate an updated SSO endpoint with the same URL gate.
+
+        Args:
+            auth_url: New SSO endpoint, or None to leave unchanged.
+
+        Returns:
+            The unchanged auth URL (empty values are allowed).
+        """
+        if auth_url is None:
+            return None
+        return _require_https_galaxy_url(auth_url, allow_empty=True)
 
 
 class DashboardSummary(BaseModel):  # type: ignore[misc]

@@ -315,3 +315,4 @@ admin authentication also apply to the bootc Quadlet deployment.
 | 2026-07-08 | Brad Thornton | Accepted — core decision fully implemented |
 | 2026-10-09 | AI-assisted | Clarify per-server TLS delegation and durable cache source identity |
 | 2026-10-09 | AI-assisted | Track CA directory rotation, worker-based metadata probes, and reconciliation outcomes |
+| 2026-12-19 | AI-assisted | Validate optional `auth_url` with the same HTTPS/no-userinfo/local-address gate as `url`; Gateway proxy sync omits unsafe legacy `auth_url` values so safe servers still restore (finding F12) |

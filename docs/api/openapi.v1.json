@@ -663,7 +663,7 @@
         "type": "object"
       },
       "CreateGalaxyServerRequest": {
-        "description": "Request body for creating a Galaxy server.\n\nAttributes:\n    name: Short label.\n    url: Base API URL (``https://`` only \u2014 mirrors the proxy's 422 gate).\n    token: API token (optional, empty for public Galaxy).\n    auth_url: SSO/Keycloak token endpoint (optional).\n    validate_certs: TLS verification override, or null to inherit the proxy default.",
+        "description": "Request body for creating a Galaxy server.\n\nAttributes:\n    name: Short label.\n    url: Base API URL (``https://`` only \u2014 mirrors the proxy's 422 gate).\n    token: API token (optional, empty for public Galaxy).\n    auth_url: SSO/Keycloak token endpoint (optional, same gate as ``url``).\n    validate_certs: TLS verification override, or null to inherit the proxy default.",
         "properties": {
           "auth_url": {
             "default": "",
@@ -2622,7 +2622,7 @@
         "type": "object"
       },
       "UpdateGalaxyServerRequest": {
-        "description": "Partial update for Galaxy server fields.\n\nAttributes:\n    name: New display label.\n    url: New base API URL (``https://`` only when provided).\n    token: New API token (omit or None to leave unchanged).\n    auth_url: New SSO endpoint.\n    validate_certs: TLS policy; explicit null resets to the proxy default.",
+        "description": "Partial update for Galaxy server fields.\n\nAttributes:\n    name: New display label.\n    url: New base API URL (``https://`` only when provided).\n    token: New API token (omit or None to leave unchanged).\n    auth_url: New SSO endpoint (same gate as ``url``; empty clears).\n    validate_certs: TLS policy; explicit null resets to the proxy default.",
         "properties": {
           "auth_url": {
             "anyOf": [
