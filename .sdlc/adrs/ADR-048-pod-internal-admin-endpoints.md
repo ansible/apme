@@ -2,7 +2,7 @@
 
 ## Status
 
-Partially Implemented (localhost-only Galaxy Proxy binding and removal of hostPort exposure pending)
+Partially Implemented (Galaxy Proxy process binding and hostPort removal pending)
 
 ## Date
 
@@ -169,15 +169,19 @@ operator explicitly opts out with `APME_PROXY_ALLOW_UNAUTH_ADMIN=1`
 (https, no userinfo, no loopback/link-local targets) before storage so a
 compromised push cannot redirect token-bearing downloads. Gateway-first
 rollout order is unchanged. Secret wiring for Podman/Helm deployments
-landed with the shared token env in both containers
+landed with the shared token env in Gateway and Galaxy Proxy containers
 (`APME_PROXY_ADMIN_TOKEN` via `engine.galaxyProxy.adminToken` /
-`existingSecret`, Podman `${APME_PROXY_ADMIN_TOKEN}`); deployments that
+`existingSecret`); deployments that
 do not set it stay fail-closed and surface failed pushes as degraded
-Galaxy Proxy health instead of silent stale config. Bootc/Quadlet does
-not wire this token: the Galaxy Proxy unit loads no environment file, and
-`deploy/bootc/apme.env.example` omits `APME_PROXY_ADMIN_TOKEN`. Without
-separate operator configuration, Gateway pushes to `/admin/galaxy-config`
-receive 403 and Galaxy server updates do not reach the proxy.
+Galaxy Proxy health instead of silent stale config. Podman `up.sh` now injects
+the token into Engine, Gateway, and Galaxy Proxy via envsubst, preserving a
+host-supplied value and generating an ephemeral per-run token when it is
+unset, and publishes hostPort 8765 on host loopback only
+(`hostIP: 127.0.0.1`). Bootc/Quadlet loads `/etc/apme/env/apme.env` into
+Engine, Gateway, and Galaxy Proxy; set `APME_PROXY_ADMIN_TOKEN` in that shared
+file (`deploy/bootc/apme.env.example`) so all three receive the same token.
+Without that setting, Gateway pushes to `/admin/galaxy-config` receive 403 and
+Galaxy server updates do not reach the proxy.
 
 | Date | Author | Change |
 |------|--------|--------|
@@ -187,3 +191,4 @@ receive 403 and Galaxy server updates do not reach the proxy.
 | 2026-10-02 | Agent | Amendment — shared-token auth added; fail-closed default with explicit local-daemon opt-out; pushed URL validation (PR #708 review finding #1) |
 | 2026-10-03 | Agent | Amendment — Podman/Helm secret wiring landed (shared token env in both containers); unset token stays fail-closed with degraded-health signal |
 | 2026-10-04 | Agent | Amendment — Bootc/Quadlet gap documented; Helm chart generates stable proxy-admin-token when operator supplies none |
+| 2026-12-19 | Agent | Amendment — Podman token wired to Engine/Gateway/Galaxy Proxy by `up.sh` (ephemeral per-run default); hostPort 8765 bound to host loopback only |
