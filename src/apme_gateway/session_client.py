@@ -61,6 +61,7 @@ from apme.v1.engine_pb2 import (
     SessionCommand,
 )
 from apme_engine.daemon.chunked_fs import yield_scan_chunks
+from apme_engine.daemon.engine_upload import session_max_upload_bytes, session_max_upload_files
 from apme_engine.graph.severity import severity_from_proto, severity_to_label
 from apme_engine.rule_ids import normalize_rule_id
 from apme_gateway.db import get_session
@@ -177,8 +178,35 @@ async def _load_scan_rule_configs() -> list[RuleConfig]:
     ]
 
 
+def _base64_decoded_size(encoded: str) -> int:
+    """Return the decoded byte size for a padded base64 string.
+
+    Callers reject strings whose length is not a multiple of four before
+    calling this helper, so oversized well-formed payloads can be rejected
+    before decoding without letting malformed lengths bypass the size cap.
+
+    Args:
+        encoded: Base64 content string with length divisible by four.
+
+    Returns:
+        Decoded byte count.
+    """
+    padding = 0
+    if encoded.endswith("=="):
+        padding = 2
+    elif encoded.endswith("="):
+        padding = 1
+    return (len(encoded) // 4) * 3 - padding
+
+
 async def _collect_uploads(ws: WebSocket, temp_dir: Path) -> dict[str, Any]:
     """Read start/file/files_done messages and write files to *temp_dir*.
+
+    Mirrors the Engine's per-session aggregate caps
+    (``APME_SESSION_MAX_UPLOAD_BYTES`` / ``APME_SESSION_MAX_UPLOAD_FILES``)
+    before any file is written. Replacements of an existing path subtract the
+    old byte size and do not consume an extra file slot, matching the Engine's
+    upload accounting.
 
     Args:
         ws: Active WebSocket connection.
@@ -188,13 +216,20 @@ async def _collect_uploads(ws: WebSocket, temp_dir: Path) -> dict[str, Any]:
         Options dict from the ``start`` message.
 
     Raises:
-        ValueError: If no files were received before ``files_done``.
+        ValueError: If no files were received before ``files_done``, a path is
+            invalid, or an upload would exceed the aggregate file or byte cap.
     """
     options: dict[str, Any] = {}
-    files_received = 0
+    max_files = session_max_upload_files()
+    max_bytes = session_max_upload_bytes()
+    uploaded_sizes: dict[str, int] = {}
+    total_bytes = 0
 
     while True:
         msg = await ws.receive_json()
+        if not isinstance(msg, dict):
+            await ws.send_json({"type": "error", "message": "Invalid upload message: expected an object"})
+            continue
         msg_type = msg.get("type")
 
         if msg_type == "start":
@@ -205,16 +240,47 @@ async def _collect_uploads(ws: WebSocket, temp_dir: Path) -> dict[str, Any]:
             options = raw_options
 
         elif msg_type == "file":
-            safe = _sanitize_path(msg["path"])
+            raw_path = msg.get("path")
+            if not isinstance(raw_path, str):
+                await ws.send_json({"type": "error", "message": "Invalid 'file' message: 'path' must be a string"})
+                continue
+            safe = _sanitize_path(raw_path)
+            raw_content = msg.get("content")
+            if not isinstance(raw_content, str):
+                await ws.send_json({"type": "error", "message": f"Invalid content for {safe}"})
+                continue
+
+            if len(raw_content) % 4 != 0:
+                await ws.send_json({"type": "error", "message": f"Invalid base64 content for {safe}"})
+                continue
+
+            existing_size = uploaded_sizes.get(safe, 0)
+            if safe not in uploaded_sizes and len(uploaded_sizes) + 1 > max_files:
+                raise ValueError(
+                    f"Session upload file limit exceeded: {len(uploaded_sizes) + 1} files (max {max_files})"
+                )
+            allowed_bytes = max_bytes - (total_bytes - existing_size)
+            estimated_size = _base64_decoded_size(raw_content)
+            if estimated_size > allowed_bytes:
+                raise ValueError(
+                    f"Session upload size limit exceeded: "
+                    f"{total_bytes - existing_size + estimated_size} bytes (max {max_bytes} bytes)"
+                )
+
             try:
-                content = base64.b64decode(msg["content"], validate=True)
+                content = base64.b64decode(raw_content, validate=True)
             except Exception:
                 await ws.send_json({"type": "error", "message": f"Invalid base64 content for {safe}"})
                 continue
+
+            new_total = total_bytes - existing_size + len(content)
+            if new_total > max_bytes:
+                raise ValueError(f"Session upload size limit exceeded: {new_total} bytes (max {max_bytes} bytes)")
             dest = temp_dir / safe
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(content)
-            files_received += 1
+            uploaded_sizes[safe] = len(content)
+            total_bytes = new_total
 
         elif msg_type == "files_done":
             break
@@ -222,7 +288,7 @@ async def _collect_uploads(ws: WebSocket, temp_dir: Path) -> dict[str, Any]:
         else:
             await ws.send_json({"type": "error", "message": f"Unexpected message during upload: {msg_type}"})
 
-    if files_received == 0:
+    if not uploaded_sizes:
         raise ValueError("No files received")
 
     return options

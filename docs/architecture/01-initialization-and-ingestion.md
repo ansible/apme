@@ -77,6 +77,10 @@ Walks the target path (or reads a single file), filtering by:
 - **MAX_FILE_SIZE** — 2 MiB per file
 - **Binary detection** — skips files with null bytes in first 8 KiB
 - **.apmeignore** — project-level glob patterns for exclusion
+- **Symlinks** — symlinked files, symlinked directory components, and
+  directly supplied symlinked targets are rejected so uploads cannot escape
+  the selected project root; each file is opened relative to the root with
+  no-follow semantics so a symlink swapped in after filtering is skipped
 
 Each included file becomes a `File` proto message with `path` (relative to
 project root) and `content` (raw bytes).

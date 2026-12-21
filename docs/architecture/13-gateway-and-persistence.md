@@ -264,8 +264,11 @@ Two WebSocket endpoints bridge the browser to the engine:
 
 `session_client.py` handles the full lifecycle:
 
-1. Client uploads files as base64 JSON messages
-2. Gateway writes files to a temp directory
+1. Client uploads files as base64 JSON messages; the Gateway enforces the
+   shared per-session file-count and byte caps
+   (`APME_SESSION_MAX_UPLOAD_FILES` / `APME_SESSION_MAX_UPLOAD_BYTES`) before
+   writing, with duplicate paths replacing rather than double-counting
+2. Gateway writes files to a temp directory (removed on completion or error)
 3. Gateway opens a `FixSession` gRPC stream to Engine
 4. Bidirectional forwarding: gRPC events to WS JSON, WS commands to gRPC
 5. Supports session resume via `?resume=<session_id>`
