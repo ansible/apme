@@ -6,9 +6,13 @@ ConditionPathExists=/etc/apme/env/apme.env
 
 [Pod]
 PodName=apme-pod
-PublishPort=8080:8080
+# UI is the only browser-facing surface. Gateway REST (8080) and Engine gRPC
+# (50051) have no application authentication (ADR-048, ADR-070, #664), so
+# publish them on host loopback only. Reach them via SSH tunnel or a host-local
+# authenticating proxy.
+PublishPort=127.0.0.1:8080:8080
 PublishPort=8081:8081
-PublishPort=50051:50051
+PublishPort=127.0.0.1:50051:50051
 
 [Install]
 WantedBy=multi-user.target default.target

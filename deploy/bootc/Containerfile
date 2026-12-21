@@ -53,7 +53,8 @@ COPY deploy/bootc/quadlet/apme-galaxy-proxy.container /usr/share/containers/syst
 COPY deploy/bootc/quadlet/apme-gateway.container /usr/share/containers/systemd/apme-gateway.container
 COPY deploy/bootc/quadlet/apme-ui.container /usr/share/containers/systemd/apme-ui.container
 
-# Open firewall ports for Gateway REST (8080), UI (8081), and gRPC (50051)
+# Open the firewall only for the UI (8081). Gateway REST (8080) and Engine
+# gRPC (50051) are published on host loopback only (see quadlet/apme.pod).
 RUN mkdir -p /etc/firewalld/services
 COPY deploy/bootc/apme-firewall.xml /etc/firewalld/services/apme.xml
 RUN firewall-offline-cmd --add-service=apme --zone=public 2>/dev/null || true
