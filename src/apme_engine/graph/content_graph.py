@@ -2405,9 +2405,15 @@ class ContentGraph:
         for node_id, (accepted_any, rejected_any) in node_group_outcomes.items():
             if node_id in normalized:
                 continue
-            if accepted_any:
+            if accepted_any and not rejected_any:
                 approved_nodes.add(node_id)
             elif rejected_any:
+                # Shared non-owner node touched by both an accepted and a
+                # rejected group: the ledger cannot attribute each ``proposed``
+                # record to the patch that resolved it.  A co-fix counts only
+                # when its resolving group is approved, so keep any skipped
+                # triage finding out of ``fixed`` and decline the node's
+                # proposed records instead.
                 rejected_nodes.add(node_id)
 
         for node_id in normalized:

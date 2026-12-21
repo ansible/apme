@@ -254,6 +254,93 @@ def test_skipped_finding_can_be_fixed_by_an_approved_patch() -> None:
     assert not graph.query_violations(status="open")
 
 
+def test_skipped_finding_on_mixed_shared_node_stays_unfixed() -> None:
+    """Approving one co-fix group must not fix a skipped finding resolved only by a rejected group.
+
+    Two AI transform groups owned by different handler nodes both edit a shared
+    task node. The finding on the shared node is only resolved by the rejected
+    group, so it must stay declined (skipped), even though the other group was
+    approved.
+    """
+    from apme_engine.daemon.session import SessionState
+    from apme_engine.daemon.session_approval import _reconcile_after_approval
+    from apme_engine.engine.models import ViolationDict
+    from apme_engine.graph.content_graph import (
+        ContentGraph,
+        ContentNode,
+        NodeIdentity,
+        NodeType,
+        TransformNodeEdit,
+    )
+
+    handler_a = "play.yml/plays[0]/handlers[0]"
+    handler_b = "play.yml/plays[0]/handlers[1]"
+    task_path = "play.yml/plays[0]/tasks[0]"
+    baseline_task = "- name: Render config\n  ansible.builtin.debug:\n    msg: changed\n  notify: restart service\n"
+    after_a = baseline_task + "  # co-fix A\n"
+    after_b = after_a + "  # co-fix B\n"
+
+    graph = ContentGraph()
+    for path_id, node_type in (
+        (handler_a, NodeType.HANDLER),
+        (handler_b, NodeType.HANDLER),
+        (task_path, NodeType.TASK),
+    ):
+        graph.add_node(
+            ContentNode(
+                identity=NodeIdentity(path=path_id, node_type=node_type),
+                file_path="play.yml",
+                line_start=1,
+                line_end=1,
+                yaml_lines=baseline_task if path_id == task_path else "- name: handler\n",
+            )
+        )
+    for path_id in (handler_a, handler_b, task_path):
+        node = graph.get_node(path_id)
+        assert node is not None
+        node.record_state(0, "scanned")
+
+    skipped: ViolationDict = {"path": task_path, "rule_id": "L050"}
+    graph.register_violations([skipped], 0)
+    graph.decline_open_violations([skipped])
+
+    # Group A (approved): edits only the shared task node.
+    assert graph.apply_yaml(task_path, after_a) is True
+    graph.register_transform_edits(
+        handler_a,
+        {task_path: TransformNodeEdit(baseline_task, after_a)},
+        source="ai",
+        depends_on_ai=False,
+    )
+    # Group B (rejected): builds on A's snapshot and edits the shared node too.
+    assert graph.apply_yaml(task_path, after_b) is True
+    graph.register_transform_edits(
+        handler_b,
+        {task_path: TransformNodeEdit(after_a, after_b)},
+        source="ai",
+        depends_on_ai=False,
+    )
+    task_node = graph.get_node(task_path)
+    assert task_node is not None
+    task_node.record_state(1, "ai_transformed", source="ai")
+
+    # Both patches were applied before the rescan, so the finding disappeared.
+    assert graph.resolve_violations(task_path, set(), fixed_by="ai", pass_number=1, status="proposed") == 1
+
+    rejected, approved = graph.apply_approval_decisions({handler_a: True, handler_b: False})
+
+    assert task_path not in approved
+    assert task_path in rejected
+
+    session = SessionState(session_id="mixed-shared-node")
+    _reconcile_after_approval(session, graph, rejected, approved)
+
+    fixed_rules = [v["rule_id"] for v in graph.query_violations(status="fixed")]
+    assert "L050" not in fixed_rules
+    declined = {v["rule_id"]: v for v in graph.query_violations(status="declined")}
+    assert declined["L050"]["ai_triage_skipped"] == "true"
+
+
 def test_filter_violations_by_escalate_targets() -> None:
     """Empty targets skip AI; path match with empty rule_ids allows all rules.
 
