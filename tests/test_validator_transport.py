@@ -157,6 +157,7 @@ def test_validator_inputs_preserve_complete_consumed_fields(name: str, fields: s
         collection_specs=["acme.demo:1.0"],
         dirty_node_ids=["task-1"],
         graph_rule_opt_in=["L104"],
+        enforced_rule_ids=["L026"],
         files=[File(path="extensionless", content=b"entire source\x00")],
         hierarchy_payload=b"entire hierarchy",
         content_graph_data=b"entire graph",
@@ -176,6 +177,7 @@ def test_validator_inputs_preserve_complete_consumed_fields(name: str, fields: s
         "collection_specs",
         "dirty_node_ids",
         "graph_rule_opt_in",
+        "enforced_rule_ids",
     ):
         assert getattr(selected, field_name) == getattr(request, field_name)
     assert request.SerializeToString() == original

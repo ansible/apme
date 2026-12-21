@@ -66,6 +66,7 @@ def _run_graph(
     raw_graph_data: bytes,
     dirty_node_ids: frozenset[str] | None = None,
     opt_in_rule_ids: list[str] | None = None,
+    enforced_rule_ids: list[str] | None = None,
 ) -> _GraphRunResult:
     """Blocking function: deserialize ContentGraph, load GraphRules, and scan.
 
@@ -81,6 +82,7 @@ def _run_graph(
         raw_graph_data: Raw JSON bytes from ``ValidateRequest.content_graph_data``.
         dirty_node_ids: Optional set of node IDs to rescan.
         opt_in_rule_ids: Disabled-by-default GraphRule IDs to enable for this scan.
+        enforced_rule_ids: Enforced rule IDs that bypass inline ``# noqa`` (ADR-041).
 
     Returns:
         _GraphRunResult with violations and the raw report.
@@ -89,12 +91,18 @@ def _run_graph(
     content_graph = ContentGraph.from_dict(graph_dict)
     rules_dir = _default_rules_dir()
     rules, missing = load_graph_rules(rules_dir=rules_dir, opt_in_rule_ids=opt_in_rule_ids or [])
+    enforced = list(enforced_rule_ids or [])
     if dirty_node_ids:
-        report = rescan_dirty(content_graph, rules, dirty_node_ids)
+        report = rescan_dirty(content_graph, rules, dirty_node_ids, enforced_rule_ids=enforced)
         if missing:
             report.missing_requested_rule_ids = missing
     else:
-        report = graph_scan(content_graph, rules, missing_requested_rule_ids=missing)
+        report = graph_scan(
+            content_graph,
+            rules,
+            missing_requested_rule_ids=missing,
+            enforced_rule_ids=enforced,
+        )
     violations = graph_report_to_violations(report)
     return _GraphRunResult(violations=violations, report=report)
 
@@ -114,7 +122,12 @@ def _run_native(request: validate_pb2.ValidateRequest) -> _GraphRunResult:
     file_findings.extend(validate_inventory_plugins(files))
     if request.content_graph_data:
         dirty = frozenset(request.dirty_node_ids) if request.dirty_node_ids else None
-        result = _run_graph(request.content_graph_data, dirty, list(request.graph_rule_opt_in))
+        result = _run_graph(
+            request.content_graph_data,
+            dirty,
+            list(request.graph_rule_opt_in),
+            list(request.enforced_rule_ids),
+        )
         result.violations.extend(file_findings)
         return result
     return _GraphRunResult(violations=file_findings)

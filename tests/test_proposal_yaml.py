@@ -94,3 +94,36 @@ def test_parse_node_response_parses_fixed_snippet() -> None:
     fix = _parse_node_response(response, original)
     assert fix is not None
     assert fix.fixed_snippet == "- name: new\n  debug:\n    msg: y\n"
+
+
+def test_parse_node_response_skipped_non_numeric_line_keeps_fix() -> None:
+    """Non-numeric skipped line values do not discard a usable fix."""
+    original = "- name: old\n  debug:\n    msg: x\n"
+    response = (
+        '{"fixed_snippet": "- name: new\\n  debug:\\n    msg: y\\n", '
+        '"changes": [{"rule_id": "L013", "explanation": "fix"}], '
+        '"skipped": [{"rule_id": "L001", "line": "N/A", "reason": "manual"}, '
+        '{"rule_id": "L002", "line": "42", "suggestion": "do it"}, '
+        '{"rule_id": "L003", "line": 7, "reason": "manual"}]}'
+    )
+    fix = _parse_node_response(response, original)
+    assert fix is not None
+    assert fix.fixed_snippet == "- name: new\n  debug:\n    msg: y\n"
+    assert [(item.rule_id, item.line) for item in fix.skipped] == [
+        ("L001", 0),
+        ("L002", 42),
+        ("L003", 7),
+    ]
+
+
+def test_coerce_line_number_handles_invalid_values() -> None:
+    """Line coercion accepts ints/numeric strings and defaults invalid values to 0."""
+    from apme_engine.remediation.abbenay_provider import _coerce_line_number
+
+    assert _coerce_line_number(12) == 12
+    assert _coerce_line_number(" 12 ") == 12
+    assert _coerce_line_number(3.0) == 3
+    assert _coerce_line_number("N/A") == 0
+    assert _coerce_line_number(None) == 0
+    assert _coerce_line_number(True) == 0
+    assert _coerce_line_number(3.5) == 0

@@ -198,7 +198,7 @@ After all validators return:
    - Disabled rules are filtered out, except validator infrastructure failures
      (`R901`/`R902`), which cannot be suppressed
    - Severity overrides are applied
-   - Enforced rules are marked (bypasses `# apme:ignore`)
+   - Enforced rules are marked (bypasses `# noqa` for native graph, OPA, and file findings)
 5. **Snippets** — `_attach_snippets()` extracts ~10 lines of context around
    each violation from the uploaded file content.
 

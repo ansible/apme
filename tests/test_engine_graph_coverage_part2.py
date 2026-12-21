@@ -349,7 +349,9 @@ class TestCouldBe:
         assert buf2
         f = _write(tmp_path, "u.yml", "- name: a\n  hosts: localhost\n  tasks: []\n")
         update_the_yaml_target(f, ["L1-2"], ["- name: b\n  hosts: localhost\n"])
-        assert Path(f).exists()
+        updated = Path(f).read_text()
+        assert updated.startswith("---\n- name: b\n")
+        assert "- name: a" not in updated
 
 
 class TestParserExtra:

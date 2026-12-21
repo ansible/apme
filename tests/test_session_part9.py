@@ -17,6 +17,7 @@ import grpc
 import pytest
 
 from apme.v1.engine_pb2 import (
+    COMPLETE,
     ApprovalRequest,
     CloseRequest,
     ExtendRequest,
@@ -258,6 +259,60 @@ class TestFixSessionRPC:
         assert created is not None
         assert len(created.session_id) == 12
         assert created.ttl_seconds > 0
+
+    async def test_session_process_empty_files_emits_result(self) -> None:
+        """Zero-file processing emits created, tier1, and a zero-violation result."""
+        from apme_engine.daemon.engine_server import EngineServicer
+
+        servicer = EngineServicer()
+        session = SessionState(session_id="empty-process")
+        events = [event async for event in servicer._session_process(session, "empty-scan")]
+        types = [event.WhichOneof("event") for event in events]
+
+        assert types == ["created", "tier1_complete", "result"]
+        result_event = events[-1]
+        assert result_event.HasField("result")
+        assert list(result_event.result.remaining_violations) == []
+        assert list(result_event.result.patches) == []
+        report = result_event.result.report
+        assert report is not None
+        assert report.fixed == 0
+        assert report.remaining_ai == 0
+        assert report.remaining_manual == 0
+        assert session.status == COMPLETE
+
+    async def test_empty_upload_completes_with_result_and_close(self) -> None:
+        """FixSession zero-file upload does not stall before close."""
+        from apme_engine.daemon.engine_server import EngineServicer
+
+        servicer = EngineServicer()
+        stream = AsyncCommandStream()
+        ctx = FakeGrpcContext()
+        stream.send(
+            SessionCommand(
+                upload=ScanChunk(scan_id="empty-upload", files=[], last=True),
+            )
+        )
+
+        events = []
+        async for event in servicer.FixSession(stream, ctx):  # type: ignore[arg-type]
+            events.append(event)
+            oneof = event.WhichOneof("event")
+            if oneof == "result":
+                stream.send(SessionCommand(close=CloseRequest()))
+            elif oneof == "closed":
+                break
+
+        types = [event.WhichOneof("event") for event in events]
+        assert types.count("created") >= 1
+        assert "tier1_complete" in types
+        assert "result" in types
+        assert types[-1] == "closed"
+        result = next(event.result for event in events if event.WhichOneof("event") == "result")
+        assert list(result.remaining_violations) == []
+        report = result.report
+        assert report is not None
+        assert report.fixed == 0
 
     async def test_close_yields_closed_event(self) -> None:
         """Close command cleanly ends the stream."""

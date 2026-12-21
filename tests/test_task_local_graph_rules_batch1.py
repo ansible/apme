@@ -16,7 +16,7 @@ from apme_engine.graph.rules.L081_numbered_names_graph import NumberedNamesGraph
 from apme_engine.graph.rules.L082_template_j2_ext_graph import TemplateJ2ExtGraphRule
 from apme_engine.graph.rules.L084_subtask_prefix_graph import SubtaskPrefixGraphRule
 from apme_engine.graph.rules.L092_loop_var_in_name_graph import LoopVarInNameGraphRule
-from apme_engine.graph.scanner import scan
+from apme_engine.graph.scanner import rescan_dirty, scan
 
 
 def _make_task(
@@ -807,6 +807,70 @@ class TestNoqaSuppression:
         ]
         assert not suppressed_hits, "Both L026 and L044 should be suppressed by # noqa: L026, L044"
 
+    def test_enforced_rule_bypasses_noqa_in_scan(self) -> None:
+        """Enforced graph rules keep findings despite ``# noqa: L026``."""
+        g, tid = _make_task(module="copy")
+        node = g.get_node(tid)
+        assert node is not None
+        node.yaml_lines = "- name: Copy file  # noqa: L026\n  copy:\n    src: a\n    dest: /tmp/b\n"
+
+        report = scan(g, [NonFQCNUseGraphRule()], enforced_rule_ids=["L026"])
+        hits = [
+            rr
+            for nr in report.node_results
+            for rr in nr.rule_results
+            if rr.rule and rr.rule.rule_id == "L026" and rr.verdict
+        ]
+        assert hits
+
+    def test_non_enforced_rule_still_honors_noqa_in_scan(self) -> None:
+        """Explicitly non-enforced graph rules still suppress noqa'd findings."""
+        g, tid = _make_task(module="copy")
+        node = g.get_node(tid)
+        assert node is not None
+        node.yaml_lines = "- name: Copy file  # noqa: L026\n  copy:\n    src: a\n    dest: /tmp/b\n"
+
+        report = scan(g, [NonFQCNUseGraphRule()], enforced_rule_ids=["L044"])
+        hits = [
+            rr
+            for nr in report.node_results
+            for rr in nr.rule_results
+            if rr.rule and rr.rule.rule_id == "L026" and rr.verdict
+        ]
+        assert not hits
+
+    def test_enforced_rule_bypasses_noqa_in_rescan_dirty(self) -> None:
+        """Incremental rescan preserves enforced findings suppressed by noqa."""
+        g, tid = _make_task(module="copy")
+        node = g.get_node(tid)
+        assert node is not None
+        node.yaml_lines = "- name: Copy file  # noqa: L026\n  copy:\n    src: a\n    dest: /tmp/b\n"
+
+        report = rescan_dirty(g, [NonFQCNUseGraphRule()], frozenset({tid}), enforced_rule_ids=["L026"])
+        hits = [
+            rr
+            for nr in report.node_results
+            for rr in nr.rule_results
+            if rr.rule and rr.rule.rule_id == "L026" and rr.verdict
+        ]
+        assert hits
+
+    def test_non_enforced_rule_still_honors_noqa_in_rescan_dirty(self) -> None:
+        """Incremental rescan suppresses non-enforced noqa'd findings."""
+        g, tid = _make_task(module="copy")
+        node = g.get_node(tid)
+        assert node is not None
+        node.yaml_lines = "- name: Copy file  # noqa: L026\n  copy:\n    src: a\n    dest: /tmp/b\n"
+
+        report = rescan_dirty(g, [NonFQCNUseGraphRule()], frozenset({tid}))
+        hits = [
+            rr
+            for nr in report.node_results
+            for rr in nr.rule_results
+            if rr.rule and rr.rule.rule_id == "L026" and rr.verdict
+        ]
+        assert not hits
+
     def test_parse_noqa_empty(self) -> None:
         """No noqa comment yields empty set."""
         from apme_engine.graph.scanner import parse_noqa
@@ -876,6 +940,48 @@ class TestNoqaSuppression:
 
         kept = filter_noqa_violations(violations, g)
         assert [v["rule_id"] for v in kept] == ["L026"]
+
+    def test_filter_noqa_violations_keeps_enforced_opa_l068(self) -> None:
+        """Resolved ``_enforced`` bypasses inline suppression for graph findings."""
+        from apme_engine.graph.scanner import filter_noqa_violations
+        from apme_engine.graph.types import ViolationDict
+
+        g, tid = _make_task(module="ansible.builtin.lineinfile")
+        node = g.get_node(tid)
+        assert node is not None
+        node.yaml_lines = (
+            "- name: Disable SSH root login  # noqa: L068\n"
+            "  ansible.builtin.lineinfile:\n"
+            "    path: /etc/ssh/sshd_config\n"
+            "    regexp: ^#?PermitRootLogin\n"
+            "    line: PermitRootLogin no\n"
+        )
+
+        enforced: list[ViolationDict] = [
+            {
+                "rule_id": "L068",
+                "severity": "info",
+                "message": "Avoid lineinfile",
+                "file": "site.yml",
+                "line": 10,
+                "path": tid,
+                "_enforced": True,
+            },
+        ]
+        non_enforced: list[ViolationDict] = [
+            {
+                "rule_id": "L068",
+                "severity": "info",
+                "message": "Avoid lineinfile",
+                "file": "site.yml",
+                "line": 10,
+                "path": tid,
+                "_enforced": False,
+            },
+        ]
+
+        assert filter_noqa_violations(enforced, g) == enforced
+        assert filter_noqa_violations(non_enforced, g) == []
 
     def test_filter_noqa_violations_noop_without_graph(self) -> None:
         """Without a ContentGraph, all violations are retained."""

@@ -97,7 +97,7 @@ message RuleConfig {
   string rule_id = 1;
   Severity severity = 2;       // resolved severity (override > default)
   bool enabled = 3;            // false = skip this rule entirely
-  bool enforced = 4;           // true = ignore inline # apme:ignore
+  bool enforced = 4;           // true = ignore inline # noqa
 }
 
 message ScanOptions {
@@ -117,7 +117,7 @@ The Engine applies rule configuration after validator fan-out:
 
 - Validators run first; the Engine filters disabled rules and applies
   severity overrides to the merged violation set before returning results
-- Rules with `enforced=true` ignore inline `# apme:ignore` annotations — the violation always counts regardless of code-level suppression. This is the compliance lever: an admin can mandate that certain rules (e.g., SEC, policy) cannot be suppressed by developers at the code level
+- Rules with `enforced=true` ignore inline `# noqa` annotations — the violation always counts regardless of code-level suppression. This applies to native graph rules, OPA task-scoped findings, and file findings. This is the compliance lever: an admin can mandate that certain rules (e.g., SEC, policy) cannot be suppressed by developers at the code level
 - Unknown rule IDs in `rule_configs` hard-fail only when the Gateway sends
   a complete catalog (`rule_configs_complete=true`); CLI-only unknown IDs
   produce warnings (see §5)
@@ -224,7 +224,7 @@ Deploying a plugin to one pod means deploying it to all pods. Removing a plugin 
 
 ### Neutral
 
-- Inline acknowledgment (`# apme:ignore`) is unaffected — it's scan-time annotation parsing in the engine, independent of the catalog.
+- Inline acknowledgment (`# noqa`) is unaffected — it's scan-time annotation parsing in the engine, independent of the catalog.
 - Existing scan behavior is unchanged when no overrides are present (all rules enabled at default severity).
 - Plugin `Describe` RPC ([ADR-042](ADR-042-third-party-plugin-services.md)) provides the rule metadata that Engines forward during registration.
 
@@ -288,3 +288,4 @@ Deploying a plugin to one pod means deploying it to all pods. Removing a plugin 
 | 2026-07-08 | Brad Thornton | Accepted — core decision fully implemented |
 | 2026-10-27 | Daniel Danielsson | Documented registration and override behavior for delegated rule aliases |
 | 2026-12-16 | David Danielsson | Documented exact-first family config matching and CLI suppression enforcement precedence for placeholder rules such as SEC:* |
+| 2026-12-19 | David Danielsson | Enforced rules now bypass inline # noqa for native graph, OPA task, and file findings; aligned suppression ordering in the scan pipeline |

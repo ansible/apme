@@ -35,7 +35,12 @@ from apme_engine.daemon.validator_errors import (
 from apme_engine.daemon.violation_convert import violation_proto_to_dict
 from apme_engine.engine.models import ViolationDict
 from apme_engine.graph.content_graph import ContentGraph
-from apme_engine.graph.scanner import filter_noqa_violations, graph_rule_opt_in_from_rule_configs, parse_noqa
+from apme_engine.graph.scanner import (
+    enforced_rule_ids_from_rule_configs,
+    filter_noqa_violations,
+    graph_rule_opt_in_from_rule_configs,
+    parse_noqa,
+)
 from apme_engine.rule_ids import lookup_rule_config, normalize_rule_id
 from apme_engine.runner import run_scan
 from apme_engine.validators.base import ScanContext
@@ -451,6 +456,7 @@ def _validator_request(name: str, request: ValidateRequest) -> ValidateRequest:
         venv_path=request.venv_path,
         dirty_node_ids=request.dirty_node_ids,
         graph_rule_opt_in=request.graph_rule_opt_in,
+        enforced_rule_ids=request.enforced_rule_ids,
     )
     if name in {"native", "ansible", "gitleaks"}:
         selected.files.extend(request.files)
@@ -641,7 +647,7 @@ def _apply_rule_configs(
 
     config_map: dict[str, object] = {}
     for rc in rule_configs:
-        norm = normalize_rule_id(rc.rule_id)  # type: ignore[attr-defined]
+        norm = normalize_rule_id(rc.rule_id).upper()  # type: ignore[attr-defined]
         if norm in config_map:
             logger.warning(
                 "Duplicate normalized rule ID %r in rule_configs — last-wins; "
@@ -651,7 +657,7 @@ def _apply_rule_configs(
         config_map[norm] = rc
     filtered: list[ViolationDict] = []
     for v in violations:
-        rule_id = normalize_rule_id(str(v.get("rule_id", "")))
+        rule_id = normalize_rule_id(str(v.get("rule_id", ""))).upper()
         if rule_id in INFRASTRUCTURE_RULE_IDS:
             filtered.append(v)
             continue
@@ -728,6 +734,7 @@ async def _build_validate_request(
         venv_path=venv_path,
         content_graph_data=content_graph_data,
         graph_rule_opt_in=graph_rule_opt_in_from_rule_configs(rule_configs),
+        enforced_rule_ids=enforced_rule_ids_from_rule_configs(rule_configs),
     )
 
     return validate_request, content_graph_data, content_graph
@@ -1250,6 +1257,13 @@ async def execute_scan(
         progress_callback=progress_callback,
         scan_id=scan_id,
     )
+    violations = _apply_scan_rule_configs(
+        violations,
+        rule_configs,
+        rule_configs_complete,
+        validate_rule_configs,
+        scan_id,
+    )
     before_noqa = len(violations)
     violations = filter_noqa_violations(violations, content_graph if isinstance(content_graph, ContentGraph) else None)
     if len(violations) < before_noqa:
@@ -1260,13 +1274,6 @@ async def execute_scan(
         )
 
     violations = _deduplicate_violations(_sort_violations(violations))
-    violations = _apply_scan_rule_configs(
-        violations,
-        rule_configs,
-        rule_configs_complete,
-        validate_rule_configs,
-        scan_id,
-    )
     violations = _filter_file_noqa(violations)
     _attach_snippets(violations, files)
 

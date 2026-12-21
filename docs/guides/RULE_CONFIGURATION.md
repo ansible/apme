@@ -27,7 +27,7 @@ rules:
 |--------|------|---------|-------------|
 | `enabled` | bool | `true` | Set to `false` to skip this rule |
 | `severity` | string | (rule default) | Override: `info`, `low`, `medium`, `high`, `critical` |
-| `enforced` | bool | `false` | If `true`, bypasses all fingerprint suppression modes from `.apme/suppressions.yml` during CLI suppression processing |
+| `enforced` | bool | `false` | If `true`, bypasses inline `# noqa` comments and all fingerprint suppression modes from `.apme/suppressions.yml` |
 
 Boolean values may be written as YAML booleans or quoted strings (for example `enabled: "false"`).
 
@@ -58,10 +58,10 @@ Findings without a graph node `path`, or on nodes without `yaml_lines`
 (for example some file-level or playbook-scoped hits), are not suppressed
 by `# noqa`.
 
-**Note:** `enforced: true` affects `.apme/suppressions.yml` fingerprint
-suppressions during CLI suppression processing. Inline `# noqa` comments are
-honored at scan time for native and OPA task findings, so this setting does
-not currently override those inline suppressions.
+**Note:** `enforced: true` bypasses both inline `# noqa` comments (for native
+graph, OPA task, and file findings) and `.apme/suppressions.yml` fingerprint
+suppressions. Non-enforced rules still honor inline `# noqa` comments at scan
+time.
 
 Fingerprint suppressions live in `.apme/suppressions.yml`. The CLI can manage
 that file with `apme suppress add`, `apme suppress list`, and
