@@ -55,6 +55,10 @@ published versions stable. Migration callbacks must handle an existing schema
 and a fresh schema already bootstrapped from current SQLAlchemy metadata. Test
 upgrades against representative pre-change PostgreSQL rows.
 
+A pre-ledger schema can lack columns added before the ledger was introduced.
+Repair recorded histories by appending a version with conditional column
+additions rather than editing version 1.
+
 When a repository URL normalization change affects stored values, add a
 migration to recompute them so indexed lookups use the new values immediately.
 Project lookups repair stale rows introduced by writes outside the Gateway
@@ -69,3 +73,4 @@ API.
 | Date | Author | Change |
 |------|--------|--------|
 | 2026-12-01 | APME contributors | Record and implement versioned PostgreSQL upgrades. |
+| 2026-12-19 | Agent | Append version 3 to add missing `projects` SCM columns (F6). |

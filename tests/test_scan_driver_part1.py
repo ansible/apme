@@ -35,6 +35,26 @@ from apme_gateway.scm.redaction import redact_credentials
 from apme_gateway.scm.tokens import select_usable_scm_token
 
 
+@pytest.fixture(autouse=True)  # type: ignore[untyped-decorator]
+def _stub_git_destination(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stub destination policy; dedicated tests cover network validation.
+
+    Most driver tests exercise auth, caching, redaction and process handling.
+    They also patch ``asyncio.get_running_loop`` for executor stubs, which
+    would conflict with real DNS resolution. Destination rejection, private
+    CIDR allowlists and DNS pinning are covered in
+    ``test_scan_driver_destination.py``.
+
+    Args:
+        monkeypatch: Pytest fixture used to replace destination resolution.
+    """
+
+    async def resolve(url: str) -> tuple[str, str]:
+        return url, ""
+
+    monkeypatch.setattr("apme_gateway.scan.driver.resolve_destination", resolve)
+
+
 def _decode_auth_env(env: dict[str, str]) -> str:
     """Decode the ``http.extraHeader`` basic credentials from a git env mapping.
 

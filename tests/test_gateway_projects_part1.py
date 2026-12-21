@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 import pytest
@@ -563,6 +563,237 @@ async def test_update_project_partial_without_repo_url(client: AsyncClient) -> N
     assert body["repo_url"] == "https://github.com/test/repo.git"
 
 
+@pytest.mark.parametrize(  # type: ignore[untyped-decorator]
+    "payload",
+    [
+        {"repo_url": "", "scm_provider": "github"},
+        {"repo_url": "   ", "scm_provider": "github"},
+        {"repo_url": "http://github.com/org/repo.git"},
+        {"repo_url": "ssh://git@github.com/org/repo.git"},
+        {"repo_url": "https://127.0.0.1/org/repo.git"},
+    ],
+)
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
+async def test_update_project_rejects_blank_or_invalid_repo_url(client: AsyncClient, payload: dict[str, str]) -> None:
+    """PATCH rejects blank, non-HTTPS and local repository URLs with 422.
+
+    Args:
+        client: Async HTTPX test client.
+        payload: Invalid repository URL update body.
+    """
+    await _seed_project()
+    resp = await client.patch("/api/v1/projects/proj-1", json=payload)
+    assert resp.status_code == 422
+    async with get_session() as db:
+        proj = await q.resolve_project(db, "proj-1")
+    assert proj is not None
+    assert proj.repo_url == "https://github.com/test/repo.git"
+
+
+@pytest.mark.parametrize(  # type: ignore[untyped-decorator]
+    "repo_url",
+    [
+        "",
+        "   ",
+        "http://github.com/org/repo.git",
+        "ssh://git@github.com/org/repo.git",
+        "file:///tmp/repo.git",
+        "git@github.com:org/repo.git",
+        "https://127.0.0.1/org/repo.git",
+    ],
+)
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
+async def test_create_project_rejects_invalid_repo_url(client: AsyncClient, repo_url: str) -> None:
+    """POST /projects validates repository URL syntax and scheme with 422.
+
+    Args:
+        client: Async HTTPX test client.
+        repo_url: Invalid repository URL.
+    """
+    resp = await client.post(
+        "/api/v1/projects",
+        json={"name": "Invalid URL Project", "repo_url": repo_url},
+    )
+    assert resp.status_code == 422
+
+
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
+async def test_create_project_accepts_self_hosted_https_url(client: AsyncClient) -> None:
+    """Self-hosted HTTPS repositories with an explicit provider remain valid.
+
+    Args:
+        client: Async HTTPX test client.
+    """
+    resp = await client.post(
+        "/api/v1/projects",
+        json={
+            "name": "Self Hosted Project",
+            "repo_url": "https://git.internal.example/team/repo.git",
+            "scm_provider": "gitlab",
+        },
+    )
+    assert resp.status_code == 201
+
+
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
+async def test_patch_project_origin_change_clears_stored_credentials(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Changing repository origin drops old credentials from detail and scans.
+
+    Args:
+        client: Async HTTPX test client.
+        monkeypatch: Isolate the deployment SCM credential.
+    """
+    monkeypatch.setenv("APME_SCM_TOKEN", "")
+    created = await client.post(
+        "/api/v1/projects",
+        json={
+            "name": "Moving Credential Project",
+            "repo_url": "https://github.com/org/old.git",
+            "scm_token": "old-scm-secret",
+            "requirements_token": "old-requirements-secret",
+        },
+    )
+    assert created.status_code == 201
+    assert created.json()["has_scm_token"] is True
+    assert created.json()["has_requirements_token"] is True
+    project_id = created.json()["id"]
+    async with get_session() as db:
+        proj = await q.resolve_project(db, project_id)
+        assert proj is not None
+        proj.last_scanned_commit = "a" * 40
+        await db.commit()
+
+    patched = await client.patch(
+        f"/api/v1/projects/{project_id}",
+        json={"repo_url": "https://gitlab.com/org/new.git"},
+    )
+    assert patched.status_code == 200
+    assert patched.json()["has_scm_token"] is False
+    assert patched.json()["has_requirements_token"] is False
+    async with get_session() as db:
+        proj = await q.resolve_project(db, project_id)
+    assert proj is not None
+    assert proj.repo_url == "https://gitlab.com/org/new.git"
+    assert proj.scm_token is None
+    assert proj.requirements_token is None
+
+    with patch("apme_gateway.scan.driver.fetch_remote_head", new_callable=AsyncMock) as remote_head:
+        detail = await client.get(f"/api/v1/projects/{project_id}")
+    assert detail.status_code == 200
+    remote_head.assert_awaited_once()
+    assert remote_head.await_args is not None
+    assert remote_head.await_args.kwargs["scm_token"] is None
+    assert remote_head.await_args.args[0] == "https://gitlab.com/org/new.git"
+
+    with patch("apme_gateway.api.operation_router._drive_operation", autospec=True) as drive:
+        started = await client.post(f"/api/v1/projects/{project_id}/operation", json={"action": "check"})
+        assert started.status_code == 201
+        operation = get_operation_registry().get(started.json()["operation_id"])
+        assert operation is not None
+        assert operation.grpc_task is not None
+        await operation.grpc_task
+        drive.assert_awaited_once()
+        assert drive.await_args is not None
+        assert drive.await_args.kwargs["scm_token"] is None
+
+
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
+async def test_update_project_origin_check_refreshes_locked_row() -> None:
+    """Origin comparison sees a concurrent move despite a cached session row."""
+    async with get_session() as db:
+        await q.create_project(
+            db,
+            project_id="stale-project",
+            name="Stale Origin Project",
+            repo_url="https://github.com/org/old.git",
+            scm_token="old-scm",
+            requirements_token="old-requirements",
+        )
+        cached = await q.resolve_project(db, "stale-project")
+        assert cached is not None
+        async with get_session() as other:
+            other_proj = await q.resolve_project(other, "stale-project")
+            assert other_proj is not None
+            other_proj.repo_url = "https://gitlab.com/org/new.git"
+            other_proj.normalized_repo_url = normalize_repo_url(other_proj.repo_url)
+            await other.commit()
+        updated = await q.update_project(db, "stale-project", repo_url="https://github.com/org/moved.git")
+        assert updated is not None
+        assert updated.repo_url == "https://github.com/org/moved.git"
+        assert updated.scm_token is None
+        assert updated.requirements_token is None
+
+
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
+async def test_patch_project_origin_change_preserves_explicit_credentials(client: AsyncClient) -> None:
+    """New credentials supplied with a repository move are retained.
+
+    Args:
+        client: Async HTTPX test client.
+    """
+    created = await client.post(
+        "/api/v1/projects",
+        json={
+            "name": "Recredentialed Project",
+            "repo_url": "https://github.com/org/old.git",
+            "scm_token": "old-scm-secret",
+            "requirements_token": "old-requirements-secret",
+        },
+    )
+    assert created.status_code == 201
+    project_id = created.json()["id"]
+    patched = await client.patch(
+        f"/api/v1/projects/{project_id}",
+        json={
+            "repo_url": "https://gitlab.com/org/new.git",
+            "scm_token": "new-scm-secret",
+            "requirements_token": "new-requirements-secret",
+        },
+    )
+    assert patched.status_code == 200
+    assert patched.json()["has_scm_token"] is True
+    assert patched.json()["has_requirements_token"] is True
+    async with get_session() as db:
+        proj = await q.resolve_project(db, project_id)
+    assert proj is not None
+    assert proj.scm_token == "new-scm-secret"
+    assert proj.requirements_token == "new-requirements-secret"
+
+
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
+async def test_patch_project_same_origin_change_preserves_credentials(client: AsyncClient) -> None:
+    """Moving a repository within one origin keeps its origin-scoped tokens.
+
+    Args:
+        client: Async HTTPX test client.
+    """
+    created = await client.post(
+        "/api/v1/projects",
+        json={
+            "name": "Same Origin Move",
+            "repo_url": "https://github.com/org/old.git",
+            "scm_token": "scm-secret",
+            "requirements_token": "requirements-secret",
+        },
+    )
+    assert created.status_code == 201
+    project_id = created.json()["id"]
+    patched = await client.patch(
+        f"/api/v1/projects/{project_id}",
+        json={"repo_url": "https://github.com:443/org/new.git"},
+    )
+    assert patched.status_code == 200
+    assert patched.json()["has_scm_token"] is True
+    assert patched.json()["has_requirements_token"] is True
+    async with get_session() as db:
+        proj = await q.resolve_project(db, project_id)
+    assert proj is not None
+    assert proj.scm_token == "scm-secret"
+    assert proj.requirements_token == "requirements-secret"
+
+
 @pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_update_project_not_found(client: AsyncClient) -> None:
     """PATCH on missing project returns 404.
@@ -717,6 +948,60 @@ async def test_project_trend(client: AsyncClient) -> None:
     data = resp.json()
     assert isinstance(data, list)
     assert len(data) == 1
+
+
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
+async def test_project_trend_uses_latest_scans_and_newest_first_order(client: AsyncClient) -> None:
+    """Project summaries and trend use the most recent scans only.
+
+    Args:
+        client: Async HTTPX test client.
+    """
+    await _seed_project()
+    counts = [5, 10, 20, 30, 40, 35]
+    timestamps = [f"2026-03-{day:02d}T12:00:00Z" for day in range(10, 16)]
+    async with get_session() as db:
+        db.add(Session(session_id="s-trend", project_path="/tmp", first_seen="t0", last_seen="t1"))
+        for idx, (count, timestamp) in enumerate(zip(counts, timestamps, strict=True), start=1):
+            db.add(
+                Scan(
+                    scan_id=f"scan-trend-{idx}",
+                    session_id="s-trend",
+                    project_id="proj-1",
+                    project_path="/tmp/project",
+                    source="gateway",
+                    trigger="ui",
+                    created_at=timestamp,
+                    scan_type="check",
+                    total_violations=count,
+                )
+            )
+        await db.commit()
+
+    listed = await client.get("/api/v1/projects")
+    assert listed.status_code == 200
+    item = listed.json()["items"][0]
+    assert item["last_scanned_at"] == timestamps[-1]
+    assert item["total_violations"] == counts[-1]
+    assert item["violation_trend"] == "improving"
+
+    detail = await client.get("/api/v1/projects/proj-1")
+    assert detail.status_code == 200
+    body = detail.json()
+    assert body["last_scanned_at"] == timestamps[-1]
+    assert body["total_violations"] == counts[-1]
+    assert body["violation_trend"] == "improving"
+    assert body["latest_scan"]["scan_id"] == "scan-trend-6"
+
+    trend = await client.get("/api/v1/projects/proj-1/trend", params={"limit": 3})
+    assert trend.status_code == 200
+    points = trend.json()
+    assert [point["scan_id"] for point in points] == ["scan-trend-6", "scan-trend-5", "scan-trend-4"]
+    assert [point["created_at"] for point in points] == list(reversed(timestamps[-3:]))
+
+    async with get_session() as db:
+        recent = await q.project_trend(db, "proj-1", limit=2)
+    assert [scan.scan_id for scan in recent] == ["scan-trend-6", "scan-trend-5"]
 
 
 @pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]

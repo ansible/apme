@@ -18,7 +18,7 @@
   "dependencies": {
     "@apme/backstage-plugin": "*",
     "@backstage/frontend-plugin-api": "0.18.2",
-    "@backstage/core-plugin-api": "1.12.9",
+    "@backstage/core-plugin-api": "1.13.0",
     "@backstage/ui": "0.17.1",
     "@backstage/core-components": "0.18.13",
     "@backstage/plugin-app-react": "0.2.6",

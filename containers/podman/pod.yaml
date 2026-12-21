@@ -37,6 +37,10 @@ spec:
           value: "127.0.0.1:50059"
         - name: APME_GALAXY_PROXY_URL
           value: "http://127.0.0.1:8765"
+        # Shared admin token for Engine -> proxy /admin/prepare-collections (ADR-048).
+        # Must match the gateway and galaxy-proxy containers below; up.sh supplies it.
+        - name: APME_PROXY_ADMIN_TOKEN
+          value: "${APME_PROXY_ADMIN_TOKEN}"
         - name: APME_REPORTING_ENDPOINT
           value: "127.0.0.1:50060"
         - name: APME_ABBENAY_ADDR
@@ -221,8 +225,8 @@ spec:
         - name: APME_FEEDBACK_GITHUB_TOKEN
           value: "${APME_FEEDBACK_GITHUB_TOKEN}"
         # Shared admin token for Gateway -> proxy /admin/* pushes (ADR-048).
-        # Must match the galaxy-proxy container below; when empty the proxy
-        # stays fail-closed (pushes 403, health reports degraded).
+        # Must match the engine and galaxy-proxy containers; up.sh supplies it
+        # (generating an ephemeral per-run token when unset).
         - name: APME_PROXY_ADMIN_TOKEN
           value: "${APME_PROXY_ADMIN_TOKEN}"
         - name: OTEL_EXPORTER_OTLP_ENDPOINT
@@ -299,7 +303,7 @@ spec:
           value: "1"
         - name: LOG_LEVEL
           value: "INFO"
-        # Must match the gateway container above (ADR-048).
+        # Must match the engine and gateway containers (ADR-048).
         - name: APME_PROXY_ADMIN_TOKEN
           value: "${APME_PROXY_ADMIN_TOKEN}"
         - name: OTEL_EXPORTER_OTLP_ENDPOINT
@@ -313,6 +317,7 @@ spec:
       ports:
         - containerPort: 8765
           hostPort: 8765
+          hostIP: 127.0.0.1
       volumeMounts:
         - name: proxy-cache
           mountPath: /cache

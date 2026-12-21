@@ -284,10 +284,29 @@ def _add_collection_repository(conn: Connection) -> None:
     conn.execute(text("ALTER TABLE scan_collections ADD COLUMN IF NOT EXISTS repository TEXT NOT NULL DEFAULT ''"))
 
 
+def _add_project_scm_columns(conn: Connection) -> None:
+    """Add SCM and last-scanned commit columns missing from legacy ``projects``.
+
+    Args:
+        conn: Database connection for this migration.
+    """
+    insp = inspect(conn)
+    if not insp.has_table("projects"):
+        return
+    existing = {column["name"] for column in insp.get_columns("projects")}
+    if "scm_token" not in existing:
+        conn.execute(text("ALTER TABLE projects ADD COLUMN scm_token TEXT DEFAULT NULL"))
+    if "scm_provider" not in existing:
+        conn.execute(text("ALTER TABLE projects ADD COLUMN scm_provider TEXT DEFAULT NULL"))
+    if "last_scanned_commit" not in existing:
+        conn.execute(text("ALTER TABLE projects ADD COLUMN last_scanned_commit TEXT NOT NULL DEFAULT ''"))
+
+
 # Append new entries in version order. Applied versions are immutable.
 _SCHEMA_MIGRATIONS: tuple[tuple[int, Callable[[Connection], None]], ...] = (
     (1, _upgrade_legacy_schema),
     (2, _add_collection_repository),
+    (3, _add_project_scm_columns),
 )
 
 

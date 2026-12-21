@@ -31,7 +31,9 @@ for dependency repositories. This credential overrides the default for Git
 requirements and does not affect project cloning or pull requests. Remove it to
 return to the default. Credentials are sent only to the project repository's HTTPS
 origin; dependencies on other origins are fetched anonymously. Saved credentials
-are never returned by the API.
+are never returned by the API. Changing a project's repository URL to a different
+HTTPS origin clears stored SCM and Git requirements credentials unless the same
+update supplies new ones; same-origin repository moves keep them.
 
 The Gateway fetches declared dependencies before checks and remediation. Engine
 packages Git collections as local wheels and installs them in the same session
@@ -65,8 +67,9 @@ when operating this feature.
 Disk cleanup follow-up: [ansible/apme#878](https://github.com/ansible/apme/issues/878).
 
 Git requirement fetching uses the safeguards from [PR #886](https://github.com/ansible/apme/pull/886).
-The local Podman pod provisions the bounded `APME_GIT_FETCH_ROOT` mount. For
-other deployments, configure that mount before enabling the feature; with the
+The local Podman pod and the bootc Gateway Quadlet provision the bounded
+`APME_GIT_FETCH_ROOT` mount. For other deployments, configure that mount before
+enabling the feature; with the
 Kubernetes operator, set `spec.storage.gitFetchClaimName` on the `Apme`
 resource to an existing claim backed by a dedicated, writable tmpfs with
 kernel-enforced limits of at most 512 MiB and 65,536 inodes. A generic
