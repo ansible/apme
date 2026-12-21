@@ -215,11 +215,12 @@ def _sanitize_project(record: Any) -> Any:
 def _sanitize_galaxy_servers(payload: Any) -> Any:
     """Return Galaxy server records with credentials stripped from their URLs.
 
-    The Gateway validates ``url`` against embedded userinfo only from
-    596ff16 onward and stores ``auth_url`` exactly as submitted — OIDC
-    token endpoints frequently embed ``client_id:client_secret`` — so rows
-    saved by older builds can carry credentials in either field. Both are
-    stripped on the way out; those secrets must not reach the MCP host.
+    The Gateway validates both ``url`` and ``auth_url`` against embedded
+    userinfo now, but older builds stored ``auth_url`` exactly as submitted
+    — OIDC token endpoints historically embedded ``client_id:client_secret``
+    — so rows saved by older builds can still carry credentials in either
+    field. Both are stripped on the way out; those secrets must not reach
+    the MCP host.
 
     Args:
         payload: Decoded list of Galaxy server records, a single record, or

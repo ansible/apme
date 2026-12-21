@@ -96,6 +96,57 @@ async def test_create_galaxy_server_no_token(client: AsyncClient) -> None:
     assert resp.json()["has_token"] is False
 
 
+@pytest.mark.parametrize(
+    "auth_url",
+    [
+        "http://sso.example.com/auth",
+        "ftp://sso.example.com/auth",
+        "https://localhost/auth",
+        "https://127.0.0.1:9999/auth",
+        "https://[::1]/auth",
+        "https://169.254.169.254/latest/meta-data",
+        "https://169.254.10.20/auth",
+        "https://user:secret@sso.example.com/auth",
+        "not-a-url",
+    ],
+)  # type: ignore[untyped-decorator]
+async def test_create_galaxy_server_rejects_unsafe_auth_url(client: AsyncClient, auth_url: str) -> None:
+    """POST /settings/galaxy-servers applies the URL safety gate to auth_url.
+
+    Args:
+        client: Async HTTP test client.
+        auth_url: Unsafe Galaxy auth URL under test.
+    """
+    resp = await client.post(
+        "/api/v1/settings/galaxy-servers",
+        json={
+            "name": "hub",
+            "url": "https://hub.example.com/api/",
+            "auth_url": auth_url,
+        },
+    )
+    assert resp.status_code == 422
+    assert (await client.get("/api/v1/settings/galaxy-servers")).json() == []
+
+
+async def test_create_galaxy_server_allows_empty_auth_url(client: AsyncClient) -> None:
+    """POST /settings/galaxy-servers accepts an empty auth_url.
+
+    Args:
+        client: Async HTTP test client.
+    """
+    resp = await client.post(
+        "/api/v1/settings/galaxy-servers",
+        json={
+            "name": "hub",
+            "url": "https://hub.example.com/api/",
+            "auth_url": "",
+        },
+    )
+    assert resp.status_code == 201
+    assert resp.json()["auth_url"] == ""
+
+
 async def test_create_galaxy_server_duplicate_name(client: AsyncClient) -> None:
     """POST /settings/galaxy-servers returns 409 on duplicate name.
 
@@ -185,6 +236,64 @@ async def test_update_galaxy_server(client: AsyncClient) -> None:
     assert data["url"] == "https://new.example.com/"
     assert data["has_token"] is True
     assert data["name"] == "hub"
+
+
+@pytest.mark.parametrize(
+    "auth_url",
+    [
+        "http://127.0.0.1:9999/auth",
+        "https://169.254.169.254/latest/meta-data",
+        "https://user:secret@sso.example.com/auth",
+    ],
+)  # type: ignore[untyped-decorator]
+async def test_update_galaxy_server_rejects_unsafe_auth_url(client: AsyncClient, auth_url: str) -> None:
+    """PATCH /settings/galaxy-servers rejects unsafe auth_url updates.
+
+    Args:
+        client: Async HTTP test client.
+        auth_url: Unsafe Galaxy auth URL under test.
+    """
+    create_resp = await client.post(
+        "/api/v1/settings/galaxy-servers",
+        json={
+            "name": "hub",
+            "url": "https://hub.example.com/api/",
+            "auth_url": "https://sso.example.com/auth",
+        },
+    )
+    server_id = create_resp.json()["id"]
+    resp = await client.patch(
+        f"/api/v1/settings/galaxy-servers/{server_id}",
+        json={"auth_url": auth_url},
+    )
+    assert resp.status_code == 422
+    fetched = await client.get(f"/api/v1/settings/galaxy-servers/{server_id}")
+    assert fetched.json()["auth_url"] == "https://sso.example.com/auth"
+
+
+async def test_update_galaxy_server_accepts_valid_and_empty_auth_url(client: AsyncClient) -> None:
+    """PATCH /settings/galaxy-servers accepts valid HTTPS and empty auth_url values.
+
+    Args:
+        client: Async HTTP test client.
+    """
+    create_resp = await client.post(
+        "/api/v1/settings/galaxy-servers",
+        json={"name": "hub", "url": "https://hub.example.com/api/"},
+    )
+    server_id = create_resp.json()["id"]
+    updated = await client.patch(
+        f"/api/v1/settings/galaxy-servers/{server_id}",
+        json={"auth_url": "https://sso.example.com/auth"},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["auth_url"] == "https://sso.example.com/auth"
+    cleared = await client.patch(
+        f"/api/v1/settings/galaxy-servers/{server_id}",
+        json={"auth_url": ""},
+    )
+    assert cleared.status_code == 200
+    assert cleared.json()["auth_url"] == ""
 
 
 async def test_update_galaxy_server_not_found(client: AsyncClient) -> None:

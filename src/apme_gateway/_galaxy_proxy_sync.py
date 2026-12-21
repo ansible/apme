@@ -20,6 +20,8 @@ import logging
 import os
 import time
 
+from apme_gateway.api.schemas import _require_https_galaxy_url
+
 logger = logging.getLogger(__name__)
 
 _PROXY_URL_ENV = "APME_GALAXY_PROXY_URL"
@@ -158,18 +160,31 @@ async def push_galaxy_config(*, periodic: bool = False) -> bool:
         _record_push_result(ok=False, error=f"db load failed: {type(exc).__name__}: {exc}"[:200])
         return False
 
-    payload = {
-        "servers": [
+    payload_servers: list[dict[str, object]] = []
+    for s in servers:
+        auth_url = s.auth_url or ""
+        if auth_url.strip():
+            try:
+                _require_https_galaxy_url(auth_url, allow_empty=True)
+            except ValueError as exc:
+                log = logger.debug if periodic and _last_push_ok is True else logger.warning
+                log(
+                    "Omitting unsafe legacy auth_url for Galaxy server %r from proxy sync; "
+                    "update or delete the row via /api/v1/settings/galaxy-servers: %s",
+                    s.name,
+                    exc,
+                )
+                auth_url = ""
+        payload_servers.append(
             {
                 "name": s.name,
                 "url": s.url,
                 "token": s.token or "",
-                "auth_url": s.auth_url or "",
+                "auth_url": auth_url,
                 "validate_certs": s.validate_certs,
             }
-            for s in servers
-        ],
-    }
+        )
+    payload = {"servers": payload_servers}
 
     url = _proxy_base_url().rstrip("/") + "/admin/galaxy-config"
     try:

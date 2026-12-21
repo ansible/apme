@@ -88,3 +88,29 @@ def test_parser_error_rejection_omits_raw_url(url: str) -> None:
     assert "user:pa ss" not in message
     assert "hunter2" not in message
     assert "galaxy.example.com" not in message
+
+
+@pytest.mark.parametrize("auth_url", ["", "   "])
+def test_auth_url_empty_values_allowed(auth_url: str) -> None:
+    assert _require_https_galaxy_url(auth_url, allow_empty=True) == auth_url
+
+
+@pytest.mark.parametrize(
+    "auth_url",
+    [
+        "http://sso.example.com/auth",
+        "https://localhost/auth",
+        "https://127.0.0.1/auth",
+        "https://169.254.169.254/latest/meta-data",
+        "https://user:secret@sso.example.com/auth",
+        "not-a-url",
+    ],
+)
+def test_auth_url_rejections_match_url_policy(auth_url: str) -> None:
+    with pytest.raises(ValueError):
+        _require_https_galaxy_url(auth_url, allow_empty=True)
+
+
+def test_valid_https_auth_url_passes_through_unchanged() -> None:
+    auth_url = "https://sso.example.com/auth"
+    assert _require_https_galaxy_url(auth_url, allow_empty=True) == auth_url
