@@ -4,16 +4,15 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import ipaddress
 import os
 import re
 import signal
-import socket
 import tempfile
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
-from urllib.parse import urlsplit, urlunsplit
+
+from apme_gateway.scm.destination import resolve_destination
 
 _MAX_STORAGE = 512 * 1024 * 1024
 _MAX_INODES = 65536
@@ -136,68 +135,10 @@ async def _destination(url: str) -> tuple[str, str]:
         ValueError: URL, policy or network destination is disallowed.
         RuntimeError: Hostname resolution failed.
     """
-    parsed = urlsplit(url)
-    if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.fragment:
-        raise ValueError("Git fetch requires an HTTPS URL without embedded credentials or fragments")
-    if "%" in parsed.hostname:
-        raise ValueError("Scoped Git addresses are not allowed")
-    literal = False
     try:
-        host = str(ipaddress.ip_address(parsed.hostname))
-        literal = True
-    except ValueError:
-        host = parsed.hostname.encode("idna").decode("ascii").lower()
-    port = parsed.port or 443
-    if not 0 < port < 65536:
-        raise ValueError("Invalid Git HTTPS port")
-    try:
-        networks = [
-            ipaddress.ip_network(c.strip())
-            for c in os.environ.get("APME_GIT_PRIVATE_CIDRS", "").split(",")
-            if c.strip()
-        ]
-    except ValueError:
-        raise ValueError("Invalid APME_GIT_PRIVATE_CIDRS setting") from None
-    if literal:
-        resolved = [host]
-    else:
-        try:
-            answers = await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
-        except OSError:
-            raise RuntimeError("Git hostname resolution failed") from None
-        resolved = [str(answer[4][0]) for answer in answers]
-    if not resolved:
-        raise ValueError("Git hostname has no usable addresses")
-    addresses = []
-    for resolved_address in resolved:
-        address = ipaddress.ip_address(resolved_address)
-        if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
-            address = address.ipv4_mapped
-        # Translation gateways can turn a globally routed IPv6 address into a
-        # restricted IPv4 target. Reject standard translation/tunnel ranges.
-        if isinstance(address, ipaddress.IPv6Address) and any(
-            address in ipaddress.ip_network(prefix)
-            for prefix in (
-                "64:ff9b::/96",
-                "64:ff9b:1::/48",
-                "2002::/16",
-                "2001::/32",
-            )
-        ):
-            raise ValueError("Git translation and tunnel destinations are restricted")
-        prohibited = address.is_loopback or address.is_link_local or address.is_multicast or address.is_unspecified
-        site_local = isinstance(address, ipaddress.IPv6Address) and address.is_site_local
-        if prohibited or not (
-            (address.is_global and not site_local) or any(address in network for network in networks)
-        ):
-            raise ValueError("Git destination is restricted by deployment network policy")
-        addresses.append(address)
-    address_text = ",".join(f"[{a}]" if a.version == 6 else str(a) for a in dict.fromkeys(addresses))
-    authority = f"[{host}]" if ":" in host else host
-    canonical = urlunsplit(("https", f"{authority}:{port}", parsed.path, parsed.query, ""))
-    # Numeric URLs already select their connection address. Older libcurl builds
-    # cannot parse an IPv6 host in a resolve entry, even when Git supports the key.
-    return canonical, "" if literal else f"{authority}:{port}:{address_text}"
+        return await resolve_destination(url)
+    except (ValueError, RuntimeError):
+        raise
 
 
 async def _spawn(
@@ -383,6 +324,28 @@ async def _drain(task: asyncio.Task[None]) -> bool:
     return canceled
 
 
+async def ensure_git_curlopt_resolve_supported(env: dict[str, str]) -> None:
+    """Fail closed unless Git advertises ``http.curloptResolve`` support.
+
+    Args:
+        env: Sanitized Git subprocess environment.
+
+    Raises:
+        RuntimeError: The capability probe failed, timed out, or Git lacks the key.
+        asyncio.CancelledError: Caller canceled after probe cleanup.
+    """
+    support = await _spawn(["git", "help", "--config"], env, stdout=asyncio.subprocess.PIPE)
+    try:
+        output, _ = await asyncio.wait_for(support.communicate(), 10)
+    except TimeoutError:
+        raise RuntimeError("Git capability probe timed out") from None
+    finally:
+        if support.returncode is None and await _drain(asyncio.create_task(_terminate(support))):
+            raise asyncio.CancelledError
+    if support.returncode or b"http.curloptResolve\n" not in output:
+        raise RuntimeError("Git must support http.curloptResolve for destination enforcement")
+
+
 @asynccontextmanager
 async def git_snapshot(
     url: str,
@@ -426,16 +389,7 @@ async def git_snapshot(
     env.update(
         GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL="/dev/null", GIT_TERMINAL_PROMPT="0", GIT_ASKPASS="/bin/false"
     )
-    support = await _spawn(["git", "help", "--config"], env, stdout=asyncio.subprocess.PIPE)
-    try:
-        output, _ = await asyncio.wait_for(support.communicate(), 10)
-    except TimeoutError:
-        raise RuntimeError("Git capability probe timed out") from None
-    finally:
-        if support.returncode is None and await _drain(asyncio.create_task(_terminate(support))):
-            raise asyncio.CancelledError
-    if support.returncode or b"http.curloptResolve\n" not in output:
-        raise RuntimeError("Git must support http.curloptResolve for destination enforcement")
+    await ensure_git_curlopt_resolve_supported(env)
     # Create relative to an open, revalidated mount, not its replaceable name.
     # /proc/self/fd resolves the held mount in both Python and Git children.
     creation = asyncio.create_task(asyncio.to_thread(_create_checkout))

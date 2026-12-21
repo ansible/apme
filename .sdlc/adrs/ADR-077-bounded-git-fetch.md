@@ -57,8 +57,10 @@ The Gateway needs a Linux tmpfs mount provisioned by its deployment owner and a
 Git build supporting `http.curloptResolve`. Missing enforcement fails closed.
 Deployments must budget memory and storage for concurrent fetches; one operation
 may fill the shared quota and cause another to fail. No new backend service or
-engine outbound connection is introduced. Existing project clone operations are
-not changed by this prerequisite; PR #879 consumes the helper for requirements.
+engine outbound connection is introduced. Git requirements consume the snapshot
+helper; project clone and `ls-remote` operations also use the shared destination
+validation and DNS pinning with redirects and proxies disabled, while retaining
+their existing clone temp-directory lifecycle.
 
 ## References
 
@@ -75,3 +77,5 @@ not changed by this prerequisite; PR #879 consumes the helper for requirements.
 | 2026-11-16 | Added Gateway-local fetch boundary and operator requirements. |
 | 2026-11-16 | Addressed review: translated-address policy, held mount descriptors, process-creation cancellation, bounded diagnostics and mandatory production-path quota CI. |
 | 2026-11-16 | Final review: fail closed on absent/malformed mount identity and drain buffered diagnostics through bounded EOF cleanup. |
+| 2026-12-19 | Share destination validation and DNS pinning with project clone and `ls-remote` Git operations. |
+| 2026-12-19 | bootc Gateway Quadlet provisions the bounded `/run/apme-git` tmpfs and sets `APME_GIT_FETCH_ROOT`. |

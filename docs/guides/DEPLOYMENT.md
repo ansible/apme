@@ -104,6 +104,13 @@ tox -e up
 
 This runs `podman play kube containers/podman/pod.yaml`, which starts the pod `apme-pod` with thirteen service containers (Engine, Native, OPA, Ansible, Gitleaks, Collection Health, Dep Audit, Galaxy Proxy, PostgreSQL, Gateway, UI, Abbenay, OTel Collector). The `up.sh` script sources `containers/abbenay/.env` to inject LLM API keys into the Abbenay container. A sessions directory is created for session-scoped venvs.
 
+`up.sh` also injects the same `APME_PROXY_ADMIN_TOKEN` into Engine,
+Gateway, and Galaxy Proxy. A host-supplied token is preserved; when it is
+unset or blank, `up.sh` generates a random ephemeral token for that pod run
+(the token is not printed). Set `APME_PROXY_ADMIN_TOKEN` before
+`tox -e up` to use a stable operator-managed value. Podman publishes Galaxy
+Proxy port 8765 on host loopback only (`hostIP: 127.0.0.1`).
+
 ### Run CLI commands
 
 ```bash
@@ -154,6 +161,7 @@ Proxy, Gateway HTTP, Gateway Reporting gRPC) plus optional validators
 | `COLLECTION_HEALTH_GRPC_ADDRESS` | — | Collection Health validator address (e.g., `127.0.0.1:50058`) |
 | `DEP_AUDIT_GRPC_ADDRESS` | — | Dep Audit validator address (e.g., `127.0.0.1:50059`) |
 | `APME_REPORTING_ENDPOINT` | — | Gateway gRPC Reporting address (e.g., `127.0.0.1:50060`). Events are pushed after each check or remediate run. |
+| `APME_PROXY_ADMIN_TOKEN` | — | Shared admin token sent to Galaxy Proxy `/admin/prepare-collections`. Must match the Gateway and Galaxy Proxy values. In the Podman pod, `up.sh` supplies it to all three containers. |
 | `APME_ABBENAY_ADDR` | — | Abbenay AI daemon address. Podman default is `unix:///tmp/abbenay-run/abbenay/daemon.sock` (required when a consumer token is set; `abbenay-client` ≥ 2026.8.7 rejects tokens on plaintext TCP). Also accepts `host:port`. |
 | `APME_ABBENAY_TOKEN` | — | Consumer token for Abbenay authentication. Must match a token in Abbenay's `config.yaml`. |
 | `APME_AI_MODEL` | — | Default AI model ID (e.g., `anthropic/claude-sonnet-4`). Overridden by UI Settings or CLI `--model`. |
@@ -245,7 +253,9 @@ a mixed scan must serve wheel URLs from its own origin without redirects or
 signed query strings.
 
 The engine, Gateway, and proxy share `APME_PROXY_ADMIN_TOKEN`; deployment
-configuration injects the same secret into each container. Downloads verify TLS certificates by default.
+configuration injects the same secret into each container. In the Podman pod,
+`up.sh` preserves a host-supplied value and otherwise generates a random
+ephemeral token per run. Downloads verify TLS certificates by default.
 Galaxy server creation/update accepts `validate_certs: true`, `false`, or
 `null` (inherit the deployment default). Gateway persists and forwards this
 setting to the proxy and scan metadata. Explicit per-server policy takes
@@ -273,7 +283,7 @@ collections continue to abort scans; no implicit public Galaxy fallback is added
 | `APME_GATEWAY_GRPC_LISTEN` | `0.0.0.0:50060` | gRPC Reporting service listen address |
 | `APME_GATEWAY_HTTP_HOST` | `0.0.0.0` | REST API bind host |
 | `APME_GATEWAY_HTTP_PORT` | `8080` | REST API bind port |
-| `APME_GIT_FETCH_ROOT` | `/run/apme-git` in the Podman pod | Gateway Git dependency checkout directory. The reference Podman configuration mounts a private tmpfs with limits of 512 MiB and 8192 inodes. See [Git fetch safeguards](SAFE_GIT_FETCH.md) for other deployments. |
+| `APME_GIT_FETCH_ROOT` | `/run/apme-git` in the Podman pod and bootc Gateway | Gateway Git dependency checkout directory. The reference Podman and bootc configurations mount a private tmpfs with limits of 512 MiB and 8192 inodes. See [Git fetch safeguards](SAFE_GIT_FETCH.md) for other deployments. |
 
 #### Abbenay AI
 
@@ -473,7 +483,7 @@ See [PODMAN_OPA_ISSUES.md](PODMAN_OPA_ISSUES.md) for common Podman rootless issu
 | 50060 | Gateway (gRPC) | `APME_GATEWAY_GRPC_LISTEN` |
 | 8080 | Gateway (HTTP) | `APME_GATEWAY_HTTP_PORT` |
 | 8081 | UI (RHDH Local Backstage host) | — |
-| 8765 | Galaxy Proxy | `APME_GALAXY_PROXY_URL` |
+| 8765 | Galaxy Proxy (Podman `hostPort`, `hostIP: 127.0.0.1`) | `APME_GALAXY_PROXY_URL` |
 | 8787 | Abbenay HTTP admin UI (Podman `hostPort`, `hostIP: 127.0.0.1`) | `--host 0.0.0.0 --port` |
 
 ## Related Documents
@@ -499,7 +509,14 @@ on first boot. Systemd manages automatic startup and lifecycle.
 - Systemd quadlet files for each service (automatic restart, dependency ordering)
 - Atomic upgrades with automatic rollback on failure (`bootc switch`)
 - Persistent storage at `/var/lib/apme/`
-- Firewall rules expose only ports 8080 (REST), 8081 (UI), 50051 (gRPC)
+- Firewall rules open only the UI port 8081; Gateway REST (8080) and Engine
+  gRPC (50051) publish on host loopback only because neither has application
+  authentication (ADR-048, ADR-070, #664). Use an SSH tunnel or an
+  authenticating host-local reverse proxy to reach them. The public UI on
+  port 8081 proxies `/api/v1` to the Gateway with guest sign-in, so restrict
+  port 8081 to trusted networks or place it behind an authenticating proxy.
+- Gateway Git dependency fetches use a private 512 MiB / 8192-inode tmpfs at
+  `/run/apme-git` provisioned by the Gateway Quadlet (ADR-077)
 
 ### Quick start
 

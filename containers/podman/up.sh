@@ -466,6 +466,38 @@ APME_FEEDBACK_ENABLED="${APME_FEEDBACK_ENABLED:-true}"
 APME_FEEDBACK_GITHUB_REPO="${APME_FEEDBACK_GITHUB_REPO:-}"
 APME_FEEDBACK_GITHUB_TOKEN="${APME_FEEDBACK_GITHUB_TOKEN:-}"
 
+# Resolve the shared Galaxy Proxy admin token (ADR-048). Preserve an
+# operator-supplied value; otherwise generate an ephemeral per-run token so
+# local `tox -e up` stays authenticated without extra setup. The token is
+# injected into Engine, Gateway, and Galaxy Proxy via envsubst and is never
+# printed.
+_resolve_proxy_admin_token() {
+  local token="${APME_PROXY_ADMIN_TOKEN:-}"
+  if ! command -v python3 >/dev/null 2>&1; then
+    echo "ERROR: python3 is required to resolve APME_PROXY_ADMIN_TOKEN" >&2
+    return 1
+  fi
+  if [[ -z "${token//[[:space:]]/}" ]]; then
+    token=$(python3 -c 'import secrets; print(secrets.token_hex(32))')
+    echo "APME_PROXY_ADMIN_TOKEN is unset; generated an ephemeral token for this pod run" >&2
+  else
+    if ! python3 - "$token" <<'PY'
+import sys
+
+token = sys.argv[1]
+if any(not (0x20 <= ord(character) <= 0x7E) or character in '"\\' for character in token):
+    raise SystemExit(1)
+PY
+    then
+      echo "ERROR: APME_PROXY_ADMIN_TOKEN must be printable single-line ASCII without double quotes or backslashes" >&2
+      return 1
+    fi
+  fi
+  printf '%s\n' "$token"
+}
+APME_PROXY_ADMIN_TOKEN=$(_resolve_proxy_admin_token)
+export APME_PROXY_ADMIN_TOKEN
+
 # Select the host-side port for the local Abbenay UI. Abbenay itself continues
 # to listen on 8787 inside the shared pod network namespace; only the host
 # mapping changes when the preferred port is already occupied.
@@ -566,7 +598,7 @@ fi
 export OPENROUTER_API_KEY VERTEX_ANTHROPIC_API_KEY APME_AI_MODEL APME_ROOT="$ROOT"
 export APME_FEEDBACK_ENABLED APME_FEEDBACK_GITHUB_REPO APME_FEEDBACK_GITHUB_TOKEN
 
-POD_YAML=$(envsubst '$OPENROUTER_API_KEY $VERTEX_ANTHROPIC_API_KEY $APME_AI_MODEL $APME_ROOT $APME_FEEDBACK_ENABLED $APME_FEEDBACK_GITHUB_REPO $APME_FEEDBACK_GITHUB_TOKEN $ABBENAY_CORS_ORIGINS' \
+POD_YAML=$(envsubst '$OPENROUTER_API_KEY $VERTEX_ANTHROPIC_API_KEY $APME_AI_MODEL $APME_ROOT $APME_FEEDBACK_ENABLED $APME_FEEDBACK_GITHUB_REPO $APME_FEEDBACK_GITHUB_TOKEN $APME_PROXY_ADMIN_TOKEN $ABBENAY_CORS_ORIGINS' \
   < containers/podman/pod.yaml)
 
 # Keep the in-pod Abbenay port at 8787 and change only its localhost hostPort.

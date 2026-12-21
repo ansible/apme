@@ -43,8 +43,10 @@ from apme_gateway.scan.operator_queue import (
 from apme_gateway.scan.operator_queue import (
     _drain_queue as _drain_queue,  # noqa: F401 -- re-exported (tests import from driver)
 )
+from apme_gateway.scm.destination import resolve_destination
 from apme_gateway.scm.redaction import redact_credentials as _redact_credentials
 from apme_gateway.scm.repo_url import normalize_repo_url
+from apme_gateway.scm.safe_fetch import ensure_git_curlopt_resolve_supported
 from apme_gateway.scm.tokens import usable_scm_token
 
 logger = logging.getLogger(__name__)
@@ -395,6 +397,57 @@ def _merge_git_config_env(base: dict[str, str], extra_pairs: list[tuple[str, str
     return merged
 
 
+def _sanitize_git_destination_env(base: dict[str, str]) -> dict[str, str]:
+    """Strip ambient Git config and transport overrides from a destination-checked env.
+
+    Args:
+        base: Environment mapping built for Git subprocesses.
+
+    Returns:
+        Sanitized environment retaining only the deployment CA trust setting.
+    """
+    env = {
+        key: value
+        for key, value in base.items()
+        if not key.startswith("GIT_") and not key.lower().endswith("_proxy") and key != "SSH_ASKPASS"
+    }
+    ca = base.get("GIT_SSL_CAINFO")
+    if ca:
+        env["GIT_SSL_CAINFO"] = ca
+    env.update(
+        GIT_CONFIG_NOSYSTEM="1",
+        GIT_CONFIG_GLOBAL="/dev/null",
+        GIT_TERMINAL_PROMPT="0",
+        GIT_ASKPASS="/bin/false",
+    )
+    return env
+
+
+def _apply_git_destination_policy(env: dict[str, str], resolve: str) -> dict[str, str]:
+    """Pin the validated Git destination and disable proxies and redirects.
+
+    Inherited ``GIT_*`` configuration, proxies and helpers are removed first so
+    ambient ``url.<base>.insteadOf`` rules cannot rewrite the validated URL past
+    the destination pin. Only the deployment CA setting is retained.
+
+    Args:
+        env: Base git subprocess environment.
+        resolve: libcurl resolve entry from :func:`resolve_destination`.
+
+    Returns:
+        Environment with destination policy config merged.
+    """
+    pairs = [
+        ("http.followRedirects", "false"),
+        ("http.proxy", ""),
+        ("protocol.allow", "never"),
+        ("protocol.https.allow", "always"),
+    ]
+    if resolve:
+        pairs.append(("http.curloptResolve", resolve))
+    return _merge_git_config_env(_sanitize_git_destination_env(env), pairs)
+
+
 def _git_auth_env(
     repo_url: str,
     token: str,
@@ -521,9 +574,11 @@ async def fetch_remote_head(
     """Query the remote for the HEAD commit SHA of *branch* without cloning.
 
     Uses ``git ls-remote`` which only contacts the server for ref advertisement.
-    Hits are cached for 60 seconds per (repo_url, branch, credential); misses
-    are cached for 10 seconds so a flapping SCM does not cause a subprocess
-    per poll while still recovering quickly.
+    The destination is validated and DNS-pinned with the shared Git network
+    policy before any subprocess starts. Hits are cached for 60 seconds per
+    (repo_url, branch, credential); misses are cached for 10 seconds so a
+    flapping SCM does not cause a subprocess per poll while still recovering
+    quickly.
 
     Args:
         repo_url: HTTPS clone URL.
@@ -532,7 +587,8 @@ async def fetch_remote_head(
         scm_provider: Optional explicit SCM provider for auth username selection.
 
     Returns:
-        40-char hex SHA, or ``None`` if the lookup fails.
+        40-char hex SHA, or ``None`` if the lookup fails, the destination
+        policy rejects the repository, or Git lacks ``http.curloptResolve``.
     """
     scm_token = usable_scm_token(scm_token)
     url_userpass = _url_embedded_userpass(repo_url) if not scm_token else None
@@ -560,9 +616,20 @@ async def fetch_remote_head(
     if neg_ts is not None and (now - neg_ts) < _REMOTE_HEAD_NEG_TTL:
         return None
 
+    try:
+        repo_url, resolve = await resolve_destination(repo_url)
+    except (ValueError, RuntimeError):
+        logger.debug("ls-remote destination rejected for %s branch %s", repo_url, branch, exc_info=True)
+        return None
     # Pass the token via a per-origin http.extraHeader env entry so it never
-    # appears in argv; pre-existing GIT_CONFIG_* entries are preserved.
-    env = _git_subprocess_env()
+    # appears in argv; pin the approved address and disable proxies/redirects.
+    env = _apply_git_destination_policy(_git_subprocess_env(), resolve)
+    if resolve:
+        try:
+            await ensure_git_curlopt_resolve_supported(env)
+        except RuntimeError:
+            logger.debug("ls-remote destination pin unsupported for %s branch %s", repo_url, branch, exc_info=True)
+            return None
     try:
         env = _apply_git_auth_env(
             env,
@@ -641,8 +708,10 @@ async def clone_repo(
 ) -> None:
     """Shallow-clone an SCM repo into *dest*.
 
-    Only ``https://`` URLs are permitted to prevent SSRF via ``file://``,
-    ``ssh://``, or other git transports.
+    Only ``https://`` URLs whose resolved destination satisfies the shared Git
+    network policy are permitted. DNS answers are pinned for the connection
+    and redirects/proxies are disabled to prevent SSRF via transports,
+    alternate resolutions, or redirects.
 
     Args:
         repo_url: HTTPS clone URL.
@@ -652,9 +721,10 @@ async def clone_repo(
         scm_provider: Optional explicit SCM provider for auth username selection.
 
     Raises:
-        ValueError: If *repo_url* uses a disallowed scheme or *branch* is
-            not a valid git ref name.
-        RuntimeError: If ``git clone`` fails or times out.
+        ValueError: If *repo_url* uses a disallowed scheme or destination, or
+            *branch* is not a valid git ref name.
+        RuntimeError: If ``git clone`` fails, times out, host resolution fails,
+            or Git lacks ``http.curloptResolve`` support.
     """
     scm_token = usable_scm_token(scm_token)
     url_userpass = _url_embedded_userpass(repo_url) if not scm_token else None
@@ -678,9 +748,12 @@ async def clone_repo(
         msg = f"Invalid branch name: {branch[:60]}: {exc}"
         raise ValueError(msg) from exc
 
+    repo_url, resolve = await resolve_destination(repo_url)
     # Pass the token via a per-origin http.extraHeader env entry so it never
-    # appears in argv; pre-existing GIT_CONFIG_* entries are preserved.
-    env = _git_subprocess_env()
+    # appears in argv; pin the approved address and disable proxies/redirects.
+    env = _apply_git_destination_policy(_git_subprocess_env(), resolve)
+    if resolve:
+        await ensure_git_curlopt_resolve_supported(env)
     try:
         env = _apply_git_auth_env(
             env,
