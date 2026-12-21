@@ -14,7 +14,9 @@ violations contains v if {
 risky_file_permissions(tree, node) := v if {
 	node.type == "taskcall"
 	file_permission_modules[node.module]
-	object.get(object.get(node, "module_options", {}), "mode", null) == null
+	options := object.get(node, "module_options", {})
+	object.get(options, "mode", null) == null
+	not removes_file(node.module, options)
 	count(node.line) > 0
 	v := {
 		"rule_id": "L021",
@@ -25,4 +27,10 @@ risky_file_permissions(tree, node) := v if {
 		"path": node.key,
 		"scope": "task",
 	}
+}
+
+# Ansible's file module ignores mode when removing a filesystem entry.
+removes_file(module, options) if {
+	module in {"file", "ansible.builtin.file", "ansible.legacy.file"}
+	object.get(options, "state", null) == "absent"
 }

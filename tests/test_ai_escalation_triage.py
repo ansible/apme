@@ -89,15 +89,16 @@ def test_ai_triage_candidates_use_current_yaml_not_scan_baseline() -> None:
 
 
 def test_decline_skipped_ai_escalation_keeps_allow_list_open() -> None:
-    """Skipped AI-candidates become sticky declined; Included stay open.
+    """Skipped candidates stay out of AI and appear in the final report.
 
     Returns:
         None.
     """
-    from apme_engine.daemon.engine_server import _decline_skipped_ai_escalation
+    from apme_engine.daemon.engine_server import EngineServicer, _decline_skipped_ai_escalation
     from apme_engine.daemon.session import SessionState
-    from apme_engine.engine.models import RemediationClass, ViolationDict
+    from apme_engine.engine.models import RemediationClass, RemediationResolution, ViolationDict
     from apme_engine.graph.content_graph import ContentGraph, ContentNode, NodeIdentity, NodeType
+    from apme_engine.remediation.graph_engine import GraphFixReport
 
     graph = ContentGraph()
     for path in ("a::0", "b::1"):
@@ -152,6 +153,105 @@ def test_decline_skipped_ai_escalation_keeps_allow_list_open() -> None:
         1,
     )
     assert "b::1" not in {str(v.get("path")) for v in graph.query_violations(status="open")}
+
+    servicer = EngineServicer()
+    report = GraphFixReport(remaining_violations=graph.query_violations(status="open"))
+    remaining = servicer._finalize_ai_gate_report(session, graph, report)
+    by_path = {v["path"]: v for v in remaining}
+    assert len(remaining) == 2
+    assert by_path["a::0"]["remediation_class"] == RemediationClass.AI_CANDIDATE
+    assert by_path["b::1"]["remediation_class"] == RemediationClass.MANUAL_REVIEW
+    assert by_path["b::1"]["remediation_resolution"] == RemediationResolution.USER_REJECTED
+    assert by_path["b::1"]["ai_triage_skipped"] == "true"
+    assert [v["path"] for v in session.remaining_ai] == ["a::0"]
+    assert [v["path"] for v in session.remaining_manual] == ["b::1"]
+    completion = servicer._build_fix_event(session, [])
+    assert completion.summary.total == 2
+    assert completion.summary.ai_candidate == 1
+    assert completion.summary.manual_review == 1
+
+
+async def test_skip_all_ai_reports_declined_findings() -> None:
+    """Skipping AI entirely still reports each skipped finding as unresolved.
+
+    Returns:
+        None.
+    """
+    from unittest.mock import AsyncMock, patch
+
+    from apme_engine.daemon.engine_server import EngineServicer
+    from apme_engine.daemon.session import SessionState
+    from apme_engine.daemon.violation_convert import violation_proto_to_dict
+    from apme_engine.engine.models import RemediationClass, RemediationResolution
+    from apme_engine.graph.content_graph import ContentGraph, ContentNode, NodeIdentity, NodeType
+
+    path = "play.yml/plays[0]/tasks[0]"
+    graph = ContentGraph()
+    graph.add_node(
+        ContentNode(
+            identity=NodeIdentity(path=path, node_type=NodeType.TASK),
+            file_path="play.yml",
+            line_start=1,
+            line_end=1,
+            yaml_lines="- debug: msg=hi\n",
+        )
+    )
+    graph.register_violations([{"path": path, "rule_id": "L050", "file": "play.yml"}], 0)
+    session = SessionState(session_id="esc-skip-all")
+    session.content_graph = graph
+    session.awaiting_ai_triage = True
+    session.file_violations = [{"rule_id": "L001", "file": "play.yml", "line": 2, "scope": "file"}]
+
+    with patch("apme_engine.daemon.engine_server.emit_fix_completed", new_callable=AsyncMock) as emit:
+        events = [event async for event in EngineServicer()._session_handle_ai_escalate(session, [])]
+
+    assert [event.WhichOneof("event") for event in events] == ["result"]
+    result = events[0].result
+    findings = {v.rule_id: violation_proto_to_dict(v) for v in result.remaining_violations}
+    assert set(findings) == {"L001", "L050"}
+    assert findings["L050"]["remediation_resolution"] == RemediationResolution.USER_REJECTED
+    assert findings["L050"]["ai_triage_skipped"] == "true"
+    assert findings["L001"]["remediation_class"] == RemediationClass.MANUAL_REVIEW
+    assert result.report is not None
+    assert result.report.remaining_manual == 2
+    assert result.report.remaining_ai == 0
+    emitted = emit.await_args
+    assert emitted is not None
+    assert emitted.args[0].summary.total == 2
+    assert emitted.args[0].summary.manual_review == 2
+    assert emitted.args[0].summary.ai_candidate == 0
+
+
+def test_skipped_finding_can_be_fixed_by_an_approved_patch() -> None:
+    """A co-fix counts only when the patch that resolves it is approved."""
+    from apme_engine.engine.models import ViolationDict
+    from apme_engine.graph.content_graph import ContentGraph, ContentNode, NodeIdentity, NodeType
+
+    path = "play.yml/plays[0]/tasks[0]"
+    node = ContentNode(identity=NodeIdentity(path=path, node_type=NodeType.TASK))
+    graph = ContentGraph()
+    graph.add_node(node)
+    skipped: ViolationDict = {"path": path, "rule_id": "L050"}
+    selected: ViolationDict = {"path": path, "rule_id": "L013"}
+    graph.register_violations([skipped, selected], 0)
+    graph.decline_open_violations([skipped])
+    node.record_state(1, "ai_transformed", source="ai")
+
+    assert graph.resolve_violations(path, set(), fixed_by="ai", pass_number=1, status="proposed") == 2
+    assert len(graph.query_violations(status="proposed")) == 2
+    assert not graph.query_violations(status="fixed")
+    graph.decline_proposed(path)
+    declined = {v["rule_id"]: v for v in graph.query_violations(status="declined")}
+    assert declined["L050"]["ai_triage_skipped"] == "true"
+    assert "ai_triage_skipped" not in declined["L013"]
+
+    assert graph.resolve_violations(path, set(), fixed_by="ai", pass_number=2, status="proposed") == 1
+    graph.approve_proposed(path)
+    fixed = graph.query_violations(status="fixed")
+    assert [v["rule_id"] for v in fixed] == ["L050"]
+    assert "ai_triage_skipped" not in fixed[0]
+    graph.register_violations([skipped], 3)
+    assert not graph.query_violations(status="open")
 
 
 def test_filter_violations_by_escalate_targets() -> None:

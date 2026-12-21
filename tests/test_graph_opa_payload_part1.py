@@ -11,6 +11,7 @@ from apme_engine.engine.graph_opa_payload import (
     build_hierarchy_from_graph,
     content_node_to_opa_dict,
 )
+from apme_engine.engine.model_loader import load_task
 from apme_engine.graph.content_graph import (
     ContentGraph,
     ContentNode,
@@ -86,6 +87,44 @@ def _defaults_node(graph: ContentGraph, name: str, node_type: NodeType, defaults
 
 class TestContentNodeToOpaDict:
     """Tests for ``content_node_to_opa_dict``."""
+
+    def test_legacy_file_state_matches_on_initial_scan_and_rescan(self) -> None:
+        """Quoted inline arguments reach the detector after both parses."""
+        args = "path=\"/tmp/state=directory\" state='absent' mode='0777'"
+        yaml = f"- ansible.builtin.file: {args}\n"
+        task = load_task(path="tasks.yml", index=0, task_block_dict={"ansible.builtin.file": args}, yaml_lines=yaml)
+        assert isinstance(task.module_options, dict)
+        node = ContentNode(
+            identity=NodeIdentity(path="tasks.yml/tasks[0]", node_type=NodeType.TASK),
+            module=task.module,
+            module_options=task.module_options,
+            options={"args": {"state": "directory"}},
+        )
+        initial = content_node_to_opa_dict(node)["module_options"]
+        assert isinstance(initial, dict)
+        assert initial["state"] == "absent"
+
+        assert node.update_from_yaml(f"- name: Remove an entry\n  ansible.builtin.file: {args}\n")
+        assert node.module_options == task.module_options
+        assert node.module_options["mode"] == "0777"
+        rescanned = content_node_to_opa_dict(node)["module_options"]
+        assert isinstance(rescanned, dict)
+        assert rescanned["state"] == "absent"
+
+    def test_local_file_action_refreshes_state(self) -> None:
+        """Changing local_action from absent to touch refreshes the scan arguments."""
+        node = ContentNode(identity=NodeIdentity(path="tasks.yml/tasks[0]", node_type=NodeType.TASK))
+        assert node.update_from_yaml("- local_action: ansible.builtin.file path=/tmp/example state=absent\n")
+        assert node.module_options["state"] == "absent"
+        assert node.update_from_yaml(
+            "- local_action:\n    module: ansible.builtin.file\n    path: /tmp/example\n    state: touch\n"
+        )
+        options = content_node_to_opa_dict(node)["module_options"]
+        assert isinstance(options, dict)
+        assert options == {"path": "/tmp/example", "state": "touch"}
+        assert node.update_from_yaml("- local_action: {module: ansible.builtin.copy, src: a, dest: b}\n")
+        assert node.module == "ansible.builtin.copy"
+        assert node.module_options == {"src": "a", "dest": "b"}
 
     def test_playcall_shape(self) -> None:
         """Verify playcall nodes map to the expected OPA dict shape."""

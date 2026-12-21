@@ -90,6 +90,10 @@ unrelated rows as `NULL` so a Tier 1 or AI decision does not corrupt
 durable state for the wrong class. Distinct from engine
 `remediation_resolution`.
 
+Skipping a finding during AI triage leaves it unresolved. The engine reports
+the skip on that finding so Gateway can store `ai_declined` without creating
+an AI proposal or matching a decision by filename and rule.
+
 Historical rebuild must **not** invent `approved` from `fixed_yaml`
 alone when `review_status` is NULL — that fabricates review. Ingest may
 still promote non-interactive Tier 1 (pending + deterministic + fixed)
@@ -268,3 +272,4 @@ match.
 | 2026-07-20 | Brad Thornton | Cross-link ADR-065 for SPA vs registry ownership |
 | 2026-07-21 | Brad Thornton | AI escalation triage before Gate 2 (lift deferred) |
 | 2026-08-31 | AI Agent | PR flush is invoked from `record_scan_scm_publish` as well as `set_scan_pr_url` |
+| 2026-12-21 | Agent | Preserve skipped triage findings and their per-finding review status in completed reports |

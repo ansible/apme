@@ -115,6 +115,7 @@ from apme_engine.daemon.session_approval import (
     _enrich_violations_from_graph,
     _extend_with_unattached,
     _format_spliced_patches,
+    _reconcile_after_approval,
     _record_rejected_proposal,
     _reject_unapproved_graph_progress,
     _working_files_key,
@@ -3107,6 +3108,8 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
         _decline_skipped_ai_escalation(session)
 
         if not targets:
+            if isinstance(session.content_graph, ContentGraph):
+                _reconcile_after_approval(session, session.content_graph, set())
             session.status = COMPLETE  # User skipped all AI escalation
             async for event in self._session_build_result(session):
                 yield event
@@ -3173,6 +3176,7 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
         # Empty allow-list after triage means skip AI (COMPLETE). Unfiltered
         # empty open set still calls remediate (legacy / mock test path).
         if session.ai_escalate_targets is not None and not open_violations:
+            _reconcile_after_approval(session, graph, set())
             session.status = COMPLETE
             async for event in self._session_build_result(session):
                 yield event
@@ -3283,7 +3287,7 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
         graph: ContentGraph,
         graph_report: GraphFixReport,
     ) -> list[ViolationDict]:
-        """Assemble the Gate 2 FixReport from the remediation result and open graph.
+        """Assemble the Gate 2 FixReport, including findings skipped during triage.
 
         Args:
             session: Active session state.
@@ -3303,6 +3307,12 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
         remaining.extend(dict(v) for v in session.file_violations)
         _extend_with_unattached(remaining, session)
         add_classification_to_violations(remaining)
+        # Declines are sticky so they stay out of AI execution. They still
+        # represent unresolved findings and require manual review.
+        declined = graph.query_violations(status="declined")
+        for violation in declined:
+            violation["remediation_class"] = RemediationClass.MANUAL_REVIEW
+        remaining.extend(declined)
         rem_counts = count_by_remediation_class(remaining)
         _enrich_violations_from_graph(remaining, graph, fixed=False)
         remaining_protos = [violation_dict_to_proto(v) for v in remaining]
@@ -3321,8 +3331,10 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
             remaining_violations=remaining_protos,
             fixed_violations=fixed_protos,
         )
-        session.remaining_ai = [v for v in remaining if not _is_file_finding(v)]
-        session.remaining_manual = [v for v in remaining if _is_file_finding(v)]
+        session.remaining_ai = [v for v in remaining if v.get("remediation_class") == RemediationClass.AI_CANDIDATE]
+        session.remaining_manual = [
+            v for v in remaining if v.get("remediation_class") == RemediationClass.MANUAL_REVIEW
+        ]
         return remaining
 
     def _build_ai_gate_proposals(
@@ -3382,13 +3394,15 @@ class EngineServicer(engine_pb2_grpc.EngineServicer):
         from apme_engine.remediation.graph_engine import splice_modifications  # noqa: PLC0415
 
         try:
-            _reject_unapproved_graph_progress(graph)
+            rejected = _reject_unapproved_graph_progress(graph)
             patches = splice_modifications(graph, originals)
         except SpliceConflictError as exc:
             yield SessionEvent(error=SessionError(code="remediation_failed", message=str(exc)))
             return
         _format_spliced_patches(patches, originals, session.temp_dir)
         _write_patches_to_session(session, patches)
+        if rejected:
+            _reconcile_after_approval(session, graph, rejected)
         if patches:
             session.pending_file_reassessment = "complete"
             session.pending_file_patches = list(patches)

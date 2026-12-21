@@ -23,6 +23,7 @@ from apme_engine.graph.argument_specs import (
     extract_argument_specs_from_standalone_yaml,
     get_argument_specs_from_metadata,
 )
+from apme_engine.graph.module_options import local_action_options, parse_file_module_options
 
 from . import logger
 from .awx_utils import could_be_playbook, search_playbooks
@@ -1897,16 +1898,9 @@ def load_task(
             else:
                 module_options = str(v) if v is not None else ""
         elif k == "local_action":
-            _opt = data_block[k]
-            if isinstance(_opt, str):
-                module_options = _opt.lstrip(module_name).lstrip(" ")
-            elif isinstance(_opt, dict):
-                _mod_opts: YAMLDict = {}
-                for mk, mv in _opt.items():
-                    if mk == "module":
-                        continue
-                    _mod_opts[mk] = mv
-                module_options = _mod_opts
+            local_action = local_action_options(cast(YAMLValue, v))
+            if local_action is not None:
+                _, module_options = local_action
             task_options.update({k: cast(YAMLValue, v)})
         else:
             task_options.update({k: cast(YAMLValue, v)})
@@ -1930,7 +1924,10 @@ def load_task(
     #   with_items:
     #   - 5222
     #   - 5269
-    if isinstance(module_options, str) and string_module_options_re.match(module_options):
+    file_module_options = parse_file_module_options(module_name, module_options)
+    if file_module_options is not None:
+        module_options = file_module_options
+    elif isinstance(module_options, str) and string_module_options_re.match(module_options):
         new_module_options = {}
         unknown_key = "__unknown_option_name__"
         if module_short_name in ["import_role", "include_role"]:

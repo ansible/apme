@@ -38,6 +38,7 @@ from apme_engine.engine.models import RemediationClass, ViolationDict
 from apme_engine.graph.content_graph import ContentGraph
 from apme_engine.remediation.graph_engine import FilePatch as SplicedFilePatch
 from apme_engine.remediation.graph_engine import SpliceConflictError
+from apme_engine.remediation.partition import add_classification_to_violations, count_by_remediation_class
 
 logger = logging.getLogger("apme.engine")
 
@@ -1040,6 +1041,8 @@ def _reconcile_after_approval(
     remaining.extend(dict(v) for v in session.dep_health_violations)
     remaining.extend(dict(v) for v in session.file_violations)
     _extend_with_unattached(remaining, session)
+    add_classification_to_violations(remaining)
+    counts = count_by_remediation_class(remaining)
 
     fixed = [dict(v) for v in graph.query_violations(status="fixed")]
     for v in fixed:
@@ -1064,8 +1067,8 @@ def _reconcile_after_approval(
     session.report = FixReport(
         passes=old_report.passes,
         fixed=len(fixed),
-        remaining_ai=len(session.remaining_ai),
-        remaining_manual=len(session.remaining_manual),
+        remaining_ai=counts[RemediationClass.AI_CANDIDATE.value],
+        remaining_manual=counts[RemediationClass.MANUAL_REVIEW.value],
         oscillation_detected=old_report.oscillation_detected,
         remaining_violations=remaining_protos,
         fixed_violations=fixed_protos,
