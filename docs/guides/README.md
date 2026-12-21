@@ -12,6 +12,7 @@ troubleshoot APME.
 | [DEVELOPMENT.md](DEVELOPMENT.md) | Local setup, tox environments, adding rules, testing |
 | [TESTING.md](TESTING.md) | Manual test plan: smoke tests, fixtures, CI/CD integration |
 | [RULE_CONFIGURATION.md](RULE_CONFIGURATION.md) | Rule configuration, suppression, dependency scan options |
+| [PORTAL_DEPENDENCIES.md](PORTAL_DEPENDENCIES.md) | Portal UI: the Dependencies tab — detected vs declared, source, license, findings |
 | [MCP_SERVER.md](MCP_SERVER.md) | `apme-mcp` — MCP adapter over the Gateway REST API |
 | [ABBENAY_AI.md](ABBENAY_AI.md) | Abbenay AI provider configuration (OpenRouter, Anthropic, Vertex, Ollama) |
 | [GIT_REQUIREMENTS.md](GIT_REQUIREMENTS.md) | Git collections and roles as project dependencies |

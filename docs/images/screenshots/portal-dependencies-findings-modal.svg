@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="360" viewBox="0 0 720 360">
+  <rect x="1" y="1" width="718" height="358" rx="8" fill="#f6f8fa" stroke="#d0d7de" stroke-width="2" stroke-dasharray="8 4"/>
+  <rect x="1" y="1" width="718" height="46" rx="8" fill="#fff8c5"/>
+  <text x="24" y="30" font-family="monospace" font-size="16" font-weight="bold" fill="#1f2328">TODO — screenshot: portal-dependencies-findings-modal.png</text>
+  <text x="24" y="76" font-family="sans-serif" font-size="14" fill="#1f2328" font-weight="bold">The findings detail modal, opened by selecting a Review findings (or CVEs) count pill:</text>
+  <g font-family="sans-serif" font-size="13" fill="#333">
+    <text x="40" y="104">- title: collection FQCN + version (or package name), subtitle: finding count</text>
+    <text x="40" y="126">- one row per finding: severity chip, rule ID, file/line, message</text>
+    <text x="40" y="148">- acknowledged findings shown de-emphasized with an Unacknowledge control</text>
+    <text x="40" y="170">- Acknowledge control on open findings (permission-gated)</text>
+  </g>
+  <text x="24" y="210" font-family="sans-serif" font-size="13" fill="#333" font-weight="bold">How to stage the state:</text>
+  <g font-family="sans-serif" font-size="13" fill="#333">
+    <text x="40" y="234">- from the Dependencies tab, select a count pill on a row with open findings</text>
+    <text x="40" y="256">- acknowledge one finding beforehand so both row styles are visible</text>
+  </g>
+  <text x="24" y="310" font-family="sans-serif" font-size="12" fill="#57606a">Replace this file with the annotated PNG (same basename, .png) and update the reference in</text>
+  <text x="24" y="328" font-family="sans-serif" font-size="12" fill="#57606a">docs/guides/PORTAL_DEPENDENCIES.md. Delete this SVG once the PNG exists.</text>
+</svg>

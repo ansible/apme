@@ -57,6 +57,7 @@ nav:
       - Development: guides/DEVELOPMENT.md
       - Testing: guides/TESTING.md
       - Rule Configuration: guides/RULE_CONFIGURATION.md
+      - Portal Dependencies Tab: guides/PORTAL_DEPENDENCIES.md
       - MCP Server: guides/MCP_SERVER.md
       - Abbenay AI Providers: guides/ABBENAY_AI.md
       - Git Requirements: guides/GIT_REQUIREMENTS.md
