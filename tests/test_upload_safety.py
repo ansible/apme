@@ -353,6 +353,8 @@ def test_scan_bundle_rejects_symlinked_apmeignore(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory.
     """
+    import errno as errno_module
+
     from apme_engine.daemon.chunked_fs import build_scan_bundle
 
     repo = tmp_path / "repo"
@@ -362,8 +364,29 @@ def test_scan_bundle_rejects_symlinked_apmeignore(tmp_path: Path) -> None:
     outside.write_text("private.yml\n")
     (repo / ".apmeignore").symlink_to(outside)
 
-    with pytest.raises(OSError, match="symlink"):
+    with pytest.raises(OSError) as excinfo:
         build_scan_bundle(repo)
+    assert excinfo.value.errno == errno_module.ELOOP
+
+
+def test_scan_bundle_rejects_dangling_symlinked_apmeignore(tmp_path: Path) -> None:
+    """A dangling-symlink policy fails the scan instead of dropping exclusions.
+
+    Args:
+        tmp_path: Pytest temporary directory.
+    """
+    import errno as errno_module
+
+    from apme_engine.daemon.chunked_fs import build_scan_bundle
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "private.yml").write_text("- hosts: all\n")
+    (repo / ".apmeignore").symlink_to(tmp_path / "gone-policy")
+
+    with pytest.raises(OSError) as excinfo:
+        build_scan_bundle(repo)
+    assert excinfo.value.errno == errno_module.ELOOP
 
 
 def test_scan_bundle_rejects_symlinked_scope_apmeignore(tmp_path: Path) -> None:
@@ -372,6 +395,8 @@ def test_scan_bundle_rejects_symlinked_scope_apmeignore(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory.
     """
+    import errno as errno_module
+
     from apme_engine.daemon.chunked_fs import build_scan_bundle
 
     repo_a = tmp_path / "proj-a"
@@ -384,8 +409,9 @@ def test_scan_bundle_rejects_symlinked_scope_apmeignore(tmp_path: Path) -> None:
     outside.write_text("private.yml\n")
     (repo_b / ".apmeignore").symlink_to(outside)
 
-    with pytest.raises(OSError, match="symlink"):
+    with pytest.raises(OSError) as excinfo:
         build_scan_bundle([repo_a, repo_b])
+    assert excinfo.value.errno == errno_module.ELOOP
 
 
 def test_scan_bundle_rejects_non_regular_apmeignore(tmp_path: Path) -> None:
@@ -420,6 +446,68 @@ def test_scan_bundle_rejects_undecodable_apmeignore(tmp_path: Path) -> None:
 
     with pytest.raises(OSError, match="not valid UTF-8"):
         build_scan_bundle(repo)
+
+
+def test_open_file_beneath_rejects_changed_root_identity(tmp_path: Path) -> None:
+    """A root opened under a different identity than recorded fails the read.
+
+    An ancestor of the scan root replaced after resolution redirects the
+    by-path root reopen; the recorded ``(st_dev, st_ino)`` identity detects
+    the swap.
+
+    Args:
+        tmp_path: Pytest temporary directory.
+    """
+    from apme_engine.daemon.chunked_fs import _open_file_beneath, _stat_identity
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "play.yml").write_text("- hosts: all\n")
+    identity = _stat_identity(repo)
+    swapped = (identity[0], identity[1] + 1)
+
+    with pytest.raises(OSError, match="moved or was replaced"):
+        _open_file_beneath(repo, Path("play.yml"), root_identity=swapped)
+
+
+def test_read_file_beneath_passes_root_identity(tmp_path: Path) -> None:
+    """Reads verify the recorded root identity before returning contents.
+
+    Args:
+        tmp_path: Pytest temporary directory.
+    """
+    from apme_engine.daemon.chunked_fs import _read_file_beneath, _stat_identity
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "play.yml").write_text("- hosts: all\n")
+    identity = _stat_identity(repo)
+    assert _read_file_beneath(repo, Path("play.yml"), root_identity=identity) == b"- hosts: all\n"
+    with pytest.raises(OSError, match="moved or was replaced"):
+        _read_file_beneath(repo, Path("play.yml"), root_identity=(identity[0], identity[1] + 1))
+
+
+def test_scan_bundle_pins_root_identity_for_reads(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The scan records the root identity after resolution and reads verify it.
+
+    Args:
+        tmp_path: Pytest temporary directory.
+        monkeypatch: Pytest monkeypatch fixture.
+    """
+    from apme_engine.daemon import chunked_fs
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "play.yml").write_text("- hosts: all\n")
+    real_identity = chunked_fs._stat_identity(repo)
+    monkeypatch.setattr(
+        chunked_fs,
+        "_stat_identity",
+        lambda path: (real_identity[0], real_identity[1] + 1),
+    )
+
+    with pytest.raises(OSError, match="moved or was replaced"):
+        chunked_fs.build_scan_bundle(repo)
 
 
 def test_scan_bundle_rejects_fifo_target_without_blocking(tmp_path: Path) -> None:

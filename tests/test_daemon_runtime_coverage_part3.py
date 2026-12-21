@@ -825,14 +825,25 @@ def test_launcher_start_poll_retries_then_succeeds(tmp_path: Path, monkeypatch: 
 def test_chunked_build_bundle_read_error_skipped(tmp_path: Path) -> None:
     """Unreadable files are skipped without failing the bundle.
 
+    Per-file read failures are skipped; the ignore policy itself still
+    loads normally so the scan does not silently lose its exclusions.
+
     Args:
         tmp_path: Pytest temporary directory.
     """
+    from apme_engine.daemon import chunked_fs
     from apme_engine.daemon.chunked_fs import build_scan_bundle
 
     target = tmp_path / "play.yml"
     target.write_text("- hosts: all\n")
-    with patch("apme_engine.daemon.chunked_fs._read_file_beneath", side_effect=OSError("denied")):
+    real_read = chunked_fs._read_file_beneath
+
+    def _deny_other_reads(root: Path, rel: Path, **kwargs: object) -> bytes:
+        if rel == Path(".apmeignore"):
+            return real_read(root, rel, **kwargs)  # type: ignore[arg-type]
+        raise OSError("denied")
+
+    with patch("apme_engine.daemon.chunked_fs._read_file_beneath", side_effect=_deny_other_reads):
         bundle = build_scan_bundle(target, scan_id="r1")
     assert bundle.files == []
 
