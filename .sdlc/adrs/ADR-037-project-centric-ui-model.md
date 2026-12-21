@@ -257,7 +257,8 @@ Tag sessions and scans with a project name.
 - Health score formula: `max(0, 100 - (high * 10 + medium * 3 + low * 1))`
   from latest scan, clamped to 0–100
 - Violation trend: compare latest scan to previous — fewer = improving, more =
-  declining, same = stable
+  declining, same = stable. Project list/detail summaries use the most recent
+  scans, and `GET /api/v1/projects/{id}/trend` returns points newest-first.
 - Session ID derivation: `hashlib.sha256(project.id.encode()).hexdigest()[:16]`
 
 ## Related Decisions
@@ -288,3 +289,4 @@ Tag sessions and scans with a project name.
 |------|--------|--------|
 | 2026-03-24 | APME Team | Initial proposal |
 | 2026-03-25 | APME Team | ADR-039 terminology: Activity, check/remediate, FixSession-only; `/activity/{id}`. |
+| 2026-12-19 | Agent | Clarify project summaries use the most recent scans and `/trend` is newest-first (F9). |

@@ -520,7 +520,7 @@ async def project_trend(
     *,
     limit: int = 20,
 ) -> list[Scan]:
-    """Return scans for a project ordered chronologically (trend chart).
+    """Return the most recent scans for a project, newest first.
 
     Args:
         db: Active async database session.
@@ -528,9 +528,14 @@ async def project_trend(
         limit: Maximum data points.
 
     Returns:
-        List of Scan objects ordered by created_at ascending.
+        List of the most recent Scan objects ordered by created_at descending.
     """
-    stmt = select(Scan).where(Scan.project_id == project_id).order_by(Scan.created_at.asc()).limit(limit)
+    stmt = (
+        select(Scan)
+        .where(Scan.project_id == project_id)
+        .order_by(Scan.created_at.desc(), Scan.scan_id.desc())
+        .limit(limit)
+    )
     result = await db.execute(stmt)
     return list(result.scalars().all())
 

@@ -355,6 +355,9 @@ async def test_startup_upgrades_existing_postgresql_schema_once() -> None:
         await conn.execute(text("UPDATE scans SET project_id = 'old-project' WHERE scan_id = 'scan-1'"))
         await conn.execute(text("DROP TABLE apme_schema_migrations"))
         await conn.execute(text("ALTER TABLE projects DROP COLUMN normalized_repo_url"))
+        await conn.execute(text("ALTER TABLE projects DROP COLUMN scm_token"))
+        await conn.execute(text("ALTER TABLE projects DROP COLUMN scm_provider"))
+        await conn.execute(text("ALTER TABLE projects DROP COLUMN last_scanned_commit"))
         await conn.execute(text("ALTER TABLE scans DROP COLUMN pr_url"))
         await conn.execute(text("ALTER TABLE scan_collections DROP COLUMN repository"))
         await conn.execute(
@@ -376,11 +379,17 @@ async def test_startup_upgrades_existing_postgresql_schema_once() -> None:
     await close_db()
     await init_db(url)
     async with get_engine().begin() as conn:
-        assert list(await conn.scalars(text("SELECT version FROM apme_schema_migrations ORDER BY version"))) == [1, 2]
+        versions = list(await conn.scalars(text("SELECT version FROM apme_schema_migrations ORDER BY version")))
+        assert versions == [1, 2, 3]
         project = (
-            await conn.execute(text("SELECT name, normalized_repo_url FROM projects WHERE id = 'old-project'"))
+            await conn.execute(
+                text(
+                    "SELECT name, normalized_repo_url, scm_token, scm_provider, last_scanned_commit "
+                    "FROM projects WHERE id = 'old-project'"
+                )
+            )
         ).one()
-        assert tuple(project) == ("Old project", "https://example.com/team/repo")
+        assert tuple(project) == ("Old project", "https://example.com/team/repo", None, None, "")
         scan = (await conn.execute(text("SELECT project_id, pr_url FROM scans WHERE scan_id = 'scan-1'"))).one()
         assert tuple(scan) == ("old-project", None)
         assert await conn.scalar(text("SELECT repository FROM scan_collections WHERE scan_id = 'scan-1'")) == ""
@@ -399,15 +408,58 @@ async def test_startup_upgrades_existing_postgresql_schema_once() -> None:
     await close_db()
     await init_db(url)
     async with get_engine().begin() as conn:
-        assert list(await conn.scalars(text("SELECT version FROM apme_schema_migrations ORDER BY version"))) == [1, 2]
+        versions = list(await conn.scalars(text("SELECT version FROM apme_schema_migrations ORDER BY version")))
+        assert versions == [1, 2, 3]
         assert await conn.scalar(text("SELECT normalized_repo_url FROM projects")) == "changed-after-upgrade"
 
     async with get_session() as db:
         found = await q.find_project_by_repo_url(db, "https://example.com/team/repo.git")
         assert found is not None
         assert found.id == "old-project"
+        assert found.scm_token is None
+        assert found.scm_provider is None
+        assert found.last_scanned_commit == ""
+        projects = await q.list_projects(db)
+        assert [project.id for project in projects] == ["old-project"]
         await db.refresh(found)
         assert found.normalized_repo_url == "https://example.com/team/repo"
+
+
+async def test_startup_repairs_ledgered_projects_schema_missing_scm_columns() -> None:
+    """Migration version 3 repairs schemas recorded at versions 1 and 2."""
+    url = get_engine().url.render_as_string(hide_password=False)
+    async with get_engine().begin() as conn:
+        await conn.execute(text("DELETE FROM apme_schema_migrations WHERE version = 3"))
+        await conn.execute(text("ALTER TABLE projects DROP COLUMN scm_token"))
+        await conn.execute(text("ALTER TABLE projects DROP COLUMN scm_provider"))
+        await conn.execute(text("ALTER TABLE projects DROP COLUMN last_scanned_commit"))
+        await conn.execute(
+            text(
+                "INSERT INTO projects "
+                "(id, name, repo_url, normalized_repo_url, branch, created_at, health_score, requirements_token) "
+                "VALUES ('legacy-project', 'Legacy project', 'https://example.com/legacy.git', "
+                "'https://example.com/legacy', 'main', 't0', 0, NULL)"
+            )
+        )
+
+    await close_db()
+    await init_db(url)
+    async with get_engine().begin() as conn:
+        versions = list(await conn.scalars(text("SELECT version FROM apme_schema_migrations ORDER BY version")))
+        assert versions == [1, 2, 3]
+        row = (
+            await conn.execute(
+                text("SELECT scm_token, scm_provider, last_scanned_commit FROM projects WHERE id = 'legacy-project'")
+            )
+        ).one()
+        assert tuple(row) == (None, None, "")
+
+    async with get_session() as db:
+        projects = await q.list_projects(db)
+        assert [project.id for project in projects] == ["legacy-project"]
+        assert projects[0].scm_token is None
+        assert projects[0].scm_provider is None
+        assert projects[0].last_scanned_commit == ""
 
 
 async def test_startup_refuses_newer_schema_before_creating_tables() -> None:
