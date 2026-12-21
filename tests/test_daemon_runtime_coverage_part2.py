@@ -154,8 +154,8 @@ def test_chunked_load_ignore_parses_patterns(tmp_path: Path) -> None:
     assert _load_apmeignore(tmp_path) == ["*.log", "build/"]
 
 
-def test_chunked_load_ignore_oserror_returns_empty(tmp_path: Path) -> None:
-    """Unreadable .apmeignore degrades to empty.
+def test_chunked_load_ignore_oserror_fails_scan(tmp_path: Path) -> None:
+    """Unreadable .apmeignore fails the scan instead of dropping exclusions.
 
     Args:
         tmp_path: Pytest temporary directory.
@@ -163,8 +163,11 @@ def test_chunked_load_ignore_oserror_returns_empty(tmp_path: Path) -> None:
     from apme_engine.daemon.chunked_fs import _load_apmeignore
 
     (tmp_path / ".apmeignore").write_text("*.log\n")
-    with patch("apme_engine.daemon.chunked_fs._read_file_beneath", side_effect=OSError("denied")):
-        assert _load_apmeignore(tmp_path) == []
+    with (
+        patch("apme_engine.daemon.chunked_fs._read_file_beneath", side_effect=OSError("denied")),
+        pytest.raises(OSError, match="denied"),
+    ):
+        _load_apmeignore(tmp_path)
 
 
 def test_chunked_matches_ignore_branches() -> None:

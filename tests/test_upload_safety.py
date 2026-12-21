@@ -347,6 +347,81 @@ def test_scan_bundle_reports_oversized_apmeignore(tmp_path: Path) -> None:
         build_scan_bundle(repo)
 
 
+def test_scan_bundle_rejects_symlinked_apmeignore(tmp_path: Path) -> None:
+    """A symlinked ignore policy fails the scan instead of losing exclusions.
+
+    Args:
+        tmp_path: Pytest temporary directory.
+    """
+    from apme_engine.daemon.chunked_fs import build_scan_bundle
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "private.yml").write_text("- hosts: all\n")
+    outside = tmp_path / "outside-policy"
+    outside.write_text("private.yml\n")
+    (repo / ".apmeignore").symlink_to(outside)
+
+    with pytest.raises(OSError, match="symlink"):
+        build_scan_bundle(repo)
+
+
+def test_scan_bundle_rejects_symlinked_scope_apmeignore(tmp_path: Path) -> None:
+    """A symlinked per-target ignore policy fails the multi-target scan.
+
+    Args:
+        tmp_path: Pytest temporary directory.
+    """
+    from apme_engine.daemon.chunked_fs import build_scan_bundle
+
+    repo_a = tmp_path / "proj-a"
+    repo_b = tmp_path / "proj-b"
+    repo_a.mkdir()
+    repo_b.mkdir()
+    (repo_a / "play.yml").write_text("- hosts: all\n")
+    (repo_b / "private.yml").write_text("- hosts: all\n")
+    outside = tmp_path / "outside-policy"
+    outside.write_text("private.yml\n")
+    (repo_b / ".apmeignore").symlink_to(outside)
+
+    with pytest.raises(OSError, match="symlink"):
+        build_scan_bundle([repo_a, repo_b])
+
+
+def test_scan_bundle_rejects_non_regular_apmeignore(tmp_path: Path) -> None:
+    """A present ignore policy that is not a regular file fails the scan.
+
+    Args:
+        tmp_path: Pytest temporary directory.
+    """
+    from apme_engine.daemon.chunked_fs import build_scan_bundle
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "play.yml").write_text("- hosts: all\n")
+    (repo / ".apmeignore").mkdir()
+
+    with pytest.raises(OSError, match="not a regular file"):
+        build_scan_bundle(repo)
+
+
+def test_scan_bundle_rejects_undecodable_apmeignore(tmp_path: Path) -> None:
+    """An ignore policy with invalid UTF-8 fails the scan instead of being dropped.
+
+    Args:
+        tmp_path: Pytest temporary directory.
+    """
+    from apme_engine.daemon.chunked_fs import build_scan_bundle
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "private.yml").write_text("- hosts: all\n")
+    (repo / ".apmeignore").write_bytes(b"private.yml\n\xff\xfe\n")
+
+    with pytest.raises(OSError, match="not valid UTF-8"):
+        build_scan_bundle(repo)
+
+
 def test_scan_bundle_rejects_fifo_target_without_blocking(tmp_path: Path) -> None:
     """FIFO targets fail fast instead of blocking resolution or reads.
 

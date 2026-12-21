@@ -62,26 +62,33 @@ def _load_apmeignore(root: Path) -> list[str]:
         root: Project root directory containing the .apmeignore file.
 
     Returns:
-        List of glob pattern strings.
+        List of glob pattern strings. An absent policy returns an empty
+        list.
 
     Raises:
-        OSError: If the ignore policy exceeds the maximum supported size.
+        OSError: If the ignore policy is a symlink, is not a regular file,
+            cannot be decoded as UTF-8, or exceeds the maximum supported
+            size. A present policy that cannot be applied fails the scan
+            instead of continuing without its exclusions; this also covers
+            a policy swapped to a symlink after the initial check, which
+            no-follow traversal rejects at open time.
     """
     ignore_file = root / ".apmeignore"
-    if ignore_file.is_symlink() or not ignore_file.is_file():
+    if ignore_file.is_symlink():
+        raise OSError(errno.ELOOP, f"Ignore policy must not be a symlink: {ignore_file}")
+    if not ignore_file.is_file():
+        if ignore_file.exists():
+            raise OSError(f"Ignore policy is not a regular file: {ignore_file}")
         return []
-    patterns: list[str] = []
     try:
         text = _read_file_beneath(root, Path(".apmeignore")).decode("utf-8")
-        for line in text.splitlines():
-            stripped = line.strip()
-            if stripped and not stripped.startswith("#"):
-                patterns.append(stripped)
-    except OSError as exc:
-        if exc.errno == errno.EFBIG:
-            raise
-    except (RuntimeError, UnicodeDecodeError):
-        pass
+    except UnicodeDecodeError as exc:
+        raise OSError(f"Ignore policy is not valid UTF-8: {ignore_file}") from exc
+    patterns: list[str] = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped and not stripped.startswith("#"):
+            patterns.append(stripped)
     return patterns
 
 
