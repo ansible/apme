@@ -824,6 +824,59 @@ async def test_clone_origin_controls_credentials_after_project_url_change(
     assert seen == [(None, None), (None, None)]
 
 
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
+async def test_project_origin_change_clears_requirement_credentials(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Credentials cleared by a project move cannot follow the requirement clone.
+
+    Args:
+        tmp_path: Disposable project directory.
+        monkeypatch: Isolated dependency overrides.
+    """
+    from apme_gateway.db import get_session
+    from apme_gateway.db import queries as q
+    from apme_gateway.db.models import GitRequirementsSettings
+
+    (tmp_path / "requirements.yml").write_text("roles:\n- src: git+https://new.example/role.git\n")
+    async with get_session() as db:
+        await q.create_project(
+            db,
+            project_id="moved-project",
+            name="Moved Project",
+            repo_url="https://old.example/project",
+            scm_token="old-scm",
+            requirements_token="old-requirements",
+        )
+        db.add(GitRequirementsSettings(id=1, enabled=True))
+        await db.commit()
+        updated = await q.update_project(db, "moved-project", repo_url="https://new.example/project")
+        assert updated is not None
+        assert updated.scm_token is None
+        assert updated.requirements_token is None
+    seen: list[str | None] = []
+
+    async def fetch(
+        url: str,
+        ref: str,
+        dest: str,
+        token: str | None,
+        scm_provider: str | None = None,
+        url_userpass: tuple[str, str] | None = None,
+    ) -> None:
+        assert url == "https://new.example/role.git"
+        assert scm_provider is None
+        assert url_userpass is None
+        seen.append(token)
+        (Path(dest) / "tasks").mkdir()
+        (Path(dest) / "tasks/main.yml").write_text("[]")
+
+    monkeypatch.setattr(git, "git_snapshot", _snapshot_mock(fetch))
+    monkeypatch.setenv("APME_SCM_TOKEN", "")
+    await git.resolve_git_requirements("moved-project", str(tmp_path), repo_url="https://new.example/project")
+    assert seen == [None]
+
+
 def test_collection_metadata_rejects_alias_graph(tmp_path: Path) -> None:
     """Reject structured metadata before converting an aliased graph to text.
 
