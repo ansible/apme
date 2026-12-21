@@ -752,7 +752,8 @@ async def update_project(
         Updated project summary.
 
     Raises:
-        HTTPException: 400 if no fields provided, 404 if not found.
+        HTTPException: 400 if no fields provided, 404 if not found,
+            422 if the repository URL is blank or invalid.
     """
     updates: dict[str, str | None] = {}
     if body.name is not None:
@@ -775,7 +776,9 @@ async def update_project(
         if not existing:
             raise HTTPException(status_code=404, detail="Project not found")
         if "repo_url" in updates or "scm_provider" in updates:
-            effective_url = updates.get("repo_url", existing.repo_url) or existing.repo_url
+            effective_url = updates.get("repo_url", existing.repo_url)
+            if effective_url is None:
+                raise HTTPException(status_code=422, detail="repo_url cannot be empty or blank")
             # Use `in` — clearing scm_provider stores None and must not fall back.
             effective_provider = updates["scm_provider"] if "scm_provider" in updates else existing.scm_provider  # noqa: SIM401
             _require_scm_provider_for_repo(effective_url, effective_provider)

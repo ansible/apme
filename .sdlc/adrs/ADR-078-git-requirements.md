@@ -78,6 +78,7 @@ ADR-045, ADR-060.
 | 2026-11-23 | Enforce Git collection Ansible Core compatibility during wheel resolution. |
 | 2026-12-07 | Keep request-scoped scan credentials separate from the Git requirements credential policy. |
 | 2026-12-07 | Match the current project repository to the clone before using configured dependency credentials. |
+| 2026-12-19 | Clear stored project SCM and Git requirements credentials when a repository update changes origin unless the update supplies replacements. |
 
 Disk cleanup follow-up: [ansible/apme#878](https://github.com/ansible/apme/issues/878).
 

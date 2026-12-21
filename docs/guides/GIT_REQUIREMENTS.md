@@ -31,7 +31,9 @@ for dependency repositories. This credential overrides the default for Git
 requirements and does not affect project cloning or pull requests. Remove it to
 return to the default. Credentials are sent only to the project repository's HTTPS
 origin; dependencies on other origins are fetched anonymously. Saved credentials
-are never returned by the API.
+are never returned by the API. Changing a project's repository URL to a different
+HTTPS origin clears stored SCM and Git requirements credentials unless the same
+update supplies new ones; same-origin repository moves keep them.
 
 The Gateway fetches declared dependencies before checks and remediation. Engine
 packages Git collections as local wheels and installs them in the same session

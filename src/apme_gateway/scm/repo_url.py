@@ -2,7 +2,78 @@
 
 from __future__ import annotations
 
-from urllib.parse import urlparse
+import ipaddress
+from urllib.parse import urlparse, urlsplit
+
+
+def validate_repo_url(repo_url: str) -> str:
+    """Validate a project repository clone URL.
+
+    Accepts absolute ``https://`` URLs with a hostname, including cloud and
+    self-hosted SCM hosts, non-default ports, and embedded userinfo. Private
+    network hosts remain valid here; deployment destination policy is enforced
+    when Gateway actually contacts Git. Loopback, link-local, multicast and
+    unspecified literal addresses are rejected because the Git destination
+    policy never permits them.
+
+    Args:
+        repo_url: Candidate repository clone URL.
+
+    Returns:
+        The trimmed URL unchanged apart from surrounding whitespace.
+
+    Raises:
+        ValueError: The URL is blank, not HTTPS, lacks a host, has a malformed
+            port, contains whitespace or a fragment, or targets a prohibited
+            literal address.
+    """
+    value = repo_url.strip()
+    if not value:
+        raise ValueError("repo_url cannot be empty or blank")
+    if any(character.isspace() for character in value):
+        raise ValueError("repo_url must not contain whitespace")
+    try:
+        parsed = urlparse(value)
+        hostname = parsed.hostname
+        _ = parsed.port
+    except ValueError:
+        raise ValueError("repo_url has an invalid host or port") from None
+    if parsed.scheme.lower() != "https" or not hostname:
+        raise ValueError("repo_url must be an absolute https:// URL with a hostname")
+    if parsed.fragment:
+        raise ValueError("repo_url must not include a fragment")
+    bare_host = hostname.rstrip(".").lower()
+    if bare_host == "localhost" or bare_host.endswith(".localhost"):
+        raise ValueError("repo_url must not target a local or link-local address")
+    try:
+        address = ipaddress.ip_address(hostname)
+    except ValueError:
+        return value
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+        address = address.ipv4_mapped
+    if address.is_loopback or address.is_link_local or address.is_multicast or address.is_unspecified:
+        raise ValueError("repo_url must not target a local or link-local address")
+    return value
+
+
+def repo_origin(repo_url: str) -> tuple[str, str | None, int | None]:
+    """Return the credential-scoping origin for a repository URL.
+
+    Args:
+        repo_url: Project or dependency clone URL.
+
+    Returns:
+        Lowercase scheme, hostname and effective port tuple.
+    """
+    parsed = urlsplit(repo_url)
+    scheme = parsed.scheme.lower()
+    try:
+        port = parsed.port
+    except ValueError:
+        port = None
+    if port is None:
+        port = 443 if scheme == "https" else 80 if scheme == "http" else None
+    return scheme, parsed.hostname, port
 
 
 def normalize_repo_url(repo_url: str) -> str:

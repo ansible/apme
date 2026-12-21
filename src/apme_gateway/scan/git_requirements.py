@@ -16,7 +16,7 @@ from apme_engine.git_requirements import REQUIREMENTS_PATHS, git_entries
 from apme_gateway.config import GatewayConfig
 from apme_gateway.db import get_session
 from apme_gateway.db.models import GitRequirementsSettings, Project
-from apme_gateway.scm.repo_url import normalize_repo_url
+from apme_gateway.scm.repo_url import normalize_repo_url, repo_origin
 from apme_gateway.scm.safe_fetch import git_snapshot
 from apme_gateway.scm.tokens import select_usable_scm_token
 from galaxy_proxy.metadata import normalize_source_collection_metadata
@@ -50,10 +50,10 @@ async def resolve_git_requirements(
         project = await db.get(Project, project_id)
         if project is None:
             raise ValueError("Project not found while resolving Git requirements")
-        project_origin = _origin(repo_url)
+        project_origin = repo_origin(repo_url)
         # Settings can change while the clone is in progress. Credentials read
         # from the current project row only apply to that row's repository.
-        same_repository = _origin(project.repo_url) == project_origin and normalize_repo_url(
+        same_repository = repo_origin(project.repo_url) == project_origin and normalize_repo_url(
             project.repo_url
         ) == normalize_repo_url(repo_url)
         token = (
@@ -87,7 +87,7 @@ async def resolve_git_requirements(
             raise ValueError("Invalid Git requirement version")
         if subdir and (Path(subdir).is_absolute() or ".." in Path(subdir).parts):
             raise ValueError("Invalid Git collection subdirectory")
-        same_origin = _origin(source) == project_origin
+        same_origin = repo_origin(source) == project_origin
         async with git_snapshot(
             source,
             ref,
@@ -223,16 +223,3 @@ def _collect_files(
                 raise RuntimeError("Git requirements exceed session upload limits")
             files[key] = File(path=key, content=content)
     return list(files.values())
-
-
-def _origin(url: str) -> tuple[str, str | None, int]:
-    """Normalize an HTTPS origin for credential scoping.
-
-    Args:
-        url: Project or dependency URL.
-
-    Returns:
-        Scheme, hostname and effective port.
-    """
-    parsed = urlsplit(url)
-    return parsed.scheme.lower(), parsed.hostname, parsed.port or 443
