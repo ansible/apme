@@ -103,7 +103,7 @@ Hosted GitHub Actions set `APME_ENGINE_ADDRESS` to a `host:port` the runner can
 reach:
 
 - **In-cluster or VPN-connected runners:** `<name>-engine.<namespace>.svc:50051`
-- **bootc VM / Podman:** host-accessible `:50051` (see [DEPLOYMENT.md](../../docs/guides/DEPLOYMENT.md))
+- **bootc VM / Podman:** bootc publishes `127.0.0.1:50051` on host loopback by default (Podman local dev publishes `:50051`); remote bootc runners require an SSH tunnel or VPN (see [DEPLOYMENT.md](../../docs/guides/DEPLOYMENT.md))
 - **GitHub-hosted runners on the public internet:** require VPN, peering, or a
   self-hosted runner with cluster network access; the operator does not expose
   Engine gRPC on Route/Ingress in v1
@@ -175,6 +175,14 @@ environment files, and integrate natively with systemd.
 2. Convert: `bootc-image-builder` → qcow2/raw/AMI
 3. Deploy: fresh install or `bootc switch`
 4. Configure: `/etc/apme/env/` for API keys and settings
+
+By default only the UI port (`8081`) is opened in the public firewalld zone.
+Gateway REST (`8080`) and Engine gRPC (`50051`) are published on host loopback
+only because neither has application-layer authentication (ADR-048, ADR-070,
+#664); remote API access requires an SSH tunnel or a host-local authenticating
+TLS reverse proxy. The Gateway Quadlet also provisions a bounded 512 MiB /
+8192-inode tmpfs at `/run/apme-git` and sets `APME_GIT_FETCH_ROOT=/run/apme-git`
+for Git dependency fetches (ADR-077).
 
 ## Alternatives Considered
 
@@ -270,3 +278,4 @@ Podman on single-node VMs.
 | 2026-09-02 | APME Team | Kubernetes deployment moved from the in-repo Helm chart to apme-operator |
 | 2026-09-22 | Agent | Status clarified — Helm chart and bootc VM image had shipped; ExternalSecret integration remained pending |
 | 2026-09-22 | Agent | Status → Partially Implemented — bootc shipped; Kubernetes deployment maintained externally |
+| 2026-12-19 | Agent | bootc defaults: publish Gateway REST/Engine gRPC on loopback only, open firewall only for UI 8081, and provision bounded `/run/apme-git` tmpfs for Git fetches (ADR-070, ADR-077) |

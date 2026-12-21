@@ -951,6 +951,60 @@ async def test_project_trend(client: AsyncClient) -> None:
 
 
 @pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
+async def test_project_trend_uses_latest_scans_and_newest_first_order(client: AsyncClient) -> None:
+    """Project summaries and trend use the most recent scans only.
+
+    Args:
+        client: Async HTTPX test client.
+    """
+    await _seed_project()
+    counts = [5, 10, 20, 30, 40, 35]
+    timestamps = [f"2026-03-{day:02d}T12:00:00Z" for day in range(10, 16)]
+    async with get_session() as db:
+        db.add(Session(session_id="s-trend", project_path="/tmp", first_seen="t0", last_seen="t1"))
+        for idx, (count, timestamp) in enumerate(zip(counts, timestamps, strict=True), start=1):
+            db.add(
+                Scan(
+                    scan_id=f"scan-trend-{idx}",
+                    session_id="s-trend",
+                    project_id="proj-1",
+                    project_path="/tmp/project",
+                    source="gateway",
+                    trigger="ui",
+                    created_at=timestamp,
+                    scan_type="check",
+                    total_violations=count,
+                )
+            )
+        await db.commit()
+
+    listed = await client.get("/api/v1/projects")
+    assert listed.status_code == 200
+    item = listed.json()["items"][0]
+    assert item["last_scanned_at"] == timestamps[-1]
+    assert item["total_violations"] == counts[-1]
+    assert item["violation_trend"] == "improving"
+
+    detail = await client.get("/api/v1/projects/proj-1")
+    assert detail.status_code == 200
+    body = detail.json()
+    assert body["last_scanned_at"] == timestamps[-1]
+    assert body["total_violations"] == counts[-1]
+    assert body["violation_trend"] == "improving"
+    assert body["latest_scan"]["scan_id"] == "scan-trend-6"
+
+    trend = await client.get("/api/v1/projects/proj-1/trend", params={"limit": 3})
+    assert trend.status_code == 200
+    points = trend.json()
+    assert [point["scan_id"] for point in points] == ["scan-trend-6", "scan-trend-5", "scan-trend-4"]
+    assert [point["created_at"] for point in points] == list(reversed(timestamps[-3:]))
+
+    async with get_session() as db:
+        recent = await q.project_trend(db, "proj-1", limit=2)
+    assert [scan.scan_id for scan in recent] == ["scan-trend-6", "scan-trend-5"]
+
+
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
 async def test_project_trend_not_found(client: AsyncClient) -> None:
     """GET /projects/{id}/trend returns 404 for unknown project.
 

@@ -67,8 +67,9 @@ when operating this feature.
 Disk cleanup follow-up: [ansible/apme#878](https://github.com/ansible/apme/issues/878).
 
 Git requirement fetching uses the safeguards from [PR #886](https://github.com/ansible/apme/pull/886).
-The local Podman pod provisions the bounded `APME_GIT_FETCH_ROOT` mount. For
-other deployments, configure that mount before enabling the feature; with the
+The local Podman pod and the bootc Gateway Quadlet provision the bounded
+`APME_GIT_FETCH_ROOT` mount. For other deployments, configure that mount before
+enabling the feature; with the
 Kubernetes operator, set `spec.storage.gitFetchClaimName` on the `Apme`
 resource to an existing claim backed by a dedicated, writable tmpfs with
 kernel-enforced limits of at most 512 MiB and 65,536 inodes. A generic

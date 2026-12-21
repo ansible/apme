@@ -7,8 +7,8 @@ scoped to the repository origin by the caller.
 
 ## Temporary storage
 
-The local Podman pod provides the Gateway with a 512 MiB tmpfs at
-`/run/apme-git` with an 8192-inode limit.
+The local Podman pod and the bootc VM Gateway both provide the Gateway with a
+512 MiB tmpfs at `/run/apme-git` with an 8192-inode limit.
 
 Set `APME_GIT_FETCH_ROOT` to a dedicated, writable **tmpfs mount root** with at
 most 512 MiB and 65,536 inodes. For example, an administrator can provision a

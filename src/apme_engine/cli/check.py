@@ -231,6 +231,11 @@ def run_check(args: argparse.Namespace) -> None:
             if oneof == "created":
                 continue
 
+            if oneof == "error":
+                err = event.error
+                sys.stderr.write(f"  Operation failed [{err.code}]: {err.message}\n")
+                sys.exit(EXIT_ERROR)
+
             if oneof == "progress":
                 p = event.progress
                 if p.level >= min_level:
