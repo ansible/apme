@@ -33,7 +33,7 @@ from apme_gateway.db.models import (
     Suppression,
     Violation,
 )
-from apme_gateway.scm.repo_url import normalize_repo_url
+from apme_gateway.scm.repo_url import normalize_repo_url, repo_origin, validate_repo_url
 
 logger = logging.getLogger(__name__)
 
@@ -126,6 +126,7 @@ async def create_project(
     Returns:
         The newly created Project.
     """
+    repo_url = validate_repo_url(repo_url)
     now = datetime.now(tz=UTC).isoformat()
     project = Project(
         id=project_id,
@@ -265,7 +266,7 @@ async def get_project(db: AsyncSession, project_id: str) -> Project | None:
     return cast("Project | None", result.scalar_one_or_none())
 
 
-async def resolve_project(db: AsyncSession, id_or_name: str) -> Project | None:
+async def resolve_project(db: AsyncSession, id_or_name: str, *, for_update: bool = False) -> Project | None:
     """Fetch a project by UUID or by unique name.
 
     Tries ``id`` first; falls back to ``name`` if no match.
@@ -273,14 +274,21 @@ async def resolve_project(db: AsyncSession, id_or_name: str) -> Project | None:
     Args:
         db: Active async database session.
         id_or_name: Project UUID hex **or** unique display name.
+        for_update: Lock the matching row until the transaction ends.
 
     Returns:
         Project with scans or None.
     """
-    proj = await get_project(db, id_or_name)
+    stmt = select(Project).where(Project.id == id_or_name).options(selectinload(Project.scans))
+    if for_update:
+        stmt = stmt.with_for_update().execution_options(populate_existing=True)
+    result = await db.execute(stmt)
+    proj = cast("Project | None", result.scalar_one_or_none())
     if proj is not None:
         return proj
     stmt = select(Project).where(Project.name == id_or_name).options(selectinload(Project.scans))
+    if for_update:
+        stmt = stmt.with_for_update().execution_options(populate_existing=True)
     result = await db.execute(stmt)
     return cast("Project | None", result.scalar_one_or_none())
 
@@ -289,7 +297,11 @@ async def update_project(db: AsyncSession, project_id: str, **fields: str | None
     """Partial-update a project.
 
     Caller-supplied ``normalized_repo_url`` is ignored; the canonical URL is
-    always recomputed from ``repo_url`` when it changes.
+    always recomputed from ``repo_url`` when it changes. Changing ``repo_url``
+    to a different origin clears stored SCM and Git requirements credentials
+    unless the same update explicitly supplies replacements. The project row
+    is locked and refreshed before the origin comparison so concurrent updates
+    cannot leave credentials bound to a different origin.
 
     Args:
         db: Active async database session.
@@ -300,27 +312,34 @@ async def update_project(db: AsyncSession, project_id: str, **fields: str | None
         Updated Project or None if not found.
 
     Raises:
-        ValueError: If ``repo_url`` is explicitly ``None``, empty, or blank.
+        ValueError: If ``repo_url`` is explicitly ``None``, invalid, or blank.
     """
     if "normalized_repo_url" in fields:
         logger.warning("update_project: ignoring caller-supplied normalized_repo_url")
         fields.pop("normalized_repo_url", None)
+    new_repo_url: str | None = None
     if "repo_url" in fields:
         repo_value = fields["repo_url"]
         if repo_value is None:
             msg = "repo_url cannot be None"
             raise ValueError(msg)
-        if isinstance(repo_value, str) and not normalize_repo_url(repo_value):
-            msg = "repo_url cannot be empty or blank"
+        if not isinstance(repo_value, str):
+            msg = "repo_url must be a string"
             raise ValueError(msg)
-    project = await resolve_project(db, project_id)
+        new_repo_url = validate_repo_url(repo_value)
+        fields["repo_url"] = new_repo_url
+    project = await resolve_project(db, project_id, for_update=True)
     if project is None:
         return None
+    if new_repo_url is not None and repo_origin(new_repo_url) != repo_origin(project.repo_url):
+        for credential_field in ("scm_token", "requirements_token"):
+            if credential_field not in fields:
+                fields[credential_field] = None
     for key, value in fields.items():
         if hasattr(project, key):
             setattr(project, key, value)
-    if "repo_url" in fields and isinstance(fields["repo_url"], str):
-        project.normalized_repo_url = normalize_repo_url(fields["repo_url"])
+    if new_repo_url is not None:
+        project.normalized_repo_url = normalize_repo_url(new_repo_url)
     await db.commit()
     await db.refresh(project)
     return project

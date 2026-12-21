@@ -3875,7 +3875,7 @@
         "summary": "Get Project Detail"
       },
       "patch": {
-        "description": "Update project metadata.\n\nArgs:\n    project_id: Project UUID.\n    body: Fields to update.\n\nReturns:\n    Updated project summary.\n\nRaises:\n    HTTPException: 400 if no fields provided, 404 if not found.",
+        "description": "Update project metadata.\n\nArgs:\n    project_id: Project UUID.\n    body: Fields to update.\n\nReturns:\n    Updated project summary.\n\nRaises:\n    HTTPException: 400 if no fields provided, 404 if not found,\n        422 if the repository URL is blank or invalid.",
         "operationId": "update_project_api_v1_projects__project_id__patch",
         "parameters": [
           {

@@ -172,6 +172,27 @@ class CreateProjectRequest(BaseModel):  # type: ignore[misc]
     scm_token: str | None = None
     scm_provider: str | None = None
 
+    @field_validator("repo_url")  # type: ignore[untyped-decorator]
+    @classmethod
+    def _validate_repo_url(cls, v: str) -> str:
+        """Validate the repository clone URL as absolute HTTPS.
+
+        Args:
+            v: Candidate repository clone URL.
+
+        Returns:
+            The validated URL with surrounding whitespace trimmed.
+
+        Raises:
+            ValueError: If the URL is blank, not HTTPS, or otherwise invalid.
+        """
+        from apme_gateway.scm.repo_url import validate_repo_url  # noqa: PLC0415
+
+        try:
+            return validate_repo_url(v)
+        except ValueError:
+            raise
+
     @field_validator("branch")  # type: ignore[untyped-decorator]
     @classmethod
     def _validate_branch(cls, v: str) -> str:
@@ -223,6 +244,29 @@ class UpdateProjectRequest(BaseModel):  # type: ignore[misc]
     )
     scm_token: str | None = None
     scm_provider: str | None = None
+
+    @field_validator("repo_url")  # type: ignore[untyped-decorator]
+    @classmethod
+    def _validate_repo_url(cls, v: str | None) -> str | None:
+        """Validate a repository clone URL update as absolute HTTPS.
+
+        Args:
+            v: Candidate repository clone URL, or None to leave it unchanged.
+
+        Returns:
+            The validated URL with surrounding whitespace trimmed, or None.
+
+        Raises:
+            ValueError: If the URL is blank, not HTTPS, or otherwise invalid.
+        """
+        if v is None:
+            return None
+        from apme_gateway.scm.repo_url import validate_repo_url  # noqa: PLC0415
+
+        try:
+            return validate_repo_url(v)
+        except ValueError:
+            raise
 
     @field_validator("branch")  # type: ignore[untyped-decorator]
     @classmethod

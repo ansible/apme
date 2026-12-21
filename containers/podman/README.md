@@ -22,6 +22,10 @@ The personal UI is RHDH with APME at `http://127.0.0.1:8081`; choose guest
 sign-in. Both the frontend and authenticated upload backend are built into
 `apme-ui` from this checkout. No released plugin download or manual installation
 is needed. `up` replaces an existing pod while retaining its persistent data.
+`up.sh` shares `APME_PROXY_ADMIN_TOKEN` across Engine, Gateway, and Galaxy
+Proxy; a supplied value is preserved and an unset value gets a random
+ephemeral per-run token. Galaxy Proxy port 8765 is published on host loopback
+only (`127.0.0.1`).
 See [the host build details](../../frontend/backstage/README.md#run-the-personal-rhdh-ui).
 
 Only run the health-check once the pod is **Running**. Use `wait-for-pod.sh` to wait for that, then run the health-check (or use `wait-for-pod.sh --health-check` to wait and then run the check in one step).

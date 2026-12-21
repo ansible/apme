@@ -5,10 +5,13 @@ from __future__ import annotations
 import json
 import os
 import re
+import subprocess
 import sys
 from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
+
+import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 UP_SH = REPO_ROOT / "containers/podman/up.sh"
@@ -217,3 +220,169 @@ def test_up_sh_rejects_unavailable_explicit_abbenay_port() -> None:
     assert "APME_ABBENAY_HOST_PORT must be a TCP port" in helper
     assert "requested Abbenay UI host port" in helper
     assert "no available Abbenay UI host port in the range 8787-8887" in helper
+
+
+def _extract_proxy_token_resolver() -> str:
+    """Return the embedded shell helper that resolves the proxy admin token.
+
+    Returns:
+        Shell source for ``_resolve_proxy_admin_token``.
+
+    Raises:
+        AssertionError: If the helper is missing from ``up.sh``.
+    """
+    script = UP_SH.read_text(encoding="utf-8")
+    start = script.find("_resolve_proxy_admin_token() {")
+    if start == -1:
+        raise AssertionError("_resolve_proxy_admin_token helper not found in up.sh")
+    end = script.index("\n}\n", start) + 3
+    return script[start:end]
+
+
+def _extract_envsubst_allowlist() -> list[str]:
+    """Parse the exact variable allowlist passed to ``envsubst`` in ``up.sh``.
+
+    Returns:
+        Variable names (without ``$``) from the envsubst argument list.
+
+    Raises:
+        AssertionError: If the envsubst invocation cannot be found.
+    """
+    script = UP_SH.read_text(encoding="utf-8")
+    marker = "POD_YAML=$(envsubst '"
+    start = script.find(marker)
+    if start == -1:
+        raise AssertionError("POD_YAML envsubst invocation not found in up.sh")
+    list_start = start + len(marker)
+    list_end = script.index("'", list_start)
+    remainder = script[list_end : list_end + 200]
+    if "< containers/podman/pod.yaml)" not in remainder:
+        raise AssertionError("envsubst invocation does not read containers/podman/pod.yaml")
+    return re.findall(r"\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?", script[list_start:list_end])
+
+
+def _render_pod_yaml_with_up_sh_allowlist(values: dict[str, str]) -> str:
+    """Render ``pod.yaml`` substituting only the variables in up.sh's allowlist.
+
+    Args:
+        values: Environment values keyed by variable name.
+
+    Returns:
+        Rendered pod YAML text.
+
+    Raises:
+        AssertionError: If ``up.sh`` has an empty envsubst allowlist.
+    """
+    allowlist = _extract_envsubst_allowlist()
+    if not allowlist:
+        raise AssertionError("empty envsubst allowlist")
+    names = "|".join(re.escape(name) for name in allowlist)
+    pattern = re.compile(rf"\$\{{({names})\}}|\$({names})(?![A-Za-z0-9_])")
+    return pattern.sub(
+        lambda match: values.get(match.group(1) or match.group(2), ""), POD_YAML.read_text(encoding="utf-8")
+    )
+
+
+def _run_proxy_token_resolver(env_overrides: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    """Run the extracted token resolver helper in a clean bash process.
+
+    Args:
+        env_overrides: Environment entries added to the subprocess.
+
+    Returns:
+        Completed process with captured output.
+    """
+    helper = _extract_proxy_token_resolver()
+    env = {
+        "PATH": os.environ.get("PATH", ""),
+        "HOME": os.environ.get("HOME", "/tmp"),
+    }
+    env.update(env_overrides)
+    return subprocess.run(
+        ["bash", "-c", f"{helper}\n_resolve_proxy_admin_token"],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_up_sh_envsubst_renders_shared_proxy_admin_token() -> None:
+    """Rendered pod YAML gives Engine, Gateway, and Galaxy Proxy the same token."""
+    token = "operator-secret-token"
+    rendered = _render_pod_yaml_with_up_sh_allowlist(
+        {
+            "OPENROUTER_API_KEY": "openrouter-test",
+            "VERTEX_ANTHROPIC_API_KEY": "vertex-test",
+            "APME_AI_MODEL": "model-test",
+            "APME_ROOT": str(REPO_ROOT),
+            "APME_FEEDBACK_ENABLED": "true",
+            "APME_FEEDBACK_GITHUB_REPO": "repo/test",
+            "APME_FEEDBACK_GITHUB_TOKEN": "feedback-test",
+            "APME_PROXY_ADMIN_TOKEN": token,
+            "ABBENAY_CORS_ORIGINS": "http://127.0.0.1:8787",
+        }
+    )
+
+    assert "${" not in rendered
+    document = yaml.safe_load(rendered)
+    containers = {container["name"]: container for container in document["spec"]["containers"]}
+    resolved: dict[str, str] = {}
+    for name in ("engine", "gateway", "galaxy-proxy"):
+        env = {entry["name"]: entry.get("value") for entry in containers[name].get("env", [])}
+        assert env["APME_PROXY_ADMIN_TOKEN"] == token
+        resolved[name] = env["APME_PROXY_ADMIN_TOKEN"]
+    assert resolved == {"engine": token, "gateway": token, "galaxy-proxy": token}
+
+
+def test_up_sh_proxy_token_resolver_preserves_host_value() -> None:
+    """A host-supplied token is returned unchanged without a generation notice."""
+    result = _run_proxy_token_resolver({"APME_PROXY_ADMIN_TOKEN": "custom-token"})
+
+    assert result.returncode == 0
+    assert result.stdout.strip() == "custom-token"
+    assert "generated an ephemeral token" not in result.stderr
+
+
+def test_up_sh_proxy_token_resolver_generates_ephemeral_default() -> None:
+    """An unset or blank token yields a random per-run token without leaking it."""
+    no_token = _run_proxy_token_resolver({})
+    blank = _run_proxy_token_resolver({"APME_PROXY_ADMIN_TOKEN": "   "})
+    another = _run_proxy_token_resolver({})
+
+    for result in (no_token, blank, another):
+        assert result.returncode == 0
+        token = result.stdout.strip()
+        assert re.fullmatch(r"[0-9a-f]{64}", token)
+        assert "generated an ephemeral token" in result.stderr
+        assert token not in result.stderr
+    assert no_token.stdout != another.stdout
+
+
+def test_up_sh_proxy_token_resolver_rejects_yaml_breaking_values() -> None:
+    """The resolver rejects tokens invalid for the proxy or double-quoted YAML entry."""
+    for bad_token in ('bad"token', "bad\\token", "bad\ntoken", "tokén", "bad\x07token"):
+        result = _run_proxy_token_resolver({"APME_PROXY_ADMIN_TOKEN": bad_token})
+
+        assert result.returncode != 0
+        assert "must be printable single-line ASCII without double quotes or backslashes" in result.stderr
+
+
+def test_up_sh_wires_resolved_proxy_token_into_envsubst() -> None:
+    """up.sh resolves and exports the token before rendering the pod YAML."""
+    script = UP_SH.read_text(encoding="utf-8")
+
+    assert "APME_PROXY_ADMIN_TOKEN=$(_resolve_proxy_admin_token)" in script
+    assert "export APME_PROXY_ADMIN_TOKEN" in script
+    assert "APME_PROXY_ADMIN_TOKEN" in _extract_envsubst_allowlist()
+    assert script.index("APME_PROXY_ADMIN_TOKEN=$(_resolve_proxy_admin_token)") < script.index("POD_YAML=$(envsubst")
+
+
+def test_pod_yaml_binds_proxy_host_port_to_loopback() -> None:
+    """Podman publishes Galaxy Proxy 8765 on host loopback only."""
+    document = yaml.safe_load(POD_YAML.read_text(encoding="utf-8"))
+    containers = {container["name"]: container for container in document["spec"]["containers"]}
+    proxy_port = next(port for port in containers["galaxy-proxy"]["ports"] if port["containerPort"] == 8765)
+
+    assert proxy_port["hostPort"] == 8765
+    assert proxy_port["hostIP"] == "127.0.0.1"
