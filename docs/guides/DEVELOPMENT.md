@@ -148,7 +148,15 @@ src/apme_engine/
 │   ├── discovery.py        resolve_engine() — gRPC channel setup
 │   ├── output.py           Human-readable / structured CLI output
 │   ├── ansi.py             Zero-dependency ANSI styling (NO_COLOR/FORCE_COLOR)
-│   ├── _convert.py         Internal proto ↔ dict conversion
+│   ├── gateway_client.py   Gateway REST client (SBOM, suppressions)
+│   ├── sarif.py            SARIF 2.1.0 output rendering
+│   ├── sbom_cmd.py         SBOM subcommand (Gateway-backed)
+│   ├── suppress_cmd.py     suppress add/list/remove subcommands
+│   ├── _exit_codes.py      Shared exit-code constants
+│   ├── _galaxy_config.py   .apme/galaxy.yml loading
+│   ├── _project_root.py    Project-root discovery
+│   ├── _rules_yml.py       .apme/rules.yml parsing (per-rule overrides)
+│   ├── _suppressions.py    .apme/suppressions.yml handling
 │   └── _models.py          Internal DTOs
 ├── runner.py               run_scan() → ScanContext
 ├── formatter.py            YAML formatter (format_content)
@@ -629,7 +637,7 @@ uv run python scripts/debug/ws-diag.py tests/fixtures/terrible-playbook
 
 | Prefix | Category | Examples |
 |--------|----------|----------|
-| **L** | Lint (style, correctness, best practice) | L002–L119 (with gaps) |
+| **L** | Lint (style, correctness, best practice) | L003–L119 (with gaps) |
 | **M** | Modernize (ansible-core metadata) | M001–M048 (with gaps) |
 | **R** | Risk/security and advisory rules | R101–R501 (with gaps) |
 | **P** | Policy (legacy, superseded by L058/L059) | P001–P004 |
@@ -644,12 +652,17 @@ Defined in `pyproject.toml`:
 
 | Command | Module | Purpose |
 |---------|--------|---------|
-| `apme` | `apme_engine.cli:main` | CLI (check, format, remediate, health-check) |
+| `apme` | `apme_engine.cli:main` | CLI (check, format, remediate, sbom, suppress, daemon, health-check) |
 | `apme-engine` | `apme_engine.daemon.engine_main:main` | Engine daemon |
 | `apme-native-validator` | `apme_engine.daemon.native_validator_main:main` | Native validator daemon |
 | `apme-opa-validator` | `apme_engine.daemon.opa_validator_main:main` | OPA validator daemon |
 | `apme-ansible-validator` | `apme_engine.daemon.ansible_validator_main:main` | Ansible validator daemon |
-| `apme-gitleaks-validator` | `apme_engine.daemon.gitleaks_validator_main:main` | Gitleaks validator daemon |
+| `apme-gitleaks-validator` | `apme_engine.daemon.gitleaks_validator_main:main` | Gitleaks validator daemon (optional) |
+| `apme-collection-health-validator` | `apme_engine.daemon.collection_health_main:main` | Collection Health validator daemon (optional) |
+| `apme-dep-audit-validator` | `apme_engine.daemon.dep_audit_main:main` | Dependency Audit validator daemon (optional) |
+| `galaxy-proxy` | `galaxy_proxy.cli:main` | Galaxy Proxy service |
+| `apme-gateway` | `apme_gateway.main:main` | Gateway (persistence + REST API) |
+| `apme-mcp` | `apme_mcp.server:main` | MCP server over the Gateway REST API |
 
 ## Personal RHDH UI image
 

@@ -25,8 +25,8 @@ tox -e build
 # 2. Start the pod
 tox -e up
 
-# 3. Check version
-tox -e cli -- --version
+# 3. Confirm the CLI is operational
+tox -e cli -- --help
 
 # 4. Scan sample content
 tox -e cli -- check /path/to/playbook.yml
@@ -149,13 +149,13 @@ Suppress known violations using content-based fingerprints:
 apme check --json . | jq '.violations[] | {rule_id, fingerprint}'
 
 # Add a suppression (baseline a known issue)
-apme suppress add L026 --fingerprint abc123def456...
+apme suppress add --rule-id L026 --fingerprint abc123def456... .
 
 # List all suppressions
-apme suppress list
+apme suppress list .
 
-# Remove a suppression
-apme suppress remove L026 --fingerprint abc123def456...
+# Remove a suppression (by fingerprint prefix)
+apme suppress remove abc123def456 .
 
 # Show suppressed violations in output
 apme check --show-suppressed .
@@ -182,7 +182,7 @@ apme check -vv .
 ### Pod Startup and Basic Scan
 
 ```bash
-# Build and start the pod (9 containers)
+# Build and start the pod (13 containers)
 tox -e up
 
 # Wait for services to be ready
@@ -222,7 +222,16 @@ tox -e wipe
 
 ### GitHub Actions
 
-Create `.github/workflows/apme-test.yml`:
+Create `.github/workflows/apme-test.yml`. The repository's composite action
+(`action.yml`) installs the CLI and scans against a hosted APME deployment —
+pin a commit SHA until `ansible/apme@v1` is published (see #501):
+
+> **Note:** until the action's CLI installation is fixed (#1088 — it
+> currently installs `apme-engine` from PyPI, where the package is not
+> published), any use of the action fails at its install step. Until then,
+> run the CLI directly from a release tag — see
+> [examples/ci/github-actions/](../../examples/ci/github-actions/) for a
+> working, copy-paste-ready workflow.
 
 ```yaml
 name: APME Test
@@ -231,19 +240,27 @@ on: [push, pull_request]
 jobs:
   apme:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+      pull-requests: write
     steps:
       - uses: actions/checkout@v4
 
-      - uses: ansible/apme@v1
+      - uses: ansible/apme@<commit-sha>
         with:
-          path: "."
-          fail-on-violations: "true"
+          engine-address: ${{ secrets.APME_ENGINE_ADDRESS }}
+          target: "."
+          sarif: "true"
 ```
 
+See [examples/ci/github-actions/](../../examples/ci/github-actions/) for
+complete, copy-paste-ready workflows.
+
 **Verify**:
-- Action installs and runs
+- Action installs the CLI and connects to the hosted Engine
 - Violations cause workflow failure
-- Report artifact is uploaded
+- SARIF report is uploaded
 
 ### GitLab CI
 
@@ -251,15 +268,12 @@ Create `.gitlab-ci.yml`:
 
 ```yaml
 apme-check:
+  # CLI image (ENTRYPOINT is `apme`); point it at a reachable Engine.
   image: ghcr.io/ansible/apme-cli:latest
-  services:
-    - name: ghcr.io/ansible/apme-primary:latest
-      alias: primary
+  variables:
+    APME_ENGINE_ADDRESS: "engine.example.com:50051"
   script:
     - apme check . --json > apme-report.json
-  variables:
-    APME_PRIMARY_HOST: primary
-    APME_PRIMARY_PORT: "50051"
   artifacts:
     paths:
       - apme-report.json
@@ -394,7 +408,7 @@ apme remediate --ai --auto-approve .
 
 | Variable | Purpose | Example |
 |----------|---------|---------|
-| `APME_PRIMARY_ADDRESS` | Override Primary gRPC address | `localhost:50051` |
+| `APME_ENGINE_ADDRESS` | Override Engine gRPC address | `localhost:50051` |
 | `APME_ABBENAY_ADDR` | Abbenay AI daemon address | `localhost:50057` |
 | `APME_ABBENAY_TOKEN` | AI consumer auth token | `your-token` |
 | `NO_COLOR` | Disable ANSI colors | `1` |
@@ -414,7 +428,7 @@ apme daemon status
 apme daemon start
 
 # Or use explicit address
-APME_PRIMARY_ADDRESS=localhost:50051 apme check .
+APME_ENGINE_ADDRESS=localhost:50051 apme check .
 ```
 
 ### OPA binary not found
@@ -451,7 +465,8 @@ After testing, please provide feedback:
 4. **UX issues**: Confusing output, unclear messages
 5. **Performance**: Scan times, memory usage
 
-Include the APME version (`apme --version`) and ansible-core version in reports.
+Include the APME release you are running (CLI git tag or container image
+tag) and the ansible-core version in reports.
 
 ---
 
@@ -465,6 +480,7 @@ Include the APME version (`apme --version`) and ansible-core version in reports.
 | `deprecated-modules.yml` | M001, M009 |
 | `messy-formatting.yml` | Formatting issues (L040) |
 | `vault-reference.yml` | 0 (Jinja2 filtering test) |
+| `sensitive-vars.yml` | M031 (register_secret for sensitive set_fact values) |
 
 Location: `tests/fixtures/customer-test/`
 

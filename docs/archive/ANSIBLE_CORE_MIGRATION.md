@@ -242,8 +242,8 @@ All new M-series rules should be **version-gated**: they only fire when the targ
 
 Each rule gets:
 - A colocated test (`*_test.py` or `*_test.rego`)
-- A `.md` doc with violation/pass examples (per [RULE_DOC_FORMAT.md](RULE_DOC_FORMAT.md))
-- An entry in [LINT_RULE_MAPPING.md](LINT_RULE_MAPPING.md)
+- A `.md` doc with violation/pass examples (per [RULE_DOC_FORMAT.md](../rules/RULE_DOC_FORMAT.md))
+- An entry in [LINT_RULE_MAPPING.md](../rules/LINT_RULE_MAPPING.md)
 
 ## Source
 

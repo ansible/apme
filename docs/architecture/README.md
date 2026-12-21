@@ -10,7 +10,7 @@ final output.
 > built the way it was — alternatives considered, trade-offs, and rationale.
 
 The former monolithic `ARCHITECTURE.md` and `DATA_FLOW.md` have been
-[archived](../archive/); their content is now covered by docs 00–18
+[archived](../archive/README.md); their content is now covered by docs 00–18
 below.
 
 ## Pipeline Overview

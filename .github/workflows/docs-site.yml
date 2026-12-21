@@ -1,0 +1,85 @@
+---
+name: docs-site
+
+# Build the MkDocs site from docs/ and publish it to the `docs/` subtree of
+# the `gh-pages` branch (ADR-080). The ROOT of `gh-pages` is the manually
+# maintained Helm chart repository (README.md, index.yaml, values-*.yaml);
+# this workflow only ever replaces the docs/ subtree and must never touch
+# chart files. See .sdlc/adrs/ADR-080-docs-site-gh-pages.md.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+concurrency:
+  group: docs-site-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pages: write   # request a legacy Pages build after pushing (see deploy step)
+
+env:
+  FORCE_COLOR: 1
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+
+      - name: Build the docs site (strict)
+        run: uvx --with-requirements ci/tox-requirements.txt tox -e docs
+
+      - name: Deploy site to gh-pages/docs (chart-preserving)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          # gh-pages root = Helm chart repository, maintained by hand.
+          # Only the docs/ subtree is owned by this workflow (ADR-080).
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git fetch origin gh-pages
+          git worktree add ../gh-pages-tree origin/gh-pages
+
+          # CHART-SEAM: the deploy below (copy target, dirty-check, and
+          # staging) is scoped to the docs/ subtree so the Helm chart at
+          # the branch root survives. When the chart is retired, replace
+          # this whole block per ADR-080's "Retiring the Helm chart"
+          # runbook (site takes over the root).
+          rm -rf ../gh-pages-tree/docs
+          mkdir ../gh-pages-tree/docs
+          cp -a site/. ../gh-pages-tree/docs/
+
+          cd ../gh-pages-tree
+          if [ -z "$(git status --porcelain -- docs)" ]; then
+            echo "Docs site unchanged; nothing to commit."
+          else
+            git add docs
+            git commit -m "docs: publish site for ${GITHUB_REF_NAME}"
+            git push origin HEAD:gh-pages
+          fi
+          # A push made with GITHUB_TOKEN does not reliably trigger a legacy
+          # branch-based Pages build, so request one on every run — including
+          # reruns where the tree is unchanged but the previous build request
+          # failed. Only a queued (201/202) or already-in-progress (409)
+          # response is acceptable; anything else fails the job so the site
+          # cannot silently stay stale.
+          pages_status="$(gh api --method POST "/repos/${GITHUB_REPOSITORY}/pages/builds" --include 2>/dev/null | head -n 1 | grep -oE '[0-9]{3}' | tail -n 1 || true)"
+          case "$pages_status" in
+            201 | 202 | 409)
+              echo "Pages build requested (HTTP $pages_status)."
+              ;;
+            *)
+              echo "::error::Pages build request failed (HTTP ${pages_status:-none}); the push succeeded but the site may not rebuild."
+              exit 1
+              ;;
+          esac

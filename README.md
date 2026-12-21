@@ -106,19 +106,20 @@ Validator fan-out uses gRPC; Galaxy Proxy is HTTP (PEP 503). The engine parses c
 ### Try it now
 
 ```bash
-pip install apme-engine@git+https://github.com/ansible/apme.git@v2026.8.2
+pip install apme-engine@git+https://github.com/ansible/apme.git@v2026.9.4
 apme check /path/to/your/project
 ```
 
-CLI package tags (PyPI / git tags such as `v2026.8.2`) and container image
+CLI package tags (git tags such as `v2026.9.4`; the package is not on PyPI) and container image
 tags are **independent release channels** — pin each channel explicitly for your
 environment. Kubernetes deployments use the [APME Operator](https://github.com/ansible/apme-operator).
 
 The CLI automatically starts a local daemon with core validators (Native, OPA, Ansible) and Galaxy Proxy — no full pod required. The OPA validator gRPC server is always started; policy evaluation uses Podman by default (`OPA_USE_PODMAN=1`) or a local `opa` binary when `OPA_USE_PODMAN=0`. Optional validators (Gitleaks, Collection Health, Dep Audit) are not started by
-default; pass `include_optional=True` to `start_daemon()` (or
-`apme daemon start --include-optional`) to start them. See the
-[CLI Guide](docs/guides/CLI.md) for full usage, CI integration, and limitations
-compared to deployment methods.
+the CLI daemon — run the full pod (see the
+[Deployment Guide](docs/guides/DEPLOYMENT.md)) or call
+`start_daemon(include_optional=True)` from the Python API to include them.
+See the [CLI Guide](docs/guides/CLI.md) for full usage, CI integration, and
+limitations compared to deployment methods.
 
 ### Remediation
 

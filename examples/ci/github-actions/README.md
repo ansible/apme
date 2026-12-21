@@ -201,7 +201,7 @@ To make APME a required check before merging:
 
 ## Requirements
 
-- **Runner:** Any runner with Python 3.10+ (e.g. `ubuntu-24.04`).
+- **Runner:** Any runner with Python 3.12+ (e.g. `ubuntu-24.04`).
 - **Permissions:** `security-events: write` for SARIF, `pull-requests: write`
   for PR comments.
 - **Network:** Connectivity from the runner to your APME Engine gRPC endpoint.

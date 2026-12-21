@@ -13,9 +13,7 @@ Run APME checks locally before committing Ansible content.
 
 2. Install APME:
    ```bash
-   pip install apme-engine
-   # or
-   uv pip install apme-engine
+   pip install apme-engine@git+https://github.com/ansible/apme.git@v2026.9.4
    ```
 
 ## Setup
@@ -138,7 +136,7 @@ which apme
 ```
 
 If using a virtualenv, either:
-- Install APME globally: `pip install --user apme-engine`
+- Install APME globally: `pip install --user apme-engine@git+https://github.com/ansible/apme.git@v2026.9.4`
 - Or activate the venv before committing
 
 ### Slow on large repos

@@ -363,4 +363,4 @@ Engine, Native, OPA, Ansible, and Gitleaks all implement the `Health` RPC. A ser
 
 ## Decision records
 
-See [ADR.md](ADR.md) for the full Architecture Decision Record covering all major design choices.
+See [ADR index](../../.sdlc/adrs/README.md) for the full Architecture Decision Record covering all major design choices.
