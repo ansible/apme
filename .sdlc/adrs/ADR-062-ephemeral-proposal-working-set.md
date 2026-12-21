@@ -273,3 +273,4 @@ match.
 | 2026-07-21 | Brad Thornton | AI escalation triage before Gate 2 (lift deferred) |
 | 2026-08-31 | AI Agent | PR flush is invoked from `record_scan_scm_publish` as well as `set_scan_pr_url` |
 | 2026-12-21 | Agent | Preserve skipped triage findings and their per-finding review status in completed reports |
+| 2026-12-21 | Agent | Mixed-outcome shared transform nodes stay declined so a rejected co-fix cannot promote a skipped finding to fixed |
