@@ -215,7 +215,7 @@ src/apme_engine/
 │   └── ansible_best_practices.yml  structured best practices for AI prompts
 │
 ├── daemon/                 async gRPC servers (all use grpc.aio)
-│   ├── engine_server.py   Engine orchestrator (engine + fan-out + remediation)
+│   ├── engine_server.py   Engine orchestrator facade (core/session/AI/result mixins)
 │   ├── engine_main.py     entry point: apme-engine (asyncio.run)
 │   ├── native_validator_server.py   (async, CPU work in run_in_executor)
 │   ├── native_validator_main.py

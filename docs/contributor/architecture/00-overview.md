@@ -134,10 +134,10 @@ The pipeline spans multiple services within the APME pod:
 | File | Role |
 |------|------|
 | `src/apme_engine/cli/__init__.py` | CLI entry point and command dispatch |
-| `src/apme_engine/daemon/engine_server.py` | Engine orchestrator (`EngineServicer`) |
+| `src/apme_engine/daemon/engine_server.py` | Engine orchestrator facade (`EngineServicer`, composed from mixins in `engine_*` modules) |
 | `src/apme_engine/runner.py` | ARI scanner adapter (`run_scan`) |
 | `src/apme_engine/engine/scanner.py` | ARI scanner (`ARIScanner.evaluate`) |
-| `src/apme_engine/engine/content_graph.py` | `ContentGraph` model |
+| `src/apme_engine/graph/content_graph.py` | `ContentGraph` model |
 | `src/apme_engine/remediation/graph_engine.py` | `GraphRemediationEngine` convergence loop |
 | `src/apme_engine/venv_manager/session.py` | `VenvSessionManager` |
 | `src/apme_engine/daemon/event_emitter.py` | Event sink fan-out |

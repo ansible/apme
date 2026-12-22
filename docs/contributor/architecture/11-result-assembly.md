@@ -330,7 +330,8 @@ neither in the open-source identifier set nor a valid CycloneDX `license.id`.
 | File | Key types/functions |
 |------|---------------------|
 | `src/apme_engine/remediation/graph_engine.py` | `splice_modifications()`, `FilePatch`, `GraphFixReport` |
-| `src/apme_engine/daemon/engine_server.py` | `_session_build_result()`, `_build_fix_event()`, `_build_manifest()` |
+| `src/apme_engine/daemon/engine_session_result.py` | `_session_build_result()`, `_build_fix_event()` |
+| `src/apme_engine/daemon/engine_server_helpers.py` | `_build_manifest()` |
 | `src/apme_engine/daemon/event_emitter.py` | `emit_fix_completed()`, `EventSink` protocol |
 | `src/apme_engine/daemon/sinks/grpc_reporting.py` | `GrpcReportingSink` |
 | `proto/apme/v1/reporting.proto` | `FixCompletedEvent`, `ReportAck` |

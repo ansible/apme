@@ -124,7 +124,8 @@ The CLI's `format_cmd.py` handles:
 
 | File | Key functions |
 |------|---------------|
-| `src/apme_engine/daemon/engine_server.py` | `_format_files()`, `_session_process()` (Phase 1-2) |
+| `src/apme_engine/daemon/engine_server_core.py` | `_format_files()` |
+| `src/apme_engine/daemon/engine_session_protocol.py` | `_session_process()` (Phase 1-2) |
 | `src/apme_engine/formatter.py` | `format_content()` |
 | `src/apme_engine/cli/format_cmd.py` | `run_format()` |
 

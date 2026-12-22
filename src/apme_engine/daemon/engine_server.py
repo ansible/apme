@@ -288,7 +288,7 @@ _MIRROR_MODULE_NAMES = (
 
 
 class _EngineServerModule(types.ModuleType):
-    """Module type that mirrors monkeypatches into the implementation mixins."""
+    """Module type that mirrors monkeypatches for existing mixin bindings."""
 
     def __setattr__(self, name: str, value: object) -> None:
         """Set an attribute on this module and mirror it to implementation modules.
@@ -300,7 +300,7 @@ class _EngineServerModule(types.ModuleType):
         super().__setattr__(name, value)
         for module_name in _MIRROR_MODULE_NAMES:
             module = sys.modules.get(module_name)
-            if module is not None and module is not self:
+            if module is not None and module is not self and name in module.__dict__:
                 setattr(module, name, value)
 
 

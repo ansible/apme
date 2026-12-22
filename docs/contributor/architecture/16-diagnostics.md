@@ -218,7 +218,7 @@ from this data.
 | File | Role |
 |------|------|
 | `proto/apme/v1/common.proto` | `RuleTiming`, `ValidatorDiagnostics`, `ScanDiagnostics` |
-| `src/apme_engine/daemon/engine_server.py` | Aggregates validator diagnostics + engine timing |
+| `src/apme_engine/daemon/engine_server.py` + `engine_server_helpers.py` | Aggregates validator diagnostics + engine timing |
 | `src/apme_engine/runner.py` | Engine phase timing (`parse_ms`, `annotate_ms`) |
 | `src/apme_engine/cli/output.py` | `print_diagnostics_v()`, `print_diagnostics_vv()` |
 | `src/apme_gateway/grpc_reporting/servicer.py` | `_diagnostics_to_json()` for persistence |

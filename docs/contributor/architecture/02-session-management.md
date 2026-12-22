@@ -121,7 +121,8 @@ The Engine looks up the session in the store and replays its current state:
 
 | File | Key types/functions |
 |------|---------------------|
-| `src/apme_engine/daemon/engine_server.py` | `EngineServicer.FixSession()`, `_session_upload_start()`, `_session_upload_append()`, `_write_chunked_fs()` |
+| `src/apme_engine/daemon/engine_session_protocol.py` | `EngineServicer.FixSession()`, `_session_upload_start()`, `_session_seal_and_process()`, `_session_process()` |
+| `src/apme_engine/daemon/engine_upload.py` | `_session_upload_append()` |
 | `src/apme_engine/daemon/session.py` | `SessionStore`, `SessionState`, `ResourceExhaustedError` |
 
 ## Related ADRs
