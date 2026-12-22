@@ -89,7 +89,9 @@ class RolePathIncludeGraphRule(GraphRule):
             mo = {}
         raw = mo.get("file")
         if raw is None or raw == "":
-            raw = mo.get("_raw_params")
+            # The parser normalizes free-form arguments to ``_raw_params``
+            # (``_raw`` in the content graph), e.g. ``include_tasks: foo.yml``.
+            raw = mo.get("_raw_params") or mo.get("_raw")
         if isinstance(raw, str):
             src = raw
         elif raw is not None:
