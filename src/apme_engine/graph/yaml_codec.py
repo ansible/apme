@@ -1,0 +1,39 @@
+"""YAML codec facade for the content graph."""
+
+from __future__ import annotations
+
+from apme_engine.graph.yaml_fields import _apply_parsed_fields as _apply_parsed_fields
+from apme_engine.graph.yaml_fields import _apply_sanitized_parsed_fields as _apply_sanitized_parsed_fields
+from apme_engine.graph.yaml_fields import _capture_resolved_fields as _capture_resolved_fields
+from apme_engine.graph.yaml_fields import _changed_alias_sources as _changed_alias_sources
+from apme_engine.graph.yaml_fields import _lookup_path as _lookup_path
+from apme_engine.graph.yaml_fields import _mapping_at_path as _mapping_at_path
+from apme_engine.graph.yaml_fields import _module_key_from_parsed as _module_key_from_parsed
+from apme_engine.graph.yaml_fields import _overlay_external_merges as _overlay_external_merges
+from apme_engine.graph.yaml_fields import _preserved_become_member as _preserved_become_member
+from apme_engine.graph.yaml_fields import _preserved_field_value as _preserved_field_value
+from apme_engine.graph.yaml_fields import _reconcile_mapping_entries as _reconcile_mapping_entries
+from apme_engine.graph.yaml_fields import _reconcile_sanitized_value as _reconcile_sanitized_value
+from apme_engine.graph.yaml_fields import _removed_merge_overrides as _removed_merge_overrides
+from apme_engine.graph.yaml_fields import _restore_node_state as _restore_node_state
+from apme_engine.graph.yaml_sanitize import _BECOME_KEYS as _BECOME_KEYS
+from apme_engine.graph.yaml_sanitize import _EXTERNAL_ALIAS_PLACEHOLDER as _EXTERNAL_ALIAS_PLACEHOLDER
+from apme_engine.graph.yaml_sanitize import _MISSING_VALUE as _MISSING_VALUE
+from apme_engine.graph.yaml_sanitize import _SCALAR_CHANGE_KEYS as _SCALAR_CHANGE_KEYS
+from apme_engine.graph.yaml_sanitize import _TASK_META_KEYS as _TASK_META_KEYS
+from apme_engine.graph.yaml_sanitize import _AliasPathFrame as _AliasPathFrame
+from apme_engine.graph.yaml_sanitize import _anchored_top_level_keys as _anchored_top_level_keys
+from apme_engine.graph.yaml_sanitize import _apply_top_level_scalar_changes as _apply_top_level_scalar_changes
+from apme_engine.graph.yaml_sanitize import _as_str_list as _as_str_list
+from apme_engine.graph.yaml_sanitize import _contains_external_alias_placeholder as _contains_external_alias_placeholder
+from apme_engine.graph.yaml_sanitize import _external_alias_sources as _external_alias_sources
+from apme_engine.graph.yaml_sanitize import _external_merge_paths as _external_merge_paths
+from apme_engine.graph.yaml_sanitize import _parse_yaml_for_update as _parse_yaml_for_update
+from apme_engine.graph.yaml_sanitize import _patch_top_level_scalars as _patch_top_level_scalars
+from apme_engine.graph.yaml_sanitize import _preserve_named_anchors as _preserve_named_anchors
+from apme_engine.graph.yaml_sanitize import _sanitize_external_aliases as _sanitize_external_aliases
+from apme_engine.graph.yaml_sanitize import _SanitizedFragment as _SanitizedFragment
+from apme_engine.graph.yaml_sanitize import _task_relative_path as _task_relative_path
+from apme_engine.graph.yaml_sanitize import _top_level_external_alias_names as _top_level_external_alias_names
+from apme_engine.graph.yaml_sanitize import _top_level_scalar_changes as _top_level_scalar_changes
+from apme_engine.graph.yaml_sanitize import _YamlDumper as _YamlDumper

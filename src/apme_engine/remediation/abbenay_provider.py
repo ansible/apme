@@ -31,7 +31,7 @@ from apme_engine.remediation.ai_provider import (
     AIValidationResult,
     AIValidationVerdict,
 )
-from apme_engine.rule_catalog import _parse_ai_prompt_map
+from apme_engine.rule_catalog import parse_ai_prompt_map
 
 logger = logging.getLogger(__name__)
 
@@ -582,7 +582,7 @@ _RULE_DOC_DIRS = [
 def _load_ai_prompts() -> dict[str, str]:
     """Load ``ai_prompt`` hints from rule doc frontmatter across all validators.
 
-    Delegates to :func:`apme_engine.rule_catalog._parse_ai_prompt_map`, the
+    Delegates to :func:`apme_engine.rule_catalog.parse_ai_prompt_map`, the
     single shared frontmatter parser, so AI-assisted remediation and the
     public ``apme_engine.rule_catalog.get_rule_guidance`` API can never
     drift apart. This wrapper only exists to (a) target ``_RULE_DOC_DIRS``
@@ -592,7 +592,7 @@ def _load_ai_prompts() -> dict[str, str]:
     Returns:
         Mapping of rule_id to ai_prompt text.
     """
-    prompts = _parse_ai_prompt_map(_RULE_DOC_DIRS)
+    prompts = parse_ai_prompt_map(_RULE_DOC_DIRS)
     logger.debug("Loaded ai_prompt hints for %d rules", len(prompts))
     return prompts
 

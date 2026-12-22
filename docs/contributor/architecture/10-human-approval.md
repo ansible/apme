@@ -210,7 +210,8 @@ is not offered on Gate 1 node cards.
 | File | Key types/functions |
 |------|---------------------|
 | `src/apme_engine/daemon/session_approval.py` | `SessionApproval`, `_apply_graph_approvals()` |
-| `src/apme_engine/daemon/engine_server.py` | `FixSession()`, `_build_graph_proposals()` |
+| `src/apme_engine/daemon/engine_session_protocol.py` | `FixSession()` |
+| `src/apme_engine/daemon/engine_ai_proposal.py` | `_build_graph_proposals()` |
 | `src/apme_engine/cli/remediate.py` | `_interactive_review()`, `_prompt_ynasq()` |
 | `src/apme_engine/cli/check.py` | Auto-decline on `proposals` event |
 | `proto/apme/v1/engine.proto` | `Proposal`, `ProposalsReady`, `ApprovalRequest`, `ApprovalAck` |

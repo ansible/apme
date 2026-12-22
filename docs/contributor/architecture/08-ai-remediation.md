@@ -184,7 +184,7 @@ Auto-discovery checks for Unix sockets at:
 | `src/apme_engine/remediation/ai_provider.py` | `AIProvider` protocol, `AINodeFix`, `AISkipped` |
 | `src/apme_engine/remediation/ai_context.py` | `build_ai_node_context()`, `AINodeContext` |
 | `src/apme_engine/remediation/abbenay_provider.py` | `AbbenayProvider`, `_build_node_prompt()`, `_parse_node_response()` |
-| `src/apme_engine/daemon/engine_server.py` | `_resolve_ai_provider()` |
+| `src/apme_engine/daemon/engine_ai_proposal.py` | `_resolve_ai_provider()` |
 
 ## Related ADRs
 

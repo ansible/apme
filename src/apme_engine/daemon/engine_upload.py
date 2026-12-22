@@ -141,6 +141,9 @@ def _hash_upload_files(files: Mapping[str, bytes]) -> str:
     return digest.hexdigest()
 
 
+hash_upload_files = _hash_upload_files
+
+
 def _hash_upload_chunk(chunk: ScanChunk) -> str:
     """Hash a chunk's payload with the same normalize+dedup as append.
 

@@ -20,7 +20,6 @@ from typing import cast
 
 from fastapi import APIRouter, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from apme_engine.graph.audit_metadata import sanitize_audit_metadata_value
@@ -61,6 +60,11 @@ from apme_gateway.api.schemas import (
     PythonPackageRefSchema,
     PythonPackageSummary,
     RemediationRateEntry,
+    RuleConfigPutBody,
+    RuleDetailOut,
+    RuleListItem,
+    RuleOverrideOut,
+    RuleStatsOut,
     SessionDetail,
     SessionSummary,
     SuppressionSchema,
@@ -592,13 +596,16 @@ async def list_projects(
             order=order,
         )
         total = await q.project_count(db)
+        project_ids = [proj.id for proj in projects]
+        scan_counts = await q.project_scan_counts(db, project_ids)
+        overview = await q.project_scan_overview(db, project_ids, per_project=2)
         items: list[ProjectSummary] = []
         for proj in projects:
-            scan_cnt = await q.project_scan_count(db, proj.id)
-            trend_scans = await q.project_trend(db, proj.id, limit=2)
-            last_scan_at = trend_scans[0].created_at if trend_scans else None
-            vt = _compute_violation_trend(trend_scans)
-            violation_count = await q.project_violation_count(db, proj.id)
+            scan_cnt = scan_counts.get(proj.id, 0)
+            points = overview.get(proj.id, [])
+            last_scan_at = points[0][0] if points else None
+            vt = _compute_violation_trend_from_points(points)
+            violation_count = points[0][1] if points else 0
 
             active_op_summary = None
             op = registry.get_by_project(proj.id)
@@ -632,6 +639,38 @@ async def list_projects(
     return PaginatedResponse(total=total, limit=limit, offset=offset, items=items)
 
 
+def _trend_label(latest: int, previous: int) -> str:
+    """Classify a violation-count trend from two run totals.
+
+    Args:
+        latest: Violation count of the newest scan.
+        previous: Violation count of the preceding scan.
+
+    Returns:
+        ``"improving"`` when the latest run has fewer violations, ``"declining"``
+        when it has more, or ``"stable"`` when unchanged.
+    """
+    if latest < previous:
+        return "improving"
+    if latest > previous:
+        return "declining"
+    return "stable"
+
+
+def _compute_violation_trend_from_points(points: list[tuple[str, int]]) -> str:
+    """Derive a trend direction from newest-first scan points.
+
+    Args:
+        points: Newest-first ``(created_at, total_violations)`` pairs.
+
+    Returns:
+        Trend label as described in :func:`_trend_label`.
+    """
+    if len(points) < 2:
+        return "stable"
+    return _trend_label(points[0][1], points[1][1])
+
+
 def _compute_violation_trend(scans: list[Scan]) -> str:
     """Derive a trend direction from the latest and previous run counts.
 
@@ -644,13 +683,7 @@ def _compute_violation_trend(scans: list[Scan]) -> str:
     """
     if len(scans) < 2:
         return "stable"
-    latest = scans[0].total_violations
-    previous = scans[1].total_violations
-    if latest < previous:
-        return "improving"
-    if latest > previous:
-        return "declining"
-    return "stable"
+    return _trend_label(scans[0].total_violations, scans[1].total_violations)
 
 
 @router.get("/projects/{project_id}")  # type: ignore[untyped-decorator]
@@ -1369,10 +1402,7 @@ async def list_active_operations() -> list[dict[str, object]]:
     name_map: dict[str, str] = {}
     try:
         async with get_session() as db:
-            for pid in project_ids:
-                proj = await q.get_project(db, pid)
-                if proj:
-                    name_map[pid] = proj.name
+            name_map = await q.project_names(db, project_ids)
     except (ImportError, AttributeError, KeyError):
         logger.debug("Could not resolve project names for active operations", exc_info=True)
 
@@ -1820,126 +1850,6 @@ def _to_activity_summary(scan: Scan) -> ActivitySummary:
 
 
 # ── Rule catalog (ADR-041) ───────────────────────────────────────────
-
-
-class RuleOverrideOut(BaseModel):  # type: ignore[misc]
-    """Serialized rule override for REST responses.
-
-    Attributes:
-        severity_override: Overridden severity enum int, or None if not overridden.
-        enabled_override: Overridden enabled flag, or None if not overridden.
-        enforced: When True, inline apme:ignore is bypassed.
-        updated_at: ISO 8601 timestamp of the last override change.
-    """
-
-    severity_override: int | None
-    enabled_override: bool | None
-    enforced: bool
-    updated_at: str
-
-
-class RuleListItem(BaseModel):  # type: ignore[misc]
-    """One rule with default and resolved severity / enabled state.
-
-    Attributes:
-        rule_id: Rule identifier.
-        category: Rule category (lint, modernize, risk, policy, secrets).
-        source: Validator source name.
-        description: Human-readable description.
-        scope: RuleScope enum value from registration.
-        default_severity: Catalog default severity (proto enum int).
-        default_severity_label: Label for default_severity.
-        resolved_severity: Effective severity after override.
-        resolved_severity_label: Label for resolved_severity.
-        enabled: Catalog default enabled flag.
-        ansible_core_version: PEP 440 specifier for applicable ansible-core versions.
-        resolved_enabled: Effective enabled state after override.
-        registered_at: ISO 8601 registration timestamp.
-        override: Active override row, if any.
-    """
-
-    rule_id: str
-    category: str
-    source: str
-    description: str
-    scope: int
-    default_severity: int
-    default_severity_label: str
-    resolved_severity: int
-    resolved_severity_label: str
-    enabled: bool
-    ansible_core_version: str = ""
-    resolved_enabled: bool
-    registered_at: str
-    override: RuleOverrideOut | None
-
-
-class RuleDetailOut(BaseModel):  # type: ignore[misc]
-    """Single rule with full override information.
-
-    Attributes:
-        rule_id: Rule identifier.
-        category: Rule category (lint, modernize, risk, policy, secrets).
-        source: Validator source name.
-        description: Human-readable description.
-        scope: RuleScope enum value from registration.
-        default_severity: Catalog default severity (proto enum int).
-        default_severity_label: Label for default_severity.
-        resolved_severity: Effective severity after override.
-        resolved_severity_label: Label for resolved_severity.
-        enabled: Catalog default enabled flag.
-        ansible_core_version: PEP 440 specifier for applicable ansible-core versions.
-        resolved_enabled: Effective enabled state after override.
-        registered_at: ISO 8601 registration timestamp.
-        override: Active override row, if any.
-    """
-
-    rule_id: str
-    category: str
-    source: str
-    description: str
-    scope: int
-    default_severity: int
-    default_severity_label: str
-    resolved_severity: int
-    resolved_severity_label: str
-    enabled: bool
-    ansible_core_version: str = ""
-    resolved_enabled: bool
-    registered_at: str
-    override: RuleOverrideOut | None
-
-
-class RuleStatsOut(BaseModel):  # type: ignore[misc]
-    """Aggregate statistics for the registered rule catalog.
-
-    Attributes:
-        total: Number of registered rules.
-        by_category: Counts keyed by category.
-        by_source: Counts keyed by validator source.
-        override_count: Number of rules that have at least one override row.
-    """
-
-    total: int
-    by_category: dict[str, int]
-    by_source: dict[str, int]
-    override_count: int
-
-
-class RuleConfigPutBody(BaseModel):  # type: ignore[misc]
-    """Payload for creating or partially updating a rule override.
-
-    Omitted fields are left unchanged on an existing override.
-
-    Attributes:
-        severity_override: Severity enum int (0-6), or None to clear severity override.
-        enabled_override: New enabled flag, or None to clear enabled override.
-        enforced: Whether to enforce despite inline ignores; omit to leave unchanged.
-    """
-
-    severity_override: int | None = Field(default=None, ge=0, le=6)
-    enabled_override: bool | None = None
-    enforced: bool | None = None
 
 
 def _primary_override(rule: Rule) -> RuleOverride | None:

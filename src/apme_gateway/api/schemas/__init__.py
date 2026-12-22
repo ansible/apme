@@ -1,157 +1,106 @@
-"""Package split from the original oversized module."""
+"""Pydantic request/response schemas for the Gateway REST API."""
 
 from __future__ import annotations
 
-from ._common import (
-    BaseModel as BaseModel,
-)
-from ._common import (
-    Field as Field,
-)
-from ._common import (
-    Literal as Literal,
-)
-from ._common import (
-    field_validator as field_validator,
-)
-from ._common import (
-    ipaddress as ipaddress,
-)
-from ._common import (
-    socket as socket,
-)
-from ._common import (
-    urlsplit as urlsplit,
-)
-from ._part1 import (
-    ActiveOperationSummary as ActiveOperationSummary,
-)
-from ._part1 import (
-    ActivityDetail as ActivityDetail,
-)
-from ._part1 import (
-    ActivitySummary as ActivitySummary,
-)
-from ._part1 import (
-    AiAcceptanceEntry as AiAcceptanceEntry,
-)
-from ._part1 import (
-    LogEntry as LogEntry,
-)
-from ._part1 import (
-    NotificationSchema as NotificationSchema,
-)
-from ._part1 import (
-    PatchDetail as PatchDetail,
-)
-from ._part1 import (
-    ProposalDetail as ProposalDetail,
-)
-from ._part1 import (
-    RemediationRateEntry as RemediationRateEntry,
-)
-from ._part1 import (
-    SessionDetail as SessionDetail,
-)
-from ._part1 import (
-    SessionSummary as SessionSummary,
-)
-from ._part1 import (
-    TopViolation as TopViolation,
-)
-from ._part1 import (
-    TrendPoint as TrendPoint,
-)
-from ._part1 import (
-    ViolationDetail as ViolationDetail,
-)
-from ._part2 import (
-    AiModelInfo as AiModelInfo,
-)
-from ._part2 import (
-    CollectionDetail as CollectionDetail,
-)
-from ._part2 import (
-    CollectionProjectRef as CollectionProjectRef,
-)
-from ._part2 import (
-    CollectionRefSchema as CollectionRefSchema,
-)
-from ._part2 import (
-    CollectionSummary as CollectionSummary,
-)
-from ._part2 import (
-    ComponentHealth as ComponentHealth,
-)
-from ._part2 import (
-    CreateProjectRequest as CreateProjectRequest,
-)
-from ._part2 import (
-    HealthStatus as HealthStatus,
-)
-from ._part2 import (
-    PaginatedResponse as PaginatedResponse,
-)
-from ._part2 import (
-    ProjectDependencies as ProjectDependencies,
-)
-from ._part2 import (
-    ProjectDetail as ProjectDetail,
-)
-from ._part2 import (
-    ProjectSummary as ProjectSummary,
-)
-from ._part2 import (
-    PythonPackageDetail as PythonPackageDetail,
-)
-from ._part2 import (
-    PythonPackageProjectRef as PythonPackageProjectRef,
-)
-from ._part2 import (
-    PythonPackageRefSchema as PythonPackageRefSchema,
-)
-from ._part2 import (
-    PythonPackageSummary as PythonPackageSummary,
-)
-from ._part2 import (
-    UpdateProjectRequest as UpdateProjectRequest,
-)
-from ._part3 import (
-    CollectionHealthSummary as CollectionHealthSummary,
-)
-from ._part3 import (
-    CreateGalaxyServerRequest as CreateGalaxyServerRequest,
-)
-from ._part3 import (
-    DashboardSummary as DashboardSummary,
-)
-from ._part3 import (
-    DepHealthSummary as DepHealthSummary,
-)
-from ._part3 import (
-    GalaxyServerSchema as GalaxyServerSchema,
-)
-from ._part3 import (
-    ProjectRanking as ProjectRanking,
-)
-from ._part3 import (
-    PythonCveSummary as PythonCveSummary,
-)
-from ._part3 import (
-    SubmitRequest as SubmitRequest,
-)
-from ._part3 import (
-    SubmitResponse as SubmitResponse,
-)
-from ._part3 import (
-    SuppressionSchema as SuppressionSchema,
-)
-from ._part3 import (
-    UpdateGalaxyServerRequest as UpdateGalaxyServerRequest,
-)
-from ._part3 import (
-    _require_https_galaxy_url as _require_https_galaxy_url,
-)
-from ._part4 import (
-    CreateSuppressionRequest as CreateSuppressionRequest,
-)
+from .activity import ActiveOperationSummary as ActiveOperationSummary
+from .activity import ActivityDetail as ActivityDetail
+from .activity import ActivitySummary as ActivitySummary
+from .activity import AiAcceptanceEntry as AiAcceptanceEntry
+from .activity import LogEntry as LogEntry
+from .activity import NotificationSchema as NotificationSchema
+from .activity import PatchDetail as PatchDetail
+from .activity import ProposalDetail as ProposalDetail
+from .activity import RemediationRateEntry as RemediationRateEntry
+from .activity import SessionDetail as SessionDetail
+from .activity import SessionSummary as SessionSummary
+from .activity import TopViolation as TopViolation
+from .activity import TrendPoint as TrendPoint
+from .activity import ViolationDetail as ViolationDetail
+from .dependencies import CollectionHealthSummary as CollectionHealthSummary
+from .dependencies import DepHealthSummary as DepHealthSummary
+from .dependencies import PythonCveSummary as PythonCveSummary
+from .galaxy import CreateGalaxyServerRequest as CreateGalaxyServerRequest
+from .galaxy import GalaxyServerSchema as GalaxyServerSchema
+from .galaxy import UpdateGalaxyServerRequest as UpdateGalaxyServerRequest
+from .galaxy import _require_https_galaxy_url as _require_https_galaxy_url
+from .galaxy import require_https_galaxy_url as require_https_galaxy_url
+from .operations import SubmitRequest as SubmitRequest
+from .operations import SubmitResponse as SubmitResponse
+from .projects import CollectionDetail as CollectionDetail
+from .projects import CollectionProjectRef as CollectionProjectRef
+from .projects import CollectionRefSchema as CollectionRefSchema
+from .projects import CollectionSummary as CollectionSummary
+from .projects import CreateProjectRequest as CreateProjectRequest
+from .projects import PaginatedResponse as PaginatedResponse
+from .projects import ProjectDependencies as ProjectDependencies
+from .projects import ProjectDetail as ProjectDetail
+from .projects import ProjectSummary as ProjectSummary
+from .projects import PythonPackageDetail as PythonPackageDetail
+from .projects import PythonPackageProjectRef as PythonPackageProjectRef
+from .projects import PythonPackageRefSchema as PythonPackageRefSchema
+from .projects import PythonPackageSummary as PythonPackageSummary
+from .projects import UpdateProjectRequest as UpdateProjectRequest
+from .rules import RuleConfigPutBody as RuleConfigPutBody
+from .rules import RuleDetailOut as RuleDetailOut
+from .rules import RuleListItem as RuleListItem
+from .rules import RuleOverrideOut as RuleOverrideOut
+from .rules import RuleStatsOut as RuleStatsOut
+from .suppressions import CreateSuppressionRequest as CreateSuppressionRequest
+from .suppressions import SuppressionSchema as SuppressionSchema
+from .system import AiModelInfo as AiModelInfo
+from .system import ComponentHealth as ComponentHealth
+from .system import DashboardSummary as DashboardSummary
+from .system import HealthStatus as HealthStatus
+from .system import ProjectRanking as ProjectRanking
+
+__all__ = [
+    "require_https_galaxy_url",
+    "ActiveOperationSummary",
+    "ActivityDetail",
+    "ActivitySummary",
+    "AiAcceptanceEntry",
+    "AiModelInfo",
+    "CollectionDetail",
+    "CollectionHealthSummary",
+    "CollectionProjectRef",
+    "CollectionRefSchema",
+    "CollectionSummary",
+    "ComponentHealth",
+    "CreateGalaxyServerRequest",
+    "CreateProjectRequest",
+    "CreateSuppressionRequest",
+    "DashboardSummary",
+    "DepHealthSummary",
+    "GalaxyServerSchema",
+    "HealthStatus",
+    "LogEntry",
+    "NotificationSchema",
+    "PaginatedResponse",
+    "PatchDetail",
+    "ProjectDependencies",
+    "ProjectDetail",
+    "ProjectRanking",
+    "ProjectSummary",
+    "ProposalDetail",
+    "PythonCveSummary",
+    "PythonPackageDetail",
+    "PythonPackageProjectRef",
+    "PythonPackageRefSchema",
+    "PythonPackageSummary",
+    "RemediationRateEntry",
+    "RuleConfigPutBody",
+    "RuleDetailOut",
+    "RuleListItem",
+    "RuleOverrideOut",
+    "RuleStatsOut",
+    "SessionDetail",
+    "SessionSummary",
+    "SubmitRequest",
+    "SubmitResponse",
+    "SuppressionSchema",
+    "TopViolation",
+    "TrendPoint",
+    "UpdateGalaxyServerRequest",
+    "UpdateProjectRequest",
+    "ViolationDetail",
+]

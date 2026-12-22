@@ -18,6 +18,7 @@ import textwrap
 from pathlib import Path
 
 from apme_engine.validators.ansible.cache import plugin_cache
+from apme_engine.validators.ansible.trust_policy import trusts_project_code
 
 _SCRIPT = textwrap.dedent("""\
 import json, os, re, sys
@@ -153,7 +154,6 @@ for name in module_names:
 json.dump(results, sys.stdout)
 """)
 
-_TRUST_PROJECT_CODE_ENV = "APME_ANSIBLE_TRUST_PROJECT_CODE"
 _PROJECT_PLUGIN_PATH_ENV = (
     "ANSIBLE_COLLECTIONS_PATH",
     "ANSIBLE_COLLECTIONS_PATHS",
@@ -163,19 +163,7 @@ _PROJECT_PLUGIN_PATH_ENV = (
 )
 
 
-def _trusts_project_code(env_extra: dict[str, str] | None) -> bool:
-    """Return whether the administrator explicitly trusts project plugins.
-
-    Args:
-        env_extra: Optional trusted validator environment overrides.
-
-    Returns:
-        True when project-controlled Ansible config and plugin paths are enabled.
-    """
-    value = os.environ.get(_TRUST_PROJECT_CODE_ENV, "")
-    if env_extra is not None and _TRUST_PROJECT_CODE_ENV in env_extra:
-        value = env_extra[_TRUST_PROJECT_CODE_ENV]
-    return value.strip().lower() in {"1", "true", "yes"}
+_trusts_project_code = trusts_project_code
 
 
 def _run_introspection(

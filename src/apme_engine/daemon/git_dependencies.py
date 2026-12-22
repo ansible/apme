@@ -7,11 +7,23 @@ from pathlib import Path
 
 import yaml
 
-from apme_engine.daemon.engine_upload import _hash_upload_files, validate_dependency_path
-from apme_engine.venv_manager.session import _venv_site_packages
+from apme_engine.daemon.engine_upload import hash_upload_files, validate_dependency_path
+from apme_engine.venv_manager.session import venv_site_packages
 from apme_engine.venv_manager.venv_collections import LocalCollectionWheel
 from galaxy_proxy.converter import collection_to_wheel
 from galaxy_proxy.metadata import normalize_source_collection_metadata
+
+
+def _venv_site_packages(venv_root: Path) -> Path:
+    """Resolve site-packages through the public session-manager helper.
+
+    Args:
+        venv_root: Root path of the virtual environment.
+
+    Returns:
+        Path to the environment's site-packages directory.
+    """
+    return venv_site_packages(venv_root)
 
 
 def _build_git_wheel(fqcn: str, contents: dict[str, bytes]) -> LocalCollectionWheel:
@@ -102,4 +114,4 @@ def install_git_dependencies(venv_root: Path, files: Mapping[str, bytes]) -> Non
             "roles": sorted({p.split("/")[1] for p in files if p.startswith("roles/")}),
         }
         (site / ".apme-git-dependencies.json").write_text(json.dumps(index))
-        marker.write_text(_hash_upload_files(files))
+        marker.write_text(hash_upload_files(files))

@@ -27,7 +27,7 @@ from apme_gateway.api.schemas import SubmitRequest, SubmitResponse
 from apme_gateway.db import get_session
 from apme_gateway.db import queries as q
 from apme_gateway.db.models import PatchedFile, Scan
-from apme_gateway.operation_registry import _now_iso, get_operation_registry
+from apme_gateway.operation_registry import get_operation_registry
 from apme_gateway.operation_types import (
     TERMINAL_STATUSES,
     ApprovalGate,
@@ -41,6 +41,7 @@ from apme_gateway.operation_types import (
     is_terminal,
 )
 from apme_gateway.scm.repo_url import normalize_repo_url
+from apme_gateway.time_utils import now_iso
 
 if TYPE_CHECKING:
     from apme_gateway.scan.operator_queue import OperatorAnswerQueue
@@ -1353,7 +1354,7 @@ async def _drive_operation(
                 entry = ProgressEntry(
                     phase=prog.phase or "processing",
                     message=prog.message or "",
-                    timestamp=_now_iso(),
+                    timestamp=now_iso(),
                     progress=prog.progress if prog.progress is not None else None,
                     level=prog.level if prog.level is not None else None,
                     budget_seconds=prog.budget_seconds if prog.budget_seconds else None,

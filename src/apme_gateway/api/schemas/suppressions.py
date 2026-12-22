@@ -1,12 +1,32 @@
-"""Part of a split module."""
+"""Suppressions API schemas."""
 
 from __future__ import annotations
 
-from ._common import (
-    BaseModel,
-    Field,
-    field_validator,
-)
+from pydantic import BaseModel, Field, field_validator
+
+
+class SuppressionSchema(BaseModel):  # type: ignore[misc]
+    """A fingerprint-based violation suppression (ADR-055).
+
+    Attributes:
+        id: Auto-increment PK.
+        fingerprint_hash: SHA-256 hex digest.
+        fingerprint_mode: Granularity — ``full`` or ``rule_only``.
+        rule_id: Canonical rule identifier.
+        scope: ``global`` or ``project:<uuid>``.
+        reason: Human justification.
+        created_by: Author of the suppression.
+        created_at: ISO 8601 creation timestamp.
+    """
+
+    id: int
+    fingerprint_hash: str
+    fingerprint_mode: str
+    rule_id: str
+    scope: str
+    reason: str
+    created_by: str
+    created_at: str
 
 
 class CreateSuppressionRequest(BaseModel):  # type: ignore[misc]
