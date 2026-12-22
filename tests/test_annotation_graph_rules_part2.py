@@ -414,6 +414,15 @@ class TestAnnotationRulesScanner:
         )
         assert len(violations) == 1
 
+    def test_r113_removal_via_scanner(self) -> None:
+        """R113 does not fire for package removal through the scanner."""
+        violations = self._scan_with(
+            [PkgInstallGraphRule()],
+            "ansible.builtin.apt",
+            {"name": "{{ pkg }}", "state": "absent"},
+        )
+        assert violations == []
+
     def test_r104_via_scanner(self) -> None:
         """R104 fires through scanner for HTTP URL."""
         violations = self._scan_with(

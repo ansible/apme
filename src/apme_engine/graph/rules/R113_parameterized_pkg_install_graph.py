@@ -18,6 +18,21 @@ from apme_engine.graph.types import Severity, YAMLDict
 
 _TASK_TYPES = frozenset({NodeType.TASK, NodeType.HANDLER})
 
+# Package-module states that remove packages instead of installing them.
+_REMOVAL_STATES = frozenset({"absent", "removed"})
+
+
+def _is_removal_state(value: object) -> bool:
+    """Return True when ``value`` is a package-removal state.
+
+    Args:
+        value: Raw ``state`` option from ``module_options``.
+
+    Returns:
+        ``True`` for ``absent`` or ``removed`` (case-insensitive).
+    """
+    return isinstance(value, str) and value.strip().lower() in _REMOVAL_STATES
+
 
 @dataclass
 class PkgInstallGraphRule(GraphRule):
@@ -62,7 +77,10 @@ class PkgInstallGraphRule(GraphRule):
         return profile is not None and profile.risk_type == "package_install"
 
     def process(self, graph: ContentGraph, node_id: str) -> GraphRuleResult | None:
-        """Flag when the package name contains Jinja2 template syntax.
+        """Flag installs whose package name contains Jinja2 template syntax.
+
+        Package-removal tasks (``state: absent`` or ``state: removed``) are
+        outside the installation advisory and are never flagged.
 
         Args:
             graph: The full ContentGraph.
@@ -82,6 +100,13 @@ class PkgInstallGraphRule(GraphRule):
         mo = node.module_options
         if not isinstance(mo, dict):
             mo = {}
+
+        if _is_removal_state(mo.get("state")):
+            return GraphRuleResult(
+                verdict=False,
+                node_id=node_id,
+                file=(node.file_path, node.line_start),
+            )
 
         pkg = resolve_field(mo, profile, "pkg")
 
