@@ -7,147 +7,19 @@ from pathlib import Path
 from typing import cast
 from unittest.mock import patch
 
-from apme_engine.engine.findings import Findings
 from apme_engine.engine.models import (
-    Collection,
     ExecutableType,
-    Module,
-    Role,
-    Task,
     TaskFile,
     YAMLDict,
 )
-from apme_engine.engine.risk_assessment_model import (
-    RAMClient,
+from tests.support.risk_assessment_builders import (
+    build_client,
+    build_findings,
+    build_module,
+    build_role,
+    build_task,
+    build_taskfile,
 )
-
-
-def _make_module(
-    name: str = "mymod",
-    fqcn: str = "ns.coll.mymod",
-    defined_in: str = "lib/mymod.py",
-    collection: str = "ns.coll",
-) -> Module:
-    """Build a minimal Module for registrar and search tests.
-
-    Args:
-        name: Short module name.
-        fqcn: Fully qualified module name.
-        defined_in: Path where the module is defined.
-        collection: Collection the module belongs to.
-
-    Returns:
-        Configured Module instance.
-    """
-    mod = Module(name=name, fqcn=fqcn, collection=collection, defined_in=defined_in)
-    mod.key = "module collection:" + collection + "#module:" + fqcn
-    return mod
-
-
-def _make_role(
-    name: str = "myrole",
-    fqcn: str = "ns.coll.myrole",
-    defined_in: str = "roles/myrole",
-    collection: str = "ns.coll",
-) -> Role:
-    """Build a minimal Role for registrar and search tests.
-
-    Args:
-        name: Role name.
-        fqcn: Fully qualified role name.
-        defined_in: Path where the role is defined.
-        collection: Collection the role belongs to.
-
-    Returns:
-        Configured Role instance.
-    """
-    role = Role(name=name, fqcn=fqcn, defined_in=defined_in, collection=collection)
-    role.key = "role collection:" + collection + "#role:" + fqcn
-    return role
-
-
-def _make_taskfile(taskfile_key: str = "taskfile collection:ns.coll#taskfile:tasks/main.yml") -> TaskFile:
-    """Build a minimal TaskFile with the given key.
-
-    Args:
-        taskfile_key: Full taskfile key string.
-
-    Returns:
-        Configured TaskFile instance.
-    """
-    taskfile = TaskFile(name="main.yml", defined_in="tasks/main.yml", key=taskfile_key)
-    return taskfile
-
-
-def _make_task(
-    task_key: str = "task collection:ns.coll#task:[0]",
-    task_name: str = "do thing",
-    executable: str = "ns.coll.mymod",
-    executable_type: str = "Module",
-    defined_in: str = "tasks/main.yml",
-) -> Task:
-    """Build a minimal Task for search tests.
-
-    Args:
-        task_key: Full task key string.
-        task_name: Human-readable task name.
-        executable: Executable reference (module/role/taskfile).
-        executable_type: One of Module, Role, TaskFile, or unknown.
-        defined_in: Path where the task is defined.
-
-    Returns:
-        Configured Task instance.
-    """
-    task = Task(name=task_name, executable=executable, executable_type=executable_type, defined_in=defined_in)
-    task.key = task_key
-    return task
-
-
-def _make_collection(collection_name: str = "ns.coll") -> Collection:
-    """Build a minimal Collection with the given name.
-
-    Args:
-        collection_name: Collection name.
-
-    Returns:
-        Configured Collection instance.
-    """
-    coll = Collection(name=collection_name)
-    coll.key = "collection collection:" + collection_name
-    return coll
-
-
-def _make_findings(
-    type_name: str = "collection",
-    target_name: str = "ns.coll",
-    version: str = "1.0.0",
-    hash_value: str = "abc123",
-) -> Findings:
-    """Build Findings with standard metadata and empty definitions.
-
-    Args:
-        type_name: Load type string.
-        target_name: Target name string.
-        version: Target version string.
-        hash_value: Target content hash string.
-
-    Returns:
-        Findings instance with metadata set.
-    """
-    meta: YAMLDict = {"type": type_name, "name": target_name, "version": version, "hash": hash_value}
-    return Findings(metadata=meta, root_definitions=cast(YAMLDict, {"definitions": {}, "mappings": {}}))
-
-
-def _make_client(root: Path) -> RAMClient:
-    """Build a RAMClient rooted at the given directory.
-
-    Args:
-        root: Root directory for RAM data files.
-
-    Returns:
-        RAMClient with empty indices.
-    """
-    return RAMClient(root_dir=str(root))
 
 
 def test_search_role_skips_non_role_and_max_match(tmp_path: Path) -> None:
@@ -156,12 +28,12 @@ def test_search_role_skips_non_role_and_max_match(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
-    role = _make_role(fqcn="ns.coll.myrole")
+    client = build_client(tmp_path)
+    role = build_role(fqcn="ns.coll.myrole")
     client.role_index = cast(
         YAMLDict, {"ns.coll.myrole": [{"type": "collection", "name": "ns.coll", "version": "1", "hash": "h"}]}
     )
-    findings = _make_findings()
+    findings = build_findings()
     findings.root_definitions = cast(YAMLDict, {"definitions": cast(YAMLDict, {"roles": ["junk", role, role]})})
     with (
         patch("apme_engine.engine.risk_assessment_model.os.path.exists") as mock_exists,
@@ -181,13 +53,13 @@ def test_search_role_falsy_child_offspring(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
-    role = _make_role(fqcn="ns.coll.myrole")
-    role.taskfiles = [_make_taskfile()]
+    client = build_client(tmp_path)
+    role = build_role(fqcn="ns.coll.myrole")
+    role.taskfiles = [build_taskfile()]
     client.role_index = cast(
         YAMLDict, {"ns.coll.myrole": [{"type": "collection", "name": "ns.coll", "version": "1", "hash": "h"}]}
     )
-    findings = _make_findings()
+    findings = build_findings()
     findings.root_definitions = cast(YAMLDict, {"definitions": cast(YAMLDict, {"roles": [role]})})
     with (
         patch("apme_engine.engine.risk_assessment_model.os.path.exists") as mock_exists,
@@ -207,7 +79,7 @@ def test_make_taskfile_key_candidates_empty(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
+    client = build_client(tmp_path)
     assert client.make_taskfile_key_candidates("tasks/a.yml", "", "k") == []
 
 
@@ -217,7 +89,7 @@ def test_make_taskfile_key_candidates_simple(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
+    client = build_client(tmp_path)
     cands = client.make_taskfile_key_candidates("other.yml", "/repo/tasks/main.yml", "taskfile k")
     assert len(cands) == 1
     assert "other.yml" in cands[0]
@@ -229,7 +101,7 @@ def test_make_taskfile_key_candidates_roles(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
+    client = build_client(tmp_path)
     cands = client.make_taskfile_key_candidates(
         "roles/other/tasks/x.yml", "/repo/roles/myrole/tasks/main.yml", "taskfile k"
     )
@@ -242,7 +114,7 @@ def test_search_taskfile_max_match_zero(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
+    client = build_client(tmp_path)
     assert client.search_taskfile("x", is_key=True, max_match=0) == []
 
 
@@ -252,7 +124,7 @@ def test_search_taskfile_requires_from_path(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
+    client = build_client(tmp_path)
     assert client.search_taskfile("tasks/a.yml") == []
 
 
@@ -264,7 +136,7 @@ def test_search_taskfile_cache_hit(tmp_path: Path) -> None:
     """
     import json as _json
 
-    client = _make_client(tmp_path)
+    client = build_client(tmp_path)
     args_str = _json.dumps(["k", "", "", -1, True])
     cached = cast(YAMLDict, {"type": "taskfile"})
     client.taskfile_search_cache[args_str] = cast(object, [cached])  # type: ignore[assignment]
@@ -277,7 +149,7 @@ def test_search_taskfile_index_miss(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
+    client = build_client(tmp_path)
     assert client.search_taskfile("unknown-key", is_key=True) == []
 
 
@@ -287,7 +159,7 @@ def test_search_taskfile_nondict_index(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
+    client = build_client(tmp_path)
     client.taskfile_index = cast(YAMLDict, {"mykey": ["junk"]})
     assert client.search_taskfile("mykey", is_key=True) == []
 
@@ -298,7 +170,7 @@ def test_search_taskfile_path_missing(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
+    client = build_client(tmp_path)
     tkey = "taskfile collection:ns.coll#taskfile:tasks/main.yml"
     client.taskfile_index = cast(
         YAMLDict, {tkey: [{"type": "collection", "name": "ns.coll", "version": "1", "hash": "h"}]}
@@ -314,15 +186,15 @@ def test_search_taskfile_match_with_offspring(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
+    client = build_client(tmp_path)
     tkey = "taskfile collection:ns.coll#taskfile:tasks/main.yml"
-    task = _make_task()
-    taskfile = _make_taskfile(tkey)
+    task = build_task()
+    taskfile = build_taskfile(tkey)
     taskfile.tasks = [task]
     client.taskfile_index = cast(
         YAMLDict, {tkey: [{"type": "collection", "name": "ns.coll", "version": "1", "hash": "h"}]}
     )
-    findings = _make_findings()
+    findings = build_findings()
     findings.root_definitions = cast(YAMLDict, {"definitions": cast(YAMLDict, {"taskfiles": [taskfile]})})
     child = cast(YAMLDict, {"object": task, "offspring_objects": []})
     with (
@@ -344,14 +216,14 @@ def test_search_taskfile_string_task_key(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
+    client = build_client(tmp_path)
     tkey = "taskfile collection:ns.coll#taskfile:tasks/main.yml"
-    taskfile = _make_taskfile(tkey)
+    taskfile = build_taskfile(tkey)
     taskfile.tasks = ["task-string-key"]
     client.taskfile_index = cast(
         YAMLDict, {tkey: [{"type": "collection", "name": "ns.coll", "version": "1", "hash": "h"}]}
     )
-    findings = _make_findings()
+    findings = build_findings()
     findings.root_definitions = cast(YAMLDict, {"definitions": cast(YAMLDict, {"taskfiles": [taskfile]})})
     with (
         patch("apme_engine.engine.risk_assessment_model.os.path.exists") as mock_exists,
@@ -371,9 +243,9 @@ def test_search_taskfile_findings_cache_and_non_findings(tmp_path: Path) -> None
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
+    client = build_client(tmp_path)
     tkey = "taskfile collection:ns.coll#taskfile:tasks/main.yml"
-    taskfile = _make_taskfile(tkey)
+    taskfile = build_taskfile(tkey)
     taskfile.tasks = []
     findings_path = os.path.join(str(tmp_path), "collections", "findings", "ns.coll", "1", "h", "findings.json")
     client.taskfile_index = cast(
@@ -390,7 +262,7 @@ def test_search_taskfile_findings_cache_and_non_findings(tmp_path: Path) -> None
         result = client.search_taskfile(tkey, is_key=True)
     assert mock_load.call_count == 0
     assert len(result) == 1
-    client2 = _make_client(tmp_path)
+    client2 = build_client(tmp_path)
     client2.taskfile_index = client.taskfile_index
     with (
         patch("apme_engine.engine.risk_assessment_model.os.path.exists") as mock_exists2,
@@ -407,14 +279,14 @@ def test_search_taskfile_skips_non_taskfile_and_max_match(tmp_path: Path) -> Non
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
+    client = build_client(tmp_path)
     tkey = "taskfile collection:ns.coll#taskfile:tasks/main.yml"
-    taskfile = _make_taskfile(tkey)
+    taskfile = build_taskfile(tkey)
     taskfile.tasks = []
     client.taskfile_index = cast(
         YAMLDict, {tkey: [{"type": "collection", "name": "ns.coll", "version": "1", "hash": "h"}]}
     )
-    findings = _make_findings()
+    findings = build_findings()
     findings.root_definitions = cast(
         YAMLDict, {"definitions": cast(YAMLDict, {"taskfiles": ["junk", taskfile, taskfile]})}
     )
@@ -436,7 +308,7 @@ def test_search_taskfile_via_reference_path(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
+    client = build_client(tmp_path)
     from apme_engine.engine.keyutil import make_imported_taskfile_key
 
     from_key = "taskfile collection:ns.coll#taskfile:tasks/main.yml"
@@ -445,7 +317,7 @@ def test_search_taskfile_via_reference_path(tmp_path: Path) -> None:
     client.taskfile_index = cast(
         YAMLDict, {cand: [{"type": "collection", "name": "ns.coll", "version": "1", "hash": "h"}]}
     )
-    findings = _make_findings()
+    findings = build_findings()
     findings.root_definitions = cast(YAMLDict, {"definitions": cast(YAMLDict, {"taskfiles": [taskfile]})})
     with (
         patch("apme_engine.engine.risk_assessment_model.os.path.exists") as mock_exists,
@@ -465,14 +337,14 @@ def test_search_taskfile_falsy_child(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
+    client = build_client(tmp_path)
     tkey = "taskfile collection:ns.coll#taskfile:tasks/main.yml"
-    taskfile = _make_taskfile(tkey)
-    taskfile.tasks = [_make_task()]
+    taskfile = build_taskfile(tkey)
+    taskfile.tasks = [build_task()]
     client.taskfile_index = cast(
         YAMLDict, {tkey: [{"type": "collection", "name": "ns.coll", "version": "1", "hash": "h"}]}
     )
-    findings = _make_findings()
+    findings = build_findings()
     findings.root_definitions = cast(YAMLDict, {"definitions": cast(YAMLDict, {"taskfiles": [taskfile]})})
     with (
         patch("apme_engine.engine.risk_assessment_model.os.path.exists") as mock_exists,
@@ -492,7 +364,7 @@ def test_search_task_max_match_zero(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
+    client = build_client(tmp_path)
     assert client.search_task("x", content_info=cast(YAMLDict, {"type": "c"}), max_match=0) == []
 
 
@@ -502,7 +374,7 @@ def test_search_task_no_content_info(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
+    client = build_client(tmp_path)
     assert client.search_task("x") == []
     assert client.search_task("x", content_info=None) == []
 
@@ -513,7 +385,7 @@ def test_search_task_non_dict_content_info(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
+    client = build_client(tmp_path)
     assert client.search_task("x", content_info=cast(YAMLDict, cast(object, "junk"))) == []
 
 
@@ -523,7 +395,7 @@ def test_search_task_empty_content_info(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
+    client = build_client(tmp_path)
     assert client.search_task("x", content_info={}) == []
 
 
@@ -535,7 +407,7 @@ def test_search_task_cache_hit(tmp_path: Path) -> None:
     """
     import json as _json
 
-    client = _make_client(tmp_path)
+    client = build_client(tmp_path)
     info = cast(YAMLDict, {"type": "collection", "name": "ns.coll", "version": "1", "hash": "h"})
     args_str = _json.dumps(["k", False, -1, True, info])
     cached = cast(YAMLDict, {"type": "task"})
@@ -549,7 +421,7 @@ def test_search_task_path_missing(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
+    client = build_client(tmp_path)
     info = cast(YAMLDict, {"type": "collection", "name": "ns.coll", "version": "1", "hash": "h"})
     with patch("apme_engine.engine.risk_assessment_model.os.path.exists") as mock_exists:
         mock_exists.return_value = False
@@ -562,10 +434,10 @@ def test_search_task_empty_type_content(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
+    client = build_client(tmp_path)
     info = cast(YAMLDict, {"type": "", "name": "n", "version": "1", "hash": "h"})
-    task = _make_task(task_key="k", task_name="hello")
-    findings = _make_findings()
+    task = build_task(task_key="k", task_name="hello")
+    findings = build_findings()
     findings.root_definitions = cast(YAMLDict, {"definitions": cast(YAMLDict, {"tasks": [task]})})
     with (
         patch("apme_engine.engine.risk_assessment_model.os.path.exists") as mock_exists,
@@ -583,12 +455,12 @@ def test_search_task_by_key_module_offspring(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
+    client = build_client(tmp_path)
     info = cast(YAMLDict, {"type": "collection", "name": "ns.coll", "version": "1", "hash": "h"})
-    task = _make_task(task_key="mykey", executable="ns.coll.mymod", executable_type=ExecutableType.MODULE_TYPE)
-    findings = _make_findings()
+    task = build_task(task_key="mykey", executable="ns.coll.mymod", executable_type=ExecutableType.MODULE_TYPE)
+    findings = build_findings()
     findings.root_definitions = cast(YAMLDict, {"definitions": cast(YAMLDict, {"tasks": [task]})})
-    child = cast(YAMLDict, {"object": _make_module(), "offspring_objects": []})
+    child = cast(YAMLDict, {"object": build_module(), "offspring_objects": []})
     with (
         patch("apme_engine.engine.risk_assessment_model.os.path.exists") as mock_exists,
         patch("apme_engine.engine.risk_assessment_model.Findings.load") as mock_load,
@@ -608,12 +480,12 @@ def test_search_task_role_offspring(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
+    client = build_client(tmp_path)
     info = cast(YAMLDict, {"type": "collection", "name": "ns.coll", "version": "1", "hash": "h"})
-    task = _make_task(task_key="k2", executable="ns.coll.myrole", executable_type=ExecutableType.ROLE_TYPE)
-    findings = _make_findings()
+    task = build_task(task_key="k2", executable="ns.coll.myrole", executable_type=ExecutableType.ROLE_TYPE)
+    findings = build_findings()
     findings.root_definitions = cast(YAMLDict, {"definitions": cast(YAMLDict, {"tasks": [task]})})
-    child = cast(YAMLDict, {"object": _make_role(), "offspring_objects": []})
+    child = cast(YAMLDict, {"object": build_role(), "offspring_objects": []})
     with (
         patch("apme_engine.engine.risk_assessment_model.os.path.exists") as mock_exists,
         patch("apme_engine.engine.risk_assessment_model.Findings.load") as mock_load,
@@ -632,13 +504,13 @@ def test_search_task_taskfile_offspring(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
+    client = build_client(tmp_path)
     info = cast(YAMLDict, {"type": "collection", "name": "ns.coll", "version": "1", "hash": "h"})
-    task = _make_task(task_key="k3", executable="other.yml", executable_type=ExecutableType.TASKFILE_TYPE)
+    task = build_task(task_key="k3", executable="other.yml", executable_type=ExecutableType.TASKFILE_TYPE)
     task.defined_in = "/repo/tasks/main.yml"
-    findings = _make_findings()
+    findings = build_findings()
     findings.root_definitions = cast(YAMLDict, {"definitions": cast(YAMLDict, {"tasks": [task]})})
-    child = cast(YAMLDict, {"object": _make_taskfile(), "offspring_objects": []})
+    child = cast(YAMLDict, {"object": build_taskfile(), "offspring_objects": []})
     with (
         patch("apme_engine.engine.risk_assessment_model.os.path.exists") as mock_exists,
         patch("apme_engine.engine.risk_assessment_model.Findings.load") as mock_load,
@@ -657,10 +529,10 @@ def test_unknown_executable_type_yields_no_offspring(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
+    client = build_client(tmp_path)
     info = cast(YAMLDict, {"type": "collection", "name": "ns.coll", "version": "1", "hash": "h"})
-    task = _make_task(task_key="mystery", executable="whatever", executable_type="UnknownType")
-    findings = _make_findings()
+    task = build_task(task_key="mystery", executable="whatever", executable_type="UnknownType")
+    findings = build_findings()
     findings.root_definitions = cast(YAMLDict, {"definitions": cast(YAMLDict, {"tasks": [task]})})
     with (
         patch("apme_engine.engine.risk_assessment_model.os.path.exists") as mock_exists,
@@ -679,10 +551,10 @@ def test_search_task_empty_executable_type_no_offspring(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
+    client = build_client(tmp_path)
     info = cast(YAMLDict, {"type": "collection", "name": "ns.coll", "version": "1", "hash": "h"})
-    task = _make_task(task_key="k4", executable="x", executable_type="")
-    findings = _make_findings()
+    task = build_task(task_key="k4", executable="x", executable_type="")
+    findings = build_findings()
     findings.root_definitions = cast(YAMLDict, {"definitions": cast(YAMLDict, {"tasks": [task]})})
     with (
         patch("apme_engine.engine.risk_assessment_model.os.path.exists") as mock_exists,
@@ -701,10 +573,10 @@ def test_search_task_name_exact_and_fuzzy(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temporary directory fixture.
     """
-    client = _make_client(tmp_path)
+    client = build_client(tmp_path)
     info = cast(YAMLDict, {"type": "collection", "name": "ns.coll", "version": "1", "hash": "h"})
-    task = _make_task(task_key="k5", task_name="install nginx server", executable_type="")
-    findings = _make_findings()
+    task = build_task(task_key="k5", task_name="install nginx server", executable_type="")
+    findings = build_findings()
     findings.root_definitions = cast(YAMLDict, {"definitions": cast(YAMLDict, {"tasks": [task]})})
     with (
         patch("apme_engine.engine.risk_assessment_model.os.path.exists") as mock_exists,
@@ -714,7 +586,7 @@ def test_search_task_name_exact_and_fuzzy(tmp_path: Path) -> None:
         mock_load.return_value = findings
         fuzzy = client.search_task("nginx", content_info=info)
     assert len(fuzzy) == 1
-    client2 = _make_client(tmp_path)
+    client2 = build_client(tmp_path)
     with (
         patch("apme_engine.engine.risk_assessment_model.os.path.exists") as mock_exists2,
         patch("apme_engine.engine.risk_assessment_model.Findings.load") as mock_load2,
@@ -723,7 +595,7 @@ def test_search_task_name_exact_and_fuzzy(tmp_path: Path) -> None:
         mock_load2.return_value = findings
         exact_miss = client2.search_task("nginx", exact_match=True, content_info=info)
     assert exact_miss == []
-    client3 = _make_client(tmp_path)
+    client3 = build_client(tmp_path)
     with (
         patch("apme_engine.engine.risk_assessment_model.os.path.exists") as mock_exists3,
         patch("apme_engine.engine.risk_assessment_model.Findings.load") as mock_load3,
