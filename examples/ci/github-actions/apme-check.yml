@@ -1,0 +1,69 @@
+# APME Check - Scan Ansible content using the CLI from a release tag
+#
+# Copy this file to .github/workflows/apme-check.yml in your Ansible repo.
+# Installs the CLI directly from a published release tag (bypassing the
+# composite action) and scans against a hosted APME Engine deployment.
+#
+# Prerequisites:
+#   - A running APME deployment accessible from your GitHub Actions runners
+#   - APME_ENGINE_ADDRESS secret set to your Engine gRPC endpoint (host:port)
+#
+# Exit codes:
+#   0 = No violations
+#   1 = Violations found (SARIF is still uploaded so annotations appear on the PR)
+#   2 = Runtime error (fails the job)
+---
+name: APME Check
+
+on:
+  pull_request:
+    paths:
+      - "**.yml"
+      - "**.yaml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+env:
+  FORCE_COLOR: "1"
+  PY_COLORS: "1"
+
+jobs:
+  apme-check:
+    name: APME Scan
+    runs-on: ubuntu-24.04
+    permissions:
+      security-events: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+        with:
+          # security-events:write + script steps after checkout — do not
+          # leave GITHUB_TOKEN in local git config (zizmor artipacked).
+          persist-credentials: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@6b9c6063abd6010835644d4c2e1bef4cf5cd0fca # v6
+
+      - name: Install APME
+        # Latest release tag at the time of writing; see the repository's
+        # releases page for newer tags.
+        run: uv pip install --system "apme-engine@git+https://github.com/ansible/apme.git@v2026.12.2"
+
+      - name: Run APME check
+        # Exit 1 (violations found) does not fail the job so the SARIF
+        # report is still uploaded; only a runtime error fails it.
+        run: |
+          set +e
+          apme check . --sarif > apme.sarif
+          ec=$?
+          set -e
+          if [ "$ec" -eq 2 ]; then exit "$ec"; fi
+        env:
+          APME_ENGINE_ADDRESS: ${{ secrets.APME_ENGINE_ADDRESS }}
+
+      - name: Upload SARIF
+        uses: github/codeql-action/upload-sarif@107d1bed955603d0450c957e04541fd3660ec063 # v3
+        with:
+          sarif_file: apme.sarif

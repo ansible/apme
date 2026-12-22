@@ -150,17 +150,21 @@ every consumer of the project) resolves exactly what you meant.
 
 ### License
 
-The license recorded by the installed collection's metadata. Three states
-matter:
+The license recorded by the installed collection's metadata, colored by
+its classified status. Three renderings appear in the table:
 
-- plain text — the license is recorded and open source;
 - **red text** — the license status is `proprietary`. The tooltip reads
   *"This dependency is not open source. Review its license with legal
   before use."* Red is a prompt for a legal review, not a finding — no rule
   fired, but redistributing or embedding this dependency may carry
   obligations;
-- **Not recorded** — the collection ships no license metadata. Not the same
-  as unlicensed; it means the scanner could not determine it.
+- plain text — the license is recorded and was **not** classified as
+  proprietary. That means one of two things: it was recognized as an
+  open-source license, or it could not be recognized at all (`unknown`
+  status). Both render identically — only proprietary gets color — so
+  plain text does not by itself confirm an open-source license. If the
+  license matters for your use, read the license string and confirm;
+- **Not recorded** — the collection ships no license metadata at all.
 
 ### Review findings
 

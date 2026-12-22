@@ -7,6 +7,7 @@ Ready-to-use workflows for scanning Ansible content with the APME Action.
 | File | Trigger | Purpose |
 |------|---------|---------|
 | `apme-hosted.yml` | Pull request | Scan via hosted APME deployment + SARIF annotations + PR comment |
+| `apme-check.yml` | Pull request | Scan via the CLI installed from a release tag (no composite action) + SARIF upload |
 | `apme-format.yml` | Pull request | YAML formatting check (fast, no server needed) |
 
 ## How It Works

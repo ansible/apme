@@ -230,8 +230,8 @@ pin a commit SHA until `ansible/apme@v1` is published (see #501):
 > currently installs `apme-engine` from PyPI, where the package is not
 > published), any use of the action fails at its install step. Until then,
 > run the CLI directly from a release tag — see
-> [examples/ci/github-actions/](../../examples/ci/github-actions/) for a
-> working, copy-paste-ready workflow.
+> [examples/ci/github-actions/apme-check.yml](../../examples/ci/github-actions/apme-check.yml)
+> for a working, copy-paste-ready scan workflow.
 
 ```yaml
 name: APME Test
@@ -268,8 +268,12 @@ Create `.gitlab-ci.yml`:
 
 ```yaml
 apme-check:
-  # CLI image (ENTRYPOINT is `apme`); point it at a reachable Engine.
-  image: ghcr.io/ansible/apme-cli:latest
+  # The CLI image's ENTRYPOINT is `apme`, and GitLab Runner passes the job
+  # script to the entrypoint — override it with an empty entrypoint so the
+  # script runs in a shell. Point APME_ENGINE_ADDRESS at a reachable Engine.
+  image:
+    name: ghcr.io/ansible/apme-cli:latest
+    entrypoint: [""]
   variables:
     APME_ENGINE_ADDRESS: "engine.example.com:50051"
   script:
