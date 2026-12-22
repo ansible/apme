@@ -113,7 +113,7 @@ For direct-push contributors, replace `upstream` with `origin`.
 
 ## 6. Architectural Invariants
 
-See [AGENTS.md — Architectural Invariants](AGENTS.md#architectural-invariants) for the full list of 14 non-negotiable invariants and the Design Thinking rules. If you think an invariant needs to change, write an ADR first.
+See [AGENTS.md — Architectural Invariants](AGENTS.md#architectural-invariants) for the full list of 17 non-negotiable invariants and the Design Thinking rules. If you think an invariant needs to change, write an ADR first.
 
 ---
 

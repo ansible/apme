@@ -22,10 +22,11 @@ apme check . --json > results.json  # Save to file
 
 ## Installation
 
-APME requires Python 3.10+ and can be installed via pip:
+APME requires Python 3.12+ and is installed from the repository's git tags
+(it is not published to PyPI):
 
 ```bash
-pip install apme-engine
+pip install apme-engine@git+https://github.com/ansible/apme.git@v2026.9.4
 ```
 
 ## Examples

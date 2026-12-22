@@ -26,7 +26,7 @@ rules:
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
 | `enabled` | bool | `true` | Set to `false` to skip this rule |
-| `severity` | string | (rule default) | Override: `info`, `low`, `medium`, `high`, `critical` |
+| `severity` | string | (rule default) | Override: `info`, `low`, `medium`, `high`, `error`, `critical` |
 | `enforced` | bool | `false` | If `true`, bypasses inline `# noqa` comments and all fingerprint suppression modes from `.apme/suppressions.yml` |
 
 Boolean values may be written as YAML booleans or quoted strings (for example `enabled: "false"`).
@@ -102,69 +102,10 @@ Content-Type: application/json
 
 ## Custom Rules (BYO)
 
-APME supports adding custom rules through multiple mechanisms.
-
-### OPA Custom Bundles
-
-The OPA validator supports custom Rego rule bundles. This is the primary method for adding custom rules today.
-
-**1. Create a custom bundle directory:**
-
-```
-my-custom-rules/
-├── custom_rules.rego
-└── custom_rules.md
-```
-
-**2. Write your Rego rule:**
-
-```rego
-# my-custom-rules/custom_rules.rego
-package apme.custom
-
-import future.keywords.in
-
-violations[v] {
-    # Your rule logic here
-    task := input.hierarchy.tasks[_]
-    task.module == "ansible.builtin.command"
-    not task.options.creates
-    not task.options.removes
-    
-    v := {
-        "rule_id": "CUSTOM-001",
-        "level": "warning",
-        "message": "Command task should have creates or removes",
-        "file": task.file,
-        "line": task.line
-    }
-}
-```
-
-**3. Create documentation sidecar:**
-
-```markdown
----
-rule_id: CUSTOM-001
-validator: opa
-description: Command tasks should be idempotent
-scope: task
----
-
-## Custom Rule 001
-
-Command tasks should specify `creates` or `removes` for idempotency.
-```
-
-**4. Use your custom bundle:**
-
-When using the OPA validator programmatically:
-
-```python
-from apme_engine.validators.opa import OpaValidator
-
-validator = OpaValidator(bundle_path="/path/to/my-custom-rules", entrypoint="data.apme.custom.violations")
-```
+APME's shipped deployments load **closed built-in validator bundles** — no
+volume-mounted rules, no configurable rule directories, no external Rego
+files injected into the OPA bundle (ADR-042). Organization-specific rules
+are intentionally not supported through the daemon.
 
 ### Third-Party Plugin Services (Future)
 
@@ -176,6 +117,22 @@ ADR-042 defines a plugin architecture for enterprise deployments. Plugins:
 - Discovered via `APME_PLUGIN_<NAME>_ADDRESS` environment variables
 
 **Status:** Design complete, implementation pending.
+
+### Programmatic embedding (unsupported)
+
+The `OpaValidator` class itself accepts a custom bundle and entrypoint for
+embedding experiments, but the shipped daemon never loads external bundles:
+
+```python
+from apme_engine.validators.opa import OpaValidator
+
+validator = OpaValidator(bundle_path="/path/to/my-custom-rules", entrypoint="data.apme.custom.violations")
+```
+
+This is not a supported extension surface: bundle layout, hierarchy payload
+shape, and severity mapping can change without notice, and AGENTS.md
+invariant 14 keeps shipped bundles closed. Use the plugin architecture
+(ADR-042) for organization-specific rules.
 
 ## AI Confidence Scoring
 
@@ -249,7 +206,7 @@ APME uses prefixed numeric IDs (per ADR-008):
 
 | Prefix | Category | Examples |
 |--------|----------|----------|
-| **L** | Lint (style, correctness) | L002–L119 (with gaps) |
+| **L** | Lint (style, correctness) | L003–L119 (with gaps) |
 | **M** | Modernize (ansible-core migration) | M001–M048 (with gaps) |
 | **R** | Risk/security and advisory rules | R101–R501 (with gaps) |
 | **P** | Policy (requires ansible runtime) | P001–P004 |

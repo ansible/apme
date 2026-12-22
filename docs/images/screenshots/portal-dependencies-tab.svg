@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540">
+  <rect x="1" y="1" width="958" height="538" rx="8" fill="#f6f8fa" stroke="#d0d7de" stroke-width="2" stroke-dasharray="8 4"/>
+  <rect x="1" y="1" width="958" height="46" rx="8" fill="#fff8c5"/>
+  <text x="24" y="30" font-family="monospace" font-size="16" font-weight="bold" fill="#1f2328">TODO — screenshot: portal-dependencies-tab.png</text>
+  <text x="24" y="76" font-family="sans-serif" font-size="14" fill="#1f2328" font-weight="bold">Capture the full Dependencies tab of a project page in the Portal, then annotate with numbered callouts 1-10:</text>
+  <g font-family="sans-serif" font-size="13" fill="#333">
+    <text x="40" y="104">1 — summary counts line ("N collections · M Python packages")</text>
+    <text x="40" y="126">2 — "Build execution environment" button</text>
+    <text x="40" y="148">3 — "Refresh dependencies" button</text>
+    <text x="40" y="170">4 — "Discovered from latest quality scan · &lt;timestamp&gt;" line</text>
+    <text x="40" y="192">5 — Collections table header (FQCN, Version, Source, Included via, License, Review findings)</text>
+    <text x="40" y="214">6 — an "Included via" pill showing Detected (and a Declared one if present)</text>
+    <text x="40" y="236">7 — a License cell rendered red (proprietary) if present</text>
+    <text x="40" y="258">8 — a Review findings count pill with N &gt; 0</text>
+    <text x="40" y="280">9 — Python packages table header (Package, Version, License, CVEs)</text>
+    <text x="40" y="302">10 — Dependency tree section (Diagram / Text tree toggle)</text>
+  </g>
+  <text x="24" y="340" font-family="sans-serif" font-size="13" fill="#333" font-weight="bold">How to stage the state:</text>
+  <g font-family="sans-serif" font-size="13" fill="#333">
+    <text x="40" y="364">- register a repository whose requirements.yml declares 2-3 collections (one certified,</text>
+    <text x="40" y="386">  one community) and whose playbooks reference at least one undeclared collection</text>
+    <text x="40" y="408">- run a quality scan with dependency scanning enabled so the dep-audit and</text>
+    <text x="40" y="430">  collection-health validators produce at least one finding</text>
+    <text x="40" y="452">- use a repo with at least one proprietary-licensed dependency if possible</text>
+  </g>
+  <text x="24" y="492" font-family="sans-serif" font-size="12" fill="#57606a">Replace this file with the annotated PNG (same basename, .png) and update the image reference in</text>
+  <text x="24" y="510" font-family="sans-serif" font-size="12" fill="#57606a">docs/guides/PORTAL_DEPENDENCIES.md. Delete this SVG once the PNG exists.</text>
+</svg>

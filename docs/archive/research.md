@@ -352,7 +352,7 @@ The ScanAgent wrapper converts this to a full `AISuggestion` by injecting the `f
 
 - `confidence` (float, 0.0-1.0): LLM self-reported confidence. No separate validation step.
 - `applicable` (bool): Whether the LLM believes it can generate a meaningful fix. `false` means the finding is too context-dependent for AI remediation (e.g., requires knowledge of infrastructure topology).
-- The full `AISuggestion` entity (with `finding_id`) is defined in [data-model.md](data-model.md). The report formatter consumes `AISuggestion` objects — it never parses raw LLM output.
+- The full `AISuggestion` entity (with `finding_id`) is defined in `data-model.md`. The report formatter consumes `AISuggestion` objects — it never parses raw LLM output.
 - The ScanAgent uses `invoke_structured()` (from `BaseAgent`) with the `LLMRemediationResponse` Pydantic model (without `finding_id`) to guarantee valid LLM output.
 
 **Prompt template skeleton** (for `prompts/scanning/complex_remediation.md`):
@@ -613,7 +613,7 @@ A generation script at `scripts/generate_module_metadata.py` automates the creat
 
 **`latest` version resolution**: When `--target-version` is omitted (or explicitly set to `"latest"`), the tool resolves "latest" to the highest version key present in the `version_diffs` section of `module_metadata.json`. Specifically, it parses all `X.Y_to_X.Z` keys and takes the maximum `X.Z` value. For the shipped metadata covering Ansible 2.9–2.17, this resolves to `"2.17"`. When the metadata file is regenerated for a new Ansible release, the "latest" resolution automatically picks up the new highest version with no code changes required.
 
-**JSON schema** (defined in [data-model.md](data-model.md)):
+**JSON schema** (defined in `data-model.md`):
 ```json
 {
   "schema_version": "1.0",

@@ -5,7 +5,7 @@ APME supports multiple deployment methods depending on your environment and need
 | Target environment | Method | Details |
 |--------------------|--------|---------|
 | Developer laptop / Linux server (no K8s) | **Podman pod** | [Below](#podman-pod) |
-| **Kubernetes / OpenShift** | **APME Operator** | [Kubernetes section](#kubernetes--openshift) / [apme-operator](https://github.com/ansible/apme-operator) |
+| **Kubernetes / OpenShift** | **APME Operator** | [Kubernetes section](#kubernetes-and-openshift) / [apme-operator](https://github.com/ansible/apme-operator) |
 | Production single-node VM | **bootc VM** | [bootc section](#bootc-vm) / [full guide](../../deploy/bootc/README.md) |
 | Quick evaluation / CI | **CLI daemon** | [CLI Guide](CLI.md) |
 
@@ -546,7 +546,7 @@ configuration, service management, and troubleshooting.
 
 ---
 
-## Kubernetes / OpenShift
+## Kubernetes and OpenShift
 
 Deploy APME on Kubernetes or OpenShift using the **APME Operator** in the
 [`ansible/apme-operator`](https://github.com/ansible/apme-operator) repository.

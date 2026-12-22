@@ -299,4 +299,4 @@ See [Rule Configuration](RULE_CONFIGURATION.md) for the full reference.
 - [Deployment Guide](DEPLOYMENT.md) — Podman pod, bootc VM, APME operator
 - [Development Guide](DEVELOPMENT.md) — Contributing, tox environments, testing
 - [Rule Catalog](../rules/RULE_CATALOG.md) — Complete rule listing
-- [Architecture](../architecture/) — Pipeline design and service contracts
+- [Architecture](../architecture/README.md) — Pipeline design and service contracts

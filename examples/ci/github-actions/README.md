@@ -7,6 +7,7 @@ Ready-to-use workflows for scanning Ansible content with the APME Action.
 | File | Trigger | Purpose |
 |------|---------|---------|
 | `apme-hosted.yml` | Pull request | Scan via hosted APME deployment + SARIF annotations + PR comment |
+| `apme-check.yml` | Pull request | Scan via the CLI installed from a release tag (no composite action) + SARIF upload |
 | `apme-format.yml` | Pull request | YAML formatting check (fast, no server needed) |
 
 ## How It Works
@@ -201,7 +202,7 @@ To make APME a required check before merging:
 
 ## Requirements
 
-- **Runner:** Any runner with Python 3.10+ (e.g. `ubuntu-24.04`).
+- **Runner:** Any runner with Python 3.12+ (e.g. `ubuntu-24.04`).
 - **Permissions:** `security-events: write` for SARIF, `pull-requests: write`
   for PR comments.
 - **Network:** Connectivity from the runner to your APME Engine gRPC endpoint.
