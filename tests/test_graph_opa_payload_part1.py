@@ -2,16 +2,20 @@
 
 from __future__ import annotations
 
+import textwrap
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 
+from apme_engine.engine.graph_builder import GraphBuilder
 from apme_engine.engine.graph_opa_payload import (
     OpaPayloadSerializationError,
     build_hierarchy_from_graph,
     content_node_to_opa_dict,
 )
-from apme_engine.engine.model_loader import load_task
+from apme_engine.engine.model_loader import load_playbook, load_task
+from apme_engine.engine.models import ObjectList
 from apme_engine.graph.content_graph import (
     ContentGraph,
     ContentNode,
@@ -206,6 +210,116 @@ class TestContentNodeToOpaDict:
         tree = hierarchy[0]
         assert isinstance(tree, dict)
         assert tree["root_key"] == "site.yml"
+
+    def test_playcall_become_options_from_authored_options(self) -> None:
+        """Verify authored become/become_user values reach OPA options (L018)."""
+        become_user_only = ContentNode(
+            identity=NodeIdentity(path="site.yml/plays[0]", node_type=NodeType.PLAY),
+            file_path="site.yml",
+            line_start=2,
+            line_end=10,
+            name="User without escalation",
+            options={"become_user": "nobody"},
+            become={"enabled": False, "become": "", "user": "", "method": "", "flags": ""},
+        )
+        opts = content_node_to_opa_dict(become_user_only)["options"]
+        assert isinstance(opts, dict)
+        assert opts == {"become_user": "nobody"}
+
+        explicit_false = ContentNode(
+            identity=NodeIdentity(path="site.yml/plays[1]", node_type=NodeType.PLAY),
+            file_path="site.yml",
+            line_start=12,
+            line_end=20,
+            name="Explicitly disabled escalation",
+            options={"become": False, "become_user": "nobody"},
+        )
+        opts = content_node_to_opa_dict(explicit_false)["options"]
+        assert isinstance(opts, dict)
+        assert opts == {"become": False, "become_user": "nobody"}
+
+        enabled = ContentNode(
+            identity=NodeIdentity(path="site.yml/plays[2]", node_type=NodeType.PLAY),
+            file_path="site.yml",
+            line_start=22,
+            line_end=30,
+            name="Enabled escalation",
+            options={"become": True, "become_user": "nobody"},
+        )
+        opts = content_node_to_opa_dict(enabled)["options"]
+        assert isinstance(opts, dict)
+        assert opts == {"become": True, "become_user": "nobody"}
+
+    def test_playcall_without_become_omits_become_option(self) -> None:
+        """Verify a normalized empty BecomeInfo does not inject a phantom become option."""
+        play = ContentNode(
+            identity=NodeIdentity(path="site.yml/plays[0]", node_type=NodeType.PLAY),
+            file_path="site.yml",
+            line_start=2,
+            line_end=10,
+            name="Plain play",
+            options={"hosts": "all"},
+            become={"enabled": False, "become": "", "user": "", "method": "", "flags": ""},
+        )
+        opts = content_node_to_opa_dict(play)["options"]
+        assert isinstance(opts, dict)
+        assert "become" not in opts
+        assert "become_user" not in opts
+
+    def test_playcall_become_options_from_loaded_playbook(self, tmp_path: Path) -> None:
+        """Verify play become options survive the loader-to-hierarchy path (L018).
+
+        Args:
+            tmp_path: Pytest temporary directory used to write the playbook.
+        """
+        playbook = tmp_path / "playbook.yml"
+        playbook.write_text(
+            textwrap.dedent(
+                """\
+                ---
+                - name: Select a become user without escalation
+                  hosts: all
+                  become_user: nobody
+                  tasks: []
+                - name: Select a user with escalation
+                  hosts: all
+                  become: true
+                  become_user: nobody
+                  tasks: []
+                - name: Disable escalation while selecting a user
+                  hosts: all
+                  become: false
+                  become_user: nobody
+                  tasks: []
+                """
+            )
+        )
+        pb = load_playbook(path=str(playbook))
+        graph = GraphBuilder(
+            {"definitions": {"playbooks": ObjectList(items=[pb])}, "mappings": None},
+            {},
+        ).build()
+        payload = build_hierarchy_from_graph(graph, scan_type="playbook", scan_name="playbook.yml")
+
+        hierarchy = payload["hierarchy"]
+        assert isinstance(hierarchy, list)
+        play_options: list[YAMLDict] = []
+        for tree in hierarchy:
+            assert isinstance(tree, dict)
+            nodes = tree["nodes"]
+            assert isinstance(nodes, list)
+            for node in nodes:
+                assert isinstance(node, dict)
+                if node["type"] == "playcall":
+                    opts = node["options"]
+                    assert isinstance(opts, dict)
+                    play_options.append(opts)
+
+        assert len(play_options) == 3
+        assert play_options[0]["become_user"] == "nobody"
+        assert "become" not in play_options[0]
+        assert play_options[1]["become"] is True
+        assert play_options[2]["become"] is False
 
     def test_playcall_connection_and_strategy(self) -> None:
         """Verify play-level connection and strategy pass through to OPA options (M018, M025)."""

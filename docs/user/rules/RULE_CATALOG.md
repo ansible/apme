@@ -77,7 +77,7 @@ Full analysis and promotion candidates: [REMEDIATION_TIER_REPORT.md](../../contr
 | L015 | L | OPA | low | task | auto | Avoid Jinja in when; use variables. | Yes | Yes | Yes | Yes |
 | L016 | L | OPA | info | task | manual | pause without seconds/minutes prompts for input. | Yes | Yes | Yes | — |
 | L017 | L | OPA | low | task | ai | Avoid relative path in src. | Yes | Yes | Yes | — |
-| L018 | L | OPA | high | play | auto | become_user should have corresponding become. | Yes | Yes | Yes | Yes |
+| L018 | L | OPA | high | play | auto | become_user requires become to be enabled. | Yes | Yes | Yes | Yes |
 | L019 | L | OPA | low | playbook | manual | Playbook should have .yml or .yaml extension. | Yes | Yes | Yes | — |
 | L020 | L | OPA | high | task | auto | mode should be string with leading zero. | Yes | Yes | Yes | Yes |
 | L021 | L | OPA | low | task | auto | Set mode explicitly for file/copy/template. | Yes | Yes | Yes | Yes |
@@ -249,7 +249,7 @@ Full analysis and promotion candidates: [REMEDIATION_TIER_REPORT.md](../../contr
 | L015 | low | task | auto | Avoid Jinja in when; use variables. | Yes | Yes | Yes | Yes |
 | L016 | info | task | manual | pause without seconds/minutes prompts for input. | Yes | Yes | Yes | — |
 | L017 | low | task | ai | Avoid relative path in src. | Yes | Yes | Yes | — |
-| L018 | high | play | auto | become_user should have corresponding become. | Yes | Yes | Yes | Yes |
+| L018 | high | play | auto | become_user requires become to be enabled. | Yes | Yes | Yes | Yes |
 | L019 | low | playbook | manual | Playbook should have .yml or .yaml extension. | Yes | Yes | Yes | — |
 | L020 | high | task | auto | mode should be string with leading zero. | Yes | Yes | Yes | Yes |
 | L021 | low | task | auto | Set mode explicitly for file/copy/template. | Yes | Yes | Yes | Yes |
@@ -445,7 +445,7 @@ Deterministic fixers are auto-applied by `apme remediate`.
 | L012 | low | task | Avoid state=latest; pin package versions. |
 | L013 | medium | task | command/shell/raw need changed_when or creates/removes. |
 | L015 | low | task | Avoid Jinja in when; use variables. |
-| L018 | high | play | become_user should have corresponding become. |
+| L018 | high | play | become_user requires become to be enabled. |
 | L020 | high | task | mode should be string with leading zero. |
 | L021 | low | task | Set mode explicitly for file/copy/template. |
 | L022 | low | task | Shell with pipe should set set -o pipefail. |

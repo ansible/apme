@@ -548,6 +548,8 @@ def _build_module_defaults_contexts(graph: ContentGraph) -> dict[str, _ModuleDef
     return cache
 
 
+_BECOME_OPTION_KEYS: tuple[str, ...] = ("become", "become_user", "become_method", "become_flags")
+
 _PLAY_OPTION_KEYS: frozenset[str] = frozenset(
     {
         "connection",
@@ -978,11 +980,14 @@ def content_node_to_opa_dict(
     if opa_type == "playcall":
         d["name"] = node.name if node.name else None
         opts: YAMLDict = {}
-        if node.become:
-            for bkey in ("become", "become_user", "become_method", "become_flags"):
+        for bkey in _BECOME_OPTION_KEYS:
+            # Play nodes carry the authored values in options; become is the
+            # normalized BecomeInfo mapping used by graph rules.
+            bval = node.options.get(bkey)
+            if bval is None and node.become:
                 bval = node.become.get(bkey)
-                if bval is not None:
-                    opts[bkey] = serialize(bval, f"options.{bkey}")
+            if bval is not None and bval != "":
+                opts[bkey] = serialize(bval, f"options.{bkey}")
         for pkey in _PLAY_OPTION_KEYS:
             pval = node.options.get(pkey)
             if pval is not None:
