@@ -5,8 +5,8 @@ from dataclasses import dataclass
 
 from apme_engine.graph.content_graph import ContentGraph, NodeType
 from apme_engine.graph.rule_base import GraphRule, GraphRuleResult
+from apme_engine.graph.types import RuleScope, Severity, YAMLDict
 from apme_engine.graph.types import RuleTag as Tag
-from apme_engine.graph.types import Severity, YAMLDict
 
 GALAXY_VERSION_PATTERN = re.compile(r"^\d+\.\d+(\.\d+)?$")
 
@@ -23,6 +23,7 @@ class GalaxyVersionIncorrectGraphRule(GraphRule):
         version: Rule version.
         severity: Severity level.
         tags: Rule tags.
+        scope: Structural scope.
         precedence: Evaluation order (lower = earlier).
     """
 
@@ -33,6 +34,7 @@ class GalaxyVersionIncorrectGraphRule(GraphRule):
     version: str = "v0.0.1"
     severity: Severity = Severity.LOW
     tags: tuple[str, ...] = (Tag.DEPENDENCY,)
+    scope: str = RuleScope.ROLE
     precedence: int = 10
 
     def match(self, graph: ContentGraph, node_id: str) -> bool:

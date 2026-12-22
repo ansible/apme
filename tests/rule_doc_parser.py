@@ -9,7 +9,7 @@ import yaml
 def parse_rule_doc(md_path: str | Path) -> dict[str, object] | None:
     """Parse a rule .md file.
 
-    Returns dict with: rule_id, validator, description, examples.
+    Returns dict with: rule_id, validator, description, scope, examples.
     Returns None if frontmatter is missing or invalid.
 
     Args:
@@ -39,6 +39,7 @@ def parse_rule_doc(md_path: str | Path) -> dict[str, object] | None:
     if validator not in ("native", "opa", "ansible"):
         validator = "native"
     description = str(front.get("description") or "").strip()
+    scope = str(front.get("scope") or "").strip().lower()
 
     # Examples: ### Example: violation / ### Example: pass, then fenced block
     rest = text[fm_match.end() :]
@@ -61,6 +62,7 @@ def parse_rule_doc(md_path: str | Path) -> dict[str, object] | None:
         "rule_id": rule_id,
         "validator": validator,
         "description": description,
+        "scope": scope,
         "examples": examples,
     }
 

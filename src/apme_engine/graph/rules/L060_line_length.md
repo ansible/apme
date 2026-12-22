@@ -7,9 +7,9 @@ scope: playbook
 
 ## Line length (L060)
 
-Lines should not exceed 160 characters. Long lines reduce readability and make diffs harder to review.
+Lines should not exceed 160 characters. Long lines reduce readability and make diffs harder to review. Each finding is attributed to the exact offending source line.
 
-### Example: fail
+### Example: violation
 
 ```yaml
 - name: Deploy application
