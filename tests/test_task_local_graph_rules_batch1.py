@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+from typing import cast
+
 import pytest
 
+from apme_engine.engine.graph_builder import GraphBuilder
 from apme_engine.engine.models import YAMLDict
 from apme_engine.graph.content_graph import ContentGraph, ContentNode, EdgeType, NodeIdentity, NodeScope, NodeType
 from apme_engine.graph.rule_base import GraphRule
@@ -118,6 +122,69 @@ def _make_role_graph(
     g.add_edge(pb.node_id, play.node_id, EdgeType.CONTAINS)
     g.add_edge(play.node_id, role.node_id, EdgeType.CONTAINS)
     return g, role.node_id
+
+
+def _make_included_taskfile_graph(
+    *,
+    task_name: str | None,
+    taskfile_path: str = "tasks/configure.yml",
+    edge_type: EdgeType = EdgeType.IMPORT,
+    include: bool = True,
+) -> tuple[ContentGraph, str]:
+    """Build a playbook→play→include task→taskfile→task graph.
+
+    Args:
+        task_name: Name of the task inside the task file.
+        taskfile_path: Source path of the included task file.
+        edge_type: Include edge type (``IMPORT`` or ``INCLUDE``).
+        include: Whether to wire the task-file include edge.
+
+    Returns:
+        Tuple of ``(graph, task_node_id)``.
+    """
+    g = ContentGraph()
+    pb = ContentNode(
+        identity=NodeIdentity(path="playbook.yml", node_type=NodeType.PLAYBOOK),
+        file_path="playbook.yml",
+        scope=NodeScope.OWNED,
+    )
+    play = ContentNode(
+        identity=NodeIdentity(path="playbook.yml/plays[0]", node_type=NodeType.PLAY),
+        file_path="playbook.yml",
+        scope=NodeScope.OWNED,
+    )
+    include_task = ContentNode(
+        identity=NodeIdentity(path="playbook.yml/plays[0]/tasks[0]", node_type=NodeType.TASK),
+        file_path="playbook.yml",
+        line_start=5,
+        name="Import configure tasks",
+        module="ansible.builtin.import_tasks",
+        module_options={"file": taskfile_path},
+        scope=NodeScope.OWNED,
+    )
+    taskfile = ContentNode(
+        identity=NodeIdentity(path=taskfile_path, node_type=NodeType.TASKFILE),
+        file_path=taskfile_path,
+        name=taskfile_path.rsplit("/", 1)[-1],
+        scope=NodeScope.OWNED,
+    )
+    task = ContentNode(
+        identity=NodeIdentity(path=f"{taskfile_path}/tasks[0]", node_type=NodeType.TASK),
+        file_path=taskfile_path,
+        line_start=2,
+        name=task_name,
+        module="ansible.builtin.debug",
+        module_options={"msg": "fixture"},
+        scope=NodeScope.OWNED,
+    )
+    for node in (pb, play, include_task, taskfile, task):
+        g.add_node(node)
+    g.add_edge(pb.node_id, play.node_id, EdgeType.CONTAINS)
+    g.add_edge(play.node_id, include_task.node_id, EdgeType.CONTAINS)
+    if include:
+        g.add_edge(include_task.node_id, taskfile.node_id, edge_type)
+    g.add_edge(taskfile.node_id, task.node_id, EdgeType.CONTAINS)
+    return g, task.node_id
 
 
 class TestL026NonFQCNUseGraphRule:
@@ -596,14 +663,79 @@ class TestL084SubtaskPrefixGraphRule:
         )
         assert not rule.match(g, tid)
 
-    def test_no_match_outside_roles(self, rule: SubtaskPrefixGraphRule) -> None:
-        """Paths without /roles/ do not match.
+    def test_no_match_play_task(self, rule: SubtaskPrefixGraphRule) -> None:
+        """A task directly under a play is not part of an included task file.
 
         Args:
             rule: Rule instance under test.
         """
         g, tid = _make_task(name="Install nginx", file_path="site.yml")
         assert not rule.match(g, tid)
+
+    def test_match_imported_taskfile_outside_roles(self, rule: SubtaskPrefixGraphRule) -> None:
+        """A task in a standalone imported task file matches.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        g, tid = _make_included_taskfile_graph(task_name="Display without prefix")
+        assert rule.match(g, tid)
+
+    def test_match_included_taskfile_outside_roles(self, rule: SubtaskPrefixGraphRule) -> None:
+        """A task in a standalone dynamically included task file matches.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        g, tid = _make_included_taskfile_graph(
+            task_name="Display without prefix",
+            edge_type=EdgeType.INCLUDE,
+        )
+        assert rule.match(g, tid)
+
+    def test_no_match_taskfile_without_include_edge(self, rule: SubtaskPrefixGraphRule) -> None:
+        """A task file that is not included anywhere does not match.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        g, tid = _make_included_taskfile_graph(task_name="Display without prefix", include=False)
+        assert not rule.match(g, tid)
+
+    def test_no_match_included_main_taskfile(self, rule: SubtaskPrefixGraphRule) -> None:
+        """An included main.yml task file is an entry point and does not match.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        g, tid = _make_included_taskfile_graph(task_name="Display without prefix", taskfile_path="tasks/main.yml")
+        assert not rule.match(g, tid)
+
+    def test_violation_unprefixed_name_in_included_taskfile(self, rule: SubtaskPrefixGraphRule) -> None:
+        """Unprefixed task name in an included standalone task file violates.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        g, tid = _make_included_taskfile_graph(task_name="Display without prefix")
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.file == ("tasks/configure.yml", 2)
+        assert result.detail is not None
+        assert result.detail["file"] == "configure.yml"
+        assert "configure | Description" in str(result.detail["message"])
+
+    def test_no_violation_prefixed_name_in_included_taskfile(self, rule: SubtaskPrefixGraphRule) -> None:
+        """Filename-prefixed task name in an included task file does not violate.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        g, tid = _make_included_taskfile_graph(task_name="configure | Display with prefix")
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is False
 
     def test_violation_wrong_prefix(self, rule: SubtaskPrefixGraphRule) -> None:
         """Legacy 'sub | ...' name where prefix doesn't match filename violates.
@@ -641,6 +773,56 @@ class TestL084SubtaskPrefixGraphRule:
         result = rule.process(g, tid)
         assert result is not None
         assert result.verdict is False
+
+    def test_included_taskfile_fixture_hit_and_control(self, tmp_path: Path) -> None:
+        """Real include wiring reports the unprefixed task and not the control.
+
+        Mirrors the L084 fixture: a playbook imports ``tasks/configure.yml``,
+        where the first task has no prefix and the second uses
+        ``configure |``.
+
+        Args:
+            tmp_path: Pytest temporary directory.
+        """
+        from apme_engine.engine.scan_state import SingleScan
+        from apme_engine.runner import run_scan
+
+        (tmp_path / "tasks").mkdir()
+        (tmp_path / "playbook.yml").write_text(
+            "---\n"
+            "- name: Check included task prefixes\n"
+            "  hosts: localhost\n"
+            "  gather_facts: false\n"
+            "  tasks:\n"
+            "    - name: Import configure tasks\n"
+            "      ansible.builtin.import_tasks: tasks/configure.yml\n",
+            encoding="utf-8",
+        )
+        (tmp_path / "tasks" / "configure.yml").write_text(
+            "---\n"
+            "- name: Display without prefix\n"
+            "  ansible.builtin.debug:\n"
+            "    msg: fixture\n"
+            '- name: "configure | Display with prefix"\n'
+            "  ansible.builtin.debug:\n"
+            "    msg: fixture\n",
+            encoding="utf-8",
+        )
+        context = run_scan(str(tmp_path / "playbook.yml"), str(tmp_path), include_scandata=True)
+        assert context.scandata is not None
+        scandata = cast(SingleScan, context.scandata)
+        graph = GraphBuilder(
+            cast(dict[str, object], scandata.root_definitions),
+            cast(dict[str, object], scandata.ext_definitions),
+        ).build()
+        report = scan(graph, [SubtaskPrefixGraphRule()], owned_only=False)
+        findings = [
+            (rr.rule.rule_id, rr.file)
+            for nr in report.node_results
+            for rr in nr.rule_results
+            if rr.verdict and rr.rule is not None
+        ]
+        assert findings == [("L084", ("tasks/configure.yml", 2))]
 
 
 class TestL092LoopVarInNameGraphRule:

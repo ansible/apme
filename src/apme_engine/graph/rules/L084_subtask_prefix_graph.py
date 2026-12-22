@@ -1,7 +1,9 @@
-"""GraphRule L084: task names in included role files should use a prefix.
+"""GraphRule L084: task names in included files should use a prefix.
 
 Graph-aware port of ``L084_subtask_prefix.py``. Applies to tasks and
-handlers under ``roles/`` whose YAML file is not ``main.yml``/``main.yaml``.
+handlers in included task files (role task files other than
+``main.yml``/``main.yaml``, and standalone task files reached through an
+``include``/``import`` edge).
 """
 
 from __future__ import annotations
@@ -9,7 +11,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 
-from apme_engine.graph.content_graph import ContentGraph, NodeType
+from apme_engine.graph.content_graph import ContentGraph, EdgeType, NodeType
 from apme_engine.graph.rule_base import GraphRule, GraphRuleResult
 from apme_engine.graph.types import RuleTag as Tag
 from apme_engine.graph.types import Severity, YAMLDict
@@ -36,9 +38,33 @@ def _has_filename_prefix(task_name: str, stem: str) -> bool:
     return prefix.lower() == stem.lower()
 
 
+def _in_included_taskfile(graph: ContentGraph, node_id: str) -> bool:
+    """Check whether a node belongs to a task file reached by include/import.
+
+    Walks the ``CONTAINS`` ancestor chain to the nearest ``TASKFILE`` node
+    and checks whether an ``INCLUDE`` or ``IMPORT`` edge targets it.  This
+    covers standalone task files (for example ``tasks/configure.yml``
+    imported from a playbook), which are not under ``roles/``.
+
+    Args:
+        graph: The full ContentGraph.
+        node_id: ID of the node to check.
+
+    Returns:
+        True if the nearest task-file ancestor is included or imported.
+    """
+    for ancestor in graph.ancestors(node_id):
+        if ancestor.node_type != NodeType.TASKFILE:
+            continue
+        return bool(
+            graph.edges_to(ancestor.node_id, EdgeType.IMPORT) or graph.edges_to(ancestor.node_id, EdgeType.INCLUDE)
+        )
+    return False
+
+
 @dataclass
 class SubtaskPrefixGraphRule(GraphRule):
-    """Require a ``|`` prefix pattern in task names for non-main role includes.
+    """Require a ``|`` prefix pattern in task names for included non-main task files.
 
     Attributes:
         rule_id: Rule identifier.
@@ -63,14 +89,14 @@ class SubtaskPrefixGraphRule(GraphRule):
     precedence: int = 10
 
     def match(self, graph: ContentGraph, node_id: str) -> bool:
-        """Match named tasks/handlers in non-main files under ``roles/``.
+        """Match named tasks/handlers in included non-main task files.
 
         Args:
             graph: The full ContentGraph.
             node_id: ID of the node to check.
 
         Returns:
-            True if the node is a named TASK/HANDLER in an included role task file.
+            True if the node is a named TASK/HANDLER in an included task file.
         """
         node = graph.get_node(node_id)
         if node is None or node.node_type not in _TASK_TYPES:
@@ -78,10 +104,12 @@ class SubtaskPrefixGraphRule(GraphRule):
         if not node.name:
             return False
         fp = node.file_path or ""
-        if "/roles/" not in fp:
-            return False
         basename = os.path.basename(fp)
-        return basename not in ("main.yml", "main.yaml")
+        if basename in ("main.yml", "main.yaml"):
+            return False
+        if "/roles/" in fp:
+            return True
+        return _in_included_taskfile(graph, node_id)
 
     def process(self, graph: ContentGraph, node_id: str) -> GraphRuleResult | None:
         """Flag task names that omit the ``<filename> |``-style prefix separator.
