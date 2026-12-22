@@ -29,7 +29,6 @@ _GRAPH_RULE_KNOWN_FAILURES: dict[str, str] = {
     "L054": "role metadata rule; requires ROLE graph node from directory structure",
     "L055": "role metadata rule; requires ROLE graph node from directory structure",
     "L056": "path-based rule; single-file harness uses a temp path that won't match ignore patterns",
-    "L061": "ARI engine normalizes quoted truthy strings to native booleans",
     "L062": "ARI engine expands free-form key=value into separate module options",
     "L093": "requires role ancestry with default_variables/role_variables populated",
     "M028": "first_found is a lookup plugin; terms live inside Jinja2 expressions",
