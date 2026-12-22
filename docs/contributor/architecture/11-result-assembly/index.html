@@ -1,0 +1,707 @@
+<!DOCTYPE html>
+<html class="writer-html5" lang="en" >
+<head>
+    <meta charset="utf-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><link rel="canonical" href="https://ansible.github.io/apme/docs/contributor/architecture/11-result-assembly/" />
+      <link rel="shortcut icon" href="../../../img/favicon.ico" />
+    <title>11 — Result Assembly - APME — Ansible Policy & Modernization Engine</title>
+    <link rel="stylesheet" href="../../../css/theme.css" />
+    <link rel="stylesheet" href="../../../css/theme_extra.css" />
+        <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/styles/github.min.css" />
+    
+      <script>
+        // Current page data
+        var mkdocs_page_name = "11 \u2014 Result Assembly";
+        var mkdocs_page_input_path = "contributor/architecture/11-result-assembly.md";
+        var mkdocs_page_url = "/apme/docs/contributor/architecture/11-result-assembly/";
+      </script>
+    
+    <!--[if lt IE 9]>
+      <script src="../../../js/html5shiv.min.js"></script>
+    <![endif]-->
+      <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/highlight.min.js"></script>
+      <script>hljs.highlightAll();</script> 
+</head>
+
+<body class="wy-body-for-nav" role="document">
+
+  <div class="wy-grid-for-nav">
+    <nav data-toggle="wy-nav-shift" class="wy-nav-side stickynav">
+    <div class="wy-side-scroll">
+      <div class="wy-side-nav-search">
+          <a href="../../.." class="icon icon-home"> APME — Ansible Policy & Modernization Engine
+        </a><div role="search">
+  <form id ="rtd-search-form" class="wy-form" action="../../../search.html" method="get">
+      <input type="text" name="q" placeholder="Search docs" aria-label="Search docs" title="Type search term here" />
+  </form>
+</div>
+      </div>
+
+      <div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="Navigation menu">
+              <ul>
+                <li class="toctree-l1"><a class="reference internal" href="../../..">Home</a>
+                </li>
+              </ul>
+              <p class="caption"><span class="caption-text">User</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/CLI/">CLI</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/RULE_CONFIGURATION/">Rule Configuration</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/PORTAL_DEPENDENCIES/">Portal Dependencies Tab</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/MCP_SERVER/">MCP Server</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/MOLECULE/">Molecule Validation</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/GIT_REQUIREMENTS/">Git Requirements</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/api/">Gateway API</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Rules Reference</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../../../user/rules/">Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../../user/rules/RULE_CATALOG/">Rule Catalog</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../../user/rules/LINT_RULE_MAPPING/">Lint Rule Mapping</a>
+                </li>
+    </ul>
+                  </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Admin</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../admin/">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../admin/DEPLOYMENT/">Deployment</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../admin/ABBENAY_AI/">Abbenay AI Providers</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../admin/SAFE_GIT_FETCH/">Safe Git Fetch</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../admin/PODMAN_OPA_ISSUES/">Podman/OPA Troubleshooting</a>
+                  </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Contributor</span></p>
+              <ul class="current">
+                  <li class="toctree-l1"><a class="reference internal" href="../../">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../DEVELOPMENT/">Development</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../TESTING/">Test Plan</a>
+                  </li>
+                  <li class="toctree-l1 current"><a class="reference internal current" >Architecture</a>
+    <ul class="current">
+                <li class="toctree-l2"><a class="reference internal" href="../">Pipeline Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../00-overview/">00 — Pipeline Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../01-initialization-and-ingestion/">01 — Initialization and Ingestion</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../02-session-management/">02 — Session Management</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../03-formatting/">03 — Formatting</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../04-parse-and-graph/">04 — Parse and Graph</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../05-collection-resolution/">05 — Collection Resolution</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../06-validator-fanout/">06 — Validator Fan-out</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../07-tier1-remediation/">07 — Tier 1 Remediation</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../08-ai-remediation/">08 — AI-Assisted Remediation</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../09-post-ai-deterministic/">09 — Post-AI Deterministic Pass</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../10-human-approval/">10 — Human Approval Flow</a>
+                </li>
+                <li class="toctree-l2 current"><a class="reference internal current" href="#">11 — Result Assembly</a>
+    <ul class="current">
+    <li class="toctree-l3"><a class="reference internal" href="#purpose">Purpose</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#sequence">Sequence</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#splice_modifications">splice_modifications()</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#post-splice-formatting">Post-Splice Formatting</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#sessionresult">SessionResult</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#fixreport">FixReport</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#event-emission">Event Emission</a>
+        <ul>
+    <li class="toctree-l4"><a class="reference internal" href="#fixcompletedevent">FixCompletedEvent</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#fire-and-forget-design">Fire-and-Forget Design</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#projectmanifest">ProjectManifest</a>
+        <ul>
+    <li class="toctree-l4"><a class="reference internal" href="#license-resolution">License resolution</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#key-source-files">Key Source Files</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#related-adrs">Related ADRs</a>
+    </li>
+    </ul>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../12-output-and-presentation/">12 — CLI Output and Presentation</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../13-gateway-and-persistence/">13 — Gateway and Persistence</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../14-ui-integration/">14 — UI Integration</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../15-concurrency-model/">15 — Concurrency Model</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../16-diagnostics/">16 — Diagnostics</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../17-scaling-and-deployment/">17 — Scaling and Deployment</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../18-shared-ui-workflow-and-hosts/">18 — Shared UI Workflow and Hosts</a>
+                </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Design</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../../design/">Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../design/DESIGN_REMEDIATION/">Remediation Engine</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../design/DESIGN_VALIDATORS/">Validators</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../design/DESIGN_AI_ESCALATION/">AI Escalation</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../design/THIRD_PARTY_EXTENSIBILITY_OPTIONS/">Third-Party Extensibility</a>
+                </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Rule Internals</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../../rules/">Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../rules/RULE_DOC_FORMAT/">Rule Doc Format</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../rules/REMEDIATION_TIER_REPORT/">Remediation Tier Report</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../rules/APME_ANSIBLE_LINT_ARI_REVIEW/">ansible-lint / ARI Review</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../rules/ANSIBLELINT_COVERAGE/">ansible-lint Coverage</a>
+                </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Reports</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../../reports/docs-accuracy-audit-2026-12-21/">Docs Accuracy Audit 2026-12-21</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../reports/docs-qa-audit-2026-06-10/">Docs QA Audit 2026-06-10</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../reports/docs-qa-audit-2026-05-21/">Docs QA Audit 2026-05-21</a>
+                </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../presentations/">Presentations</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Archive</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../../archive/">Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../archive/ANSIBLE_CORE_MIGRATION/">Ansible Core Migration</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../archive/ARCHITECTURE/">Architecture (legacy)</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../archive/DATA_FLOW/">Data Flow (legacy)</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../archive/DESIGN_DASHBOARD/">Dashboard Design (legacy)</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../archive/RESEARCH_REVIEW/">Research Review</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../archive/research/">Research</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../archive/mockups/">Mockups</a>
+                </li>
+    </ul>
+                  </li>
+              </ul>
+      </div>
+    </div>
+    </nav>
+
+    <section data-toggle="wy-nav-shift" class="wy-nav-content-wrap">
+      <nav class="wy-nav-top" role="navigation" aria-label="Mobile navigation menu">
+          <i data-toggle="wy-nav-top" class="fa fa-bars"></i>
+          <a href="../../..">APME — Ansible Policy & Modernization Engine</a>
+        
+      </nav>
+      <div class="wy-nav-content">
+        <div class="rst-content"><div role="navigation" aria-label="breadcrumbs navigation">
+  <ul class="wy-breadcrumbs">
+    <li><a href="../../.." class="icon icon-home" aria-label="Docs"></a></li>
+          <li class="breadcrumb-item">Contributor</li>
+          <li class="breadcrumb-item">Architecture</li>
+      <li class="breadcrumb-item active">11 — Result Assembly</li>
+    <li class="wy-breadcrumbs-aside">
+          <a href="https://github.com/ansible/apme/edit/main/docs/contributor/architecture/11-result-assembly.md">Edit on ansible/apme</a>
+    </li>
+  </ul>
+  <hr/>
+</div>
+          <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
+            <div class="section" itemprop="articleBody">
+              
+                <h1 id="11-result-assembly-and-reporting">11 — Result Assembly and Reporting</h1>
+<blockquote>
+<p>Previous: <a href="../10-human-approval/">10 — Human Approval Flow</a> | Next: <a href="../12-output-and-presentation/">12 — CLI Output and Presentation</a></p>
+</blockquote>
+<h2 id="purpose">Purpose</h2>
+<p>After convergence and approval, the Engine assembles the final
+<code>SessionResult</code> containing file patches, remaining violations, the fix
+report, and aggregate scan diagnostics (issue #512). It also emits a
+<code>FixCompletedEvent</code> to the Gateway for persistence, carrying the same
+diagnostics.</p>
+<h2 id="sequence">Sequence</h2>
+<pre><code class="language-mermaid">sequenceDiagram
+    participant Engine as EngineServicer
+    participant Graph as ContentGraph
+    participant Gateway as Gateway :50060
+    participant CLI as CLI
+
+    Engine-&gt;&gt;Graph: splice_modifications(graph, originals)
+    Graph--&gt;&gt;Engine: FilePatch[] (path, original, patched, diff)
+
+    Engine-&gt;&gt;Engine: Format patched content
+    Engine-&gt;&gt;Engine: Generate unified diffs
+    Engine-&gt;&gt;Engine: Write patched files to temp_dir
+
+    Engine-&gt;&gt;Engine: graph.collect_violations()
+    Engine-&gt;&gt;Engine: add_classification_to_violations()
+
+    Engine-&gt;&gt;Engine: Build Tier1Summary
+    Engine--&gt;&gt;CLI: SessionEvent(tier1_complete)
+
+    Note over Engine: If no AI proposals...
+    Engine-&gt;&gt;Engine: _session_build_result()
+    Engine--&gt;&gt;CLI: SessionEvent(result=SessionResult)
+
+    Engine-&gt;&gt;Gateway: emit_fix_completed(FixCompletedEvent)
+    Note over Engine,Gateway: Fire-and-forget, health-gated
+</code></pre>
+<h2 id="splice_modifications">splice_modifications()</h2>
+<p><code>src/apme_engine/remediation/graph_engine.py</code> — this function bridges the
+in-memory <code>ContentGraph</code> back to file content:</p>
+<ol>
+<li>
+<p><strong>Identify modified nodes</strong> — nodes with at least two progression entries
+   where the original hash differs from the effective (approved) hash.
+   Bounded progression history retains both the original baseline and the most
+   recent approved snapshot even when later pending attempts fill the buffer.</p>
+</li>
+<li>
+<p><strong>Group changed spans by file</strong> — compare each node's effective YAML
+   with its original progression state and collect only changed line spans.
+   This preserves independently modified children when a parent block or
+   play header is also edited. Header fragments replace only the source
+   lines they actually contain, rather than the full play span.</p>
+</li>
+</ol>
+<p>Snippet trailing newlines are normalized before comparison. Equal-length
+   replacements split into atomic source-line changes: agreed changes apply
+   once and independent adjacent changes compose. Separately proposed boundary
+   insertions from the same or nested source owner can identify a shared prefix
+   or suffix, which also applies once. Touching boundaries owned by separate
+   sibling tasks remain independent and apply in source-owner order, including
+   identical text. At a shared closing boundary, child additions precede their
+   enclosing block's additions; following siblings begin afterward.
+   Other length-changing overlaps are rejected when no line correspondence is
+   established. Source text is never aligned across words, comments, or task
+   names. Conflicting line replacements and competing insertions raise an
+   error. Whenever multiple nodes contribute to a file, combined edits are
+   parsed with the formatter's round-trip YAML 1.1 loader before persistence.
+   Duplicate keys are rejected after scalar resolution, including disjoint
+   changes that produce equivalent numeric or boolean keys.</p>
+<p>All owners contributing to a combined patch retain per-line YAML structural
+   roles from each proposed snapshot. After assembly, mapping fields, sequence
+   items, and comments must retain their container-kind roles; a field cannot
+   silently become text inside a block-scalar script merely because the YAML
+   still parses. Each snapshot is parsed once through YAML events, which retain
+   alias occurrences without resolving external anchors. Final assembled YAML
+   still undergoes full alias validation. Unchanged intervening lines do not
+   exempt nested or sibling edits from these checks. A single owner's patch
+   avoids this additional snapshot parsing.</p>
+<p>Conflicts raise <code>SpliceConflictError</code>. Initial remediation, approval, and AI
+   gates report this as a <code>remediation_failed</code> session event with the conflict
+   message; it is not an invalid client argument or a gRPC stream abort. Working
+   file restoration and patch writes happen only after successful assembly.
+   Approval decisions are previewed on a graph copy. A conflict leaves the
+   graph, pending proposals, approval telemetry, and working bytes unchanged,
+   so the client can retry with different approval choices.
+   Pure preview and blocking disk persistence run in an executor. Prepared
+   patches include Gate 2 snapshot restorations and baseline bytes for affected
+   files whose edits were rejected, so changed choices overwrite earlier partial
+   writes. Restoration payloads stay as raw bytes alongside text splice patches;
+   untouched templates and other non-UTF-8 files are never decoded. Persist the
+   entire batch before committing decisions on the event-loop thread, verifying the captured
+   proposal set before persistence and again at commit. A failed write emits
+   <code>remediation_failed</code> and leaves live proposals, graph, telemetry, and working
+   bytes unchanged; a retry writes the full batch, including any files already
+   written before the failure. A session guard rejects overlapping mutations
+   and remains held until canceled workers finish.
+   Once persistence starts, an owned continuation completes persistence, commit,
+   and the next gate even if the stream disconnects; replay waits for that
+   durable state and duplicate approvals replay it without advancing the phase
+   again. Sealed, resumable sessions survive disconnect cleanup while incomplete uploads and
+   interrupted initial processing are removed. Reporting runs after durable
+   events are ready and the approval guard is released, without delaying result
+   delivery or the subsequent close handshake. The approval handler returns
+   after delivering its events while the session retains the reporting task
+   until completion, including after close or disconnect.</p>
+<p>All gates use the same post-splice formatter with full source paths and the
+   session file inventory, preserving role-source context consistently.</p>
+<ol>
+<li>
+<p><strong>Bottom-up splice</strong> — sort edits by <code>line_start</code> descending so that
+   splicing one edit does not shift line numbers for edits above it. Replace
+   <code>lines[line_start-1:line_end]</code> with the new YAML text.</p>
+</li>
+<li>
+<p><strong>Generate diffs</strong> — <code>difflib.unified_diff()</code> between original and patched
+   content.</p>
+</li>
+<li>
+<p><strong>Return <code>FilePatch</code></strong> — path, original text, patched text, diff, and
+   rule IDs.</p>
+</li>
+</ol>
+<p>The <code>include_pending</code> parameter controls whether to use the latest
+progression entry (for convergence rescans) or only approved entries (for
+final output).</p>
+<h2 id="post-splice-formatting">Post-Splice Formatting</h2>
+<p>Each patched file is run through <code>format_content()</code> again to ensure the
+spliced YAML conforms to formatting conventions. The formatted result
+replaces the patched content before diff generation.</p>
+<h2 id="sessionresult">SessionResult</h2>
+<p><code>_session_build_result()</code> constructs the final <code>SessionResult</code> proto:</p>
+<pre><code class="language-protobuf">message SessionResult {
+  repeated FilePatch patches = 1;
+  FixReport report = 2;
+  repeated Violation remaining_violations = 3;
+  repeated Violation fixed_violations = 4;
+}
+</code></pre>
+<ul>
+<li><strong>patches</strong> — per-file diffs (original bytes, patched bytes, unified diff)</li>
+<li><strong>report</strong> — <code>FixReport</code> with pass count, fixed count, remaining AI/manual
+  counts, oscillation flag</li>
+<li><strong>remaining_violations</strong> — violations that persist after remediation</li>
+<li><strong>fixed_violations</strong> — violations resolved by transforms</li>
+</ul>
+<h2 id="fixreport">FixReport</h2>
+<pre><code class="language-protobuf">message FixReport {
+  int32 passes = 1;
+  int32 fixed = 2;
+  int32 remaining_ai = 3;
+  int32 remaining_manual = 4;
+  bool oscillation_detected = 5;
+  repeated Violation remaining_violations = 6;
+  repeated Violation fixed_violations = 7;
+}
+</code></pre>
+<p>The report is built from the <code>GraphFixReport</code> returned by the convergence
+loop, enriched with remediation class counts from <code>partition.py</code>.</p>
+<h2 id="event-emission">Event Emission</h2>
+<p>After sending the <code>SessionResult</code> to the client, the Engine emits a
+<code>FixCompletedEvent</code> to the Gateway for persistence:</p>
+<pre><code class="language-python">await emit_fix_completed(self._build_fix_event(session, ...))
+</code></pre>
+<h3 id="fixcompletedevent">FixCompletedEvent</h3>
+<p><code>proto/apme/v1/reporting.proto</code> — carries everything the Gateway needs to
+persist the scan:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Content</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>scan_id</code></td>
+<td>Correlation identifier</td>
+</tr>
+<tr>
+<td><code>session_id</code></td>
+<td>Session hash</td>
+</tr>
+<tr>
+<td><code>project_path</code></td>
+<td>Project root path</td>
+</tr>
+<tr>
+<td><code>source</code></td>
+<td>"cli"</td>
+</tr>
+<tr>
+<td><code>remaining_violations</code></td>
+<td>Proto violations</td>
+</tr>
+<tr>
+<td><code>fixed_violations</code></td>
+<td>Proto violations</td>
+</tr>
+<tr>
+<td><code>summary</code></td>
+<td>ScanSummary (total, auto_fixable, ai_candidate, manual_review)</td>
+</tr>
+<tr>
+<td><code>report</code></td>
+<td>FixReport</td>
+</tr>
+<tr>
+<td><code>proposals</code></td>
+<td>ProposalOutcome[] (approved/rejected)</td>
+</tr>
+<tr>
+<td><code>logs</code></td>
+<td>ProgressUpdate[] (pipeline logs)</td>
+</tr>
+<tr>
+<td><code>patches</code></td>
+<td>FilePatch[] (per-file diffs)</td>
+</tr>
+<tr>
+<td><code>manifest</code></td>
+<td>ProjectManifest (collections, packages, dependency tree)</td>
+</tr>
+<tr>
+<td><code>content_graph_json</code></td>
+<td>Serialized ContentGraph</td>
+</tr>
+</tbody>
+</table>
+<h3 id="fire-and-forget-design">Fire-and-Forget Design</h3>
+<p>Event emission is <strong>best-effort and health-gated</strong> (ADR-020):</p>
+<ul>
+<li>Uses <code>GrpcReportingSink</code> with periodic health probes</li>
+<li>When the Gateway is unavailable, events are dropped (not queued)</li>
+<li>Failure never blocks the scan/fix path</li>
+<li>Short fast-fail timeout (1s) when endpoint is known-down</li>
+</ul>
+<p>This ensures the engine scan path is never bottlenecked by persistence.</p>
+<h2 id="projectmanifest">ProjectManifest</h2>
+<p><code>_build_manifest()</code> constructs the manifest from session state:</p>
+<ul>
+<li><code>ansible_core_version</code> — from the session venv</li>
+<li><code>collections[]</code> — <code>CollectionRef</code> protos with FQCN, version, source
+  (specified/learned/dependency), license, supplier</li>
+<li><code>python_packages[]</code> — <code>PythonPackageRef</code> protos with name, version,
+  license, supplier</li>
+<li><code>requirements_files</code> — paths to discovered requirements files</li>
+<li><code>dependency_tree</code> — raw <code>uv pip tree</code> output</li>
+</ul>
+<h3 id="license-resolution">License resolution</h3>
+<p>Packages and collections publish license data in inconsistent ways, so
+<code>src/apme_engine/licensing.py</code> centralises the rules instead of reading a
+single metadata field:</p>
+<ul>
+<li>Python packages: PEP 639 <code>License-Expression</code> -&gt; an SPDX-shaped <code>License</code>
+  value -&gt; a recognised free-text name (<code>ISC License</code>) -&gt; a recognised license
+  body -&gt; Trove <code>License ::</code> classifiers. <code>ansible-core</code> publishes none of the
+  first four fields and is resolved from its GPLv3+ classifier. A short value
+  carrying a restrictive marker (<code>Commercial Apache License version 2.0</code>) is
+  kept verbatim instead of being mapped to the license name it resembles, and
+  a classifier without an unambiguous SPDX id (<code>BSD License</code>,
+  <code>Other/Proprietary License</code>) is reported by its human-readable name rather
+  than dropped.</li>
+<li>Collections: a non-empty <code>MANIFEST.json</code>/<code>galaxy.yml</code> <code>license</code> list is
+  authoritative. A list of SPDX identifiers is joined with <code>OR</code> (a choice),
+  while a list that is not fully SPDX is joined with <code>AND</code>: a consumer is bound
+  by every declared value, and a comma-joined <code>MIT, SSPL-1.0, Custom terms</code>
+  would let the <code>MIT</code> hint make the whole list look open source. Only when the
+  list is empty does the resolver fall back to an SPDX-named <code>license_file</code>,
+  then to SPDX-named files in <code>LICENSES/</code> (REUSE layout, used by <code>community.general</code>,
+  <code>amazon.aws</code>, <code>ansible.posix</code>, ... which all declare <code>license: []</code>), then to
+  the body of <code>license_file</code>. <code>LICENSES/</code> entries name the licenses used by
+  files in the collection, not alternatives a consumer may choose between, so
+  they are joined with <code>AND</code>. Collection metadata is untrusted: only regular
+  files whose resolved path stays inside the collection directory are read,
+  with a bounded prefix per file. An SPDX-named <code>license_file</code> is only trusted
+  once that file is verified inside the collection — a <code>license_file: MIT.txt</code>
+  that is not there must not mask a <code>LICENSES/SSPL-1.0.txt</code> sibling. A
+  <code>LICENSES/</code> listing larger than the scan limit is not summarized at all — a
+  truncated list could omit the only restricted license and leave an
+  open-source sibling looking like the whole collection — so the value stays
+  <code>unknown</code> and asks for review, and the directory is enumerated incrementally
+  so a huge listing cannot be materialised just to be rejected. Only lone
+  identifiers are accepted from file names: an expression-shaped
+  <code>MIT OR ISC.txt</code> does not establish how its alternatives relate, and joining
+  it into <code>MIT OR ISC AND SSPL-1.0</code> would let operator precedence pick the
+  permissive branch, so it marks the listing unverified as well. So does an
+  entry that names no license at all: <code>MIT.txt</code> beside <code>Commercial
+  License.txt</code> yields an unverified listing rather than a lone <code>MIT</code>, because
+  skipping the unrecognised entry would drop a restricted sibling.</li>
+<li>A value naming several licenses reaches classification whole. Name and body
+  detection match a substring (<code>apache license ... version 2.0</code>), so resolving
+  <code>Apache License version 2.0 AND SSPL-1.0</code> would store <code>Apache-2.0</code> and drop
+  the restricted operand before it is evaluated. Operand splitting is confined
+  to short values, or to operator-joined lists whose operands are all short, so
+  a license body ("TERMS AND CONDITIONS") is never read as a list.</li>
+<li>The same restriction scan applies to a package <code>License</code> field that carries a
+  full body: the body is longer than the short-name marker limit, so only the
+  supplemental scan over a recognized body keeps <code>MIT with Commons Clause</code>.</li>
+<li>A license file larger than the read window is unverified rather than
+  detected from its first 64 KiB: one extra byte is read to tell a complete
+  file from a truncated prefix, because a restriction can sit past the window.</li>
+<li>A bare file name is display text, not a declaration: an absent or unreadable
+  <code>license_file</code> keeps its name (<code>MIT.txt</code>) but stays <code>unknown</code>, because the
+  <code>mit</code> hint would otherwise report an unverified file as open source. SPDX
+  identity is decided before that check, so a declared custom reference
+  (<code>LicenseRef-Acme.EULA</code>) is still flagged rather than read as a file name.</li>
+<li>License bodies are matched on their title near the start of the file, after a
+  scan for restrictions that are <em>added to</em> a base license (<code>Commons Clause</code>):
+  such a notice is kept as <code>MIT with Commons Clause</code> instead of being reduced to
+  the <code>MIT</code> grant below it. The generic proprietary markers are deliberately
+  not applied to bodies — BSD boilerplate says "All rights reserved" and GPL
+  text mentions "commercial". A full GPLv3 <code>COPYING</code> names the Affero GPL in
+  section 13 and its "How to Apply"
+  appendix contains "any later version", so a body-wide search mislabels it
+  <code>AGPL-3.0-or-later</code>; a bare license body therefore yields the <code>-only</code>
+  variant, and <code>-or-later</code> has to come from metadata.</li>
+</ul>
+<p>The same module classifies each value as <code>open-source</code>, <code>proprietary</code>, or
+<code>unknown</code>; the REST API exposes that as <code>license_status</code> so the UI can flag
+non-open-source dependencies in red for legal review. Only positive evidence
+of a non-open-source license counts as <code>proprietary</code>, and restrictive markers
+are checked before license-name matching so an explicit restriction is never
+overwritten by a permissive signature. SPDX expressions are evaluated as a
+parse tree with <code>AND</code> binding tighter than <code>OR</code>: an <code>OR</code> is <code>open-source</code> as
+soon as one alternative is, an <code>AND</code> is <code>proprietary</code> as soon as one required
+component is and <code>open-source</code> only when every component is known open source,
+and a <code>WITH</code> exception keeps its base license's verdict. An unclassified
+component leaves the verdict <code>unknown</code> (neutral) rather than guessing, and
+open-source hints match whole words so <code>mit</code> cannot match inside "Limited".
+A restriction that is not an SPDX license of its own (<code>MIT with Commons
+Clause</code>) is recognised through the marker list rather than the leading
+open-source name, and a short value mixing licenses without being valid SPDX
+(<code>MIT and FooBar-9.9</code>) is decided operand by operand — one matching
+open-source name never decides the whole value, a restricted operand makes the
+whole value <code>proprietary</code>, and each operand's SPDX identity is resolved before
+free-text hints so <code>LicenseRef-MIT</code> is not read as <code>MIT</code>. Only short values are
+split; a license body is recognised by its title instead, and a recognised
+license <em>name</em> is checked before the split so <code>GNU General Public License v3
+or later (GPLv3+)</code> is not read as a compound. Classification canonicalizes
+expressions up to a larger bound than storage does, so padding a value past
+the storage limit cannot degrade it into a hint match and hide a restricted
+component; the authoritative PEP 639 <code>License-Expression</code> field uses that same
+bound when it is stored, while <code>License</code> free text keeps the smaller storage
+bound so a license body is not mistaken for an identifier — except that a
+<code>License</code> value which is not body-shaped still gets the bounded expression
+parse, so a long declared expression is not dropped in favour of a permissive
+classifier. Deprecated <code>X+</code> identifiers are normalized to <code>X-or-later</code> during
+canonicalization, because <code>packaging</code> keeps the deprecated spelling, which is
+neither in the open-source identifier set nor a valid CycloneDX <code>license.id</code>.</p>
+<h2 id="key-source-files">Key Source Files</h2>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Key types/functions</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>src/apme_engine/remediation/graph_engine.py</code></td>
+<td><code>splice_modifications()</code>, <code>FilePatch</code>, <code>GraphFixReport</code></td>
+</tr>
+<tr>
+<td><code>src/apme_engine/daemon/engine_server.py</code></td>
+<td><code>_session_build_result()</code>, <code>_build_fix_event()</code>, <code>_build_manifest()</code></td>
+</tr>
+<tr>
+<td><code>src/apme_engine/daemon/event_emitter.py</code></td>
+<td><code>emit_fix_completed()</code>, <code>EventSink</code> protocol</td>
+</tr>
+<tr>
+<td><code>src/apme_engine/daemon/sinks/grpc_reporting.py</code></td>
+<td><code>GrpcReportingSink</code></td>
+</tr>
+<tr>
+<td><code>proto/apme/v1/reporting.proto</code></td>
+<td><code>FixCompletedEvent</code>, <code>ReportAck</code></td>
+</tr>
+<tr>
+<td><code>proto/apme/v1/engine.proto</code></td>
+<td><code>SessionResult</code>, <code>FixReport</code>, <code>FilePatch</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="related-adrs">Related ADRs</h2>
+<ul>
+<li><strong>ADR-020</strong> — Event sink abstraction (engine emits, never queries out)</li>
+<li><strong>ADR-029</strong> — Stateless engine, persistence at the edge</li>
+<li><strong>ADR-040</strong> — Dependency manifest (ProjectManifest)</li>
+</ul>
+<hr />
+<blockquote>
+<p>Next: <a href="../12-output-and-presentation/">12 — CLI Output and Presentation</a></p>
+</blockquote>
+              
+            </div>
+          </div><footer>
+    <div class="rst-footer-buttons" role="navigation" aria-label="Footer Navigation">
+        <a href="../10-human-approval/" class="btn btn-neutral float-left" title="10 — Human Approval Flow"><span class="icon icon-circle-arrow-left"></span> Previous</a>
+        <a href="../12-output-and-presentation/" class="btn btn-neutral float-right" title="12 — CLI Output and Presentation">Next <span class="icon icon-circle-arrow-right"></span></a>
+    </div>
+
+  <hr/>
+
+  <div role="contentinfo">
+    <!-- Copyright etc -->
+  </div>
+
+  Built with <a href="https://www.mkdocs.org/">MkDocs</a> using a <a href="https://github.com/readthedocs/sphinx_rtd_theme">theme</a> provided by <a href="https://readthedocs.org">Read the Docs</a>.
+</footer>
+          
+        </div>
+      </div>
+
+    </section>
+
+  </div>
+
+  <div class="rst-versions" role="note" aria-label="Versions">
+  <span class="rst-current-version" data-toggle="rst-current-version">
+    
+        <span>
+          <a href="https://github.com/ansible/apme" class="fa fa-code-fork" style="color: #fcfcfc"> ansible/apme</a>
+        </span>
+    
+    
+      <span><a href="../10-human-approval/" style="color: #fcfcfc">&laquo; Previous</a></span>
+    
+    
+      <span><a href="../12-output-and-presentation/" style="color: #fcfcfc">Next &raquo;</a></span>
+    
+  </span>
+</div>
+    <script src="../../../js/jquery-3.6.0.min.js"></script>
+    <script>var base_url = "../../..";</script>
+    <script src="../../../js/theme_extra.js"></script>
+    <script src="../../../js/theme.js"></script>
+      <script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.3/dist/mermaid.min.js"></script>
+      <script src="../../../js/mermaid-init.js"></script>
+      <script src="../../../search/main.js"></script>
+    <script>
+        jQuery(function () {
+            SphinxRtdTheme.Navigation.enable(true);
+        });
+    </script>
+
+</body>
+</html>

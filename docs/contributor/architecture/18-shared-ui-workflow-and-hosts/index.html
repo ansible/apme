@@ -1,0 +1,631 @@
+<!DOCTYPE html>
+<html class="writer-html5" lang="en" >
+<head>
+    <meta charset="utf-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><link rel="canonical" href="https://ansible.github.io/apme/docs/contributor/architecture/18-shared-ui-workflow-and-hosts/" />
+      <link rel="shortcut icon" href="../../../img/favicon.ico" />
+    <title>18 — Shared UI Workflow and Hosts - APME — Ansible Policy & Modernization Engine</title>
+    <link rel="stylesheet" href="../../../css/theme.css" />
+    <link rel="stylesheet" href="../../../css/theme_extra.css" />
+        <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/styles/github.min.css" />
+    
+      <script>
+        // Current page data
+        var mkdocs_page_name = "18 \u2014 Shared UI Workflow and Hosts";
+        var mkdocs_page_input_path = "contributor/architecture/18-shared-ui-workflow-and-hosts.md";
+        var mkdocs_page_url = "/apme/docs/contributor/architecture/18-shared-ui-workflow-and-hosts/";
+      </script>
+    
+    <!--[if lt IE 9]>
+      <script src="../../../js/html5shiv.min.js"></script>
+    <![endif]-->
+      <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/highlight.min.js"></script>
+      <script>hljs.highlightAll();</script> 
+</head>
+
+<body class="wy-body-for-nav" role="document">
+
+  <div class="wy-grid-for-nav">
+    <nav data-toggle="wy-nav-shift" class="wy-nav-side stickynav">
+    <div class="wy-side-scroll">
+      <div class="wy-side-nav-search">
+          <a href="../../.." class="icon icon-home"> APME — Ansible Policy & Modernization Engine
+        </a><div role="search">
+  <form id ="rtd-search-form" class="wy-form" action="../../../search.html" method="get">
+      <input type="text" name="q" placeholder="Search docs" aria-label="Search docs" title="Type search term here" />
+  </form>
+</div>
+      </div>
+
+      <div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="Navigation menu">
+              <ul>
+                <li class="toctree-l1"><a class="reference internal" href="../../..">Home</a>
+                </li>
+              </ul>
+              <p class="caption"><span class="caption-text">User</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/CLI/">CLI</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/RULE_CONFIGURATION/">Rule Configuration</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/PORTAL_DEPENDENCIES/">Portal Dependencies Tab</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/MCP_SERVER/">MCP Server</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/MOLECULE/">Molecule Validation</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/GIT_REQUIREMENTS/">Git Requirements</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/api/">Gateway API</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Rules Reference</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../../../user/rules/">Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../../user/rules/RULE_CATALOG/">Rule Catalog</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../../user/rules/LINT_RULE_MAPPING/">Lint Rule Mapping</a>
+                </li>
+    </ul>
+                  </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Admin</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../admin/">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../admin/DEPLOYMENT/">Deployment</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../admin/ABBENAY_AI/">Abbenay AI Providers</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../admin/SAFE_GIT_FETCH/">Safe Git Fetch</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../admin/PODMAN_OPA_ISSUES/">Podman/OPA Troubleshooting</a>
+                  </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Contributor</span></p>
+              <ul class="current">
+                  <li class="toctree-l1"><a class="reference internal" href="../../">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../DEVELOPMENT/">Development</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../TESTING/">Test Plan</a>
+                  </li>
+                  <li class="toctree-l1 current"><a class="reference internal current" >Architecture</a>
+    <ul class="current">
+                <li class="toctree-l2"><a class="reference internal" href="../">Pipeline Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../00-overview/">00 — Pipeline Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../01-initialization-and-ingestion/">01 — Initialization and Ingestion</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../02-session-management/">02 — Session Management</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../03-formatting/">03 — Formatting</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../04-parse-and-graph/">04 — Parse and Graph</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../05-collection-resolution/">05 — Collection Resolution</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../06-validator-fanout/">06 — Validator Fan-out</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../07-tier1-remediation/">07 — Tier 1 Remediation</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../08-ai-remediation/">08 — AI-Assisted Remediation</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../09-post-ai-deterministic/">09 — Post-AI Deterministic Pass</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../10-human-approval/">10 — Human Approval Flow</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../11-result-assembly/">11 — Result Assembly</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../12-output-and-presentation/">12 — CLI Output and Presentation</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../13-gateway-and-persistence/">13 — Gateway and Persistence</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../14-ui-integration/">14 — UI Integration</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../15-concurrency-model/">15 — Concurrency Model</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../16-diagnostics/">16 — Diagnostics</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../17-scaling-and-deployment/">17 — Scaling and Deployment</a>
+                </li>
+                <li class="toctree-l2 current"><a class="reference internal current" href="#">18 — Shared UI Workflow and Hosts</a>
+    <ul class="current">
+    <li class="toctree-l3"><a class="reference internal" href="#purpose">Purpose</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#package">Package</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#adapter-contract">Adapter contract</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#hosts">Hosts</a>
+        <ul>
+    <li class="toctree-l4"><a class="reference internal" href="#local-apme-rhdh-backstage">Local APME (RHDH Backstage)</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#portal-thin-quality-host">Portal (thin Quality host)</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#auth-implication-faq">Auth implication (FAQ)</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#quality-workflow-api-sequence">Quality workflow — API sequence</a>
+        <ul>
+    <li class="toctree-l4"><a class="reference internal" href="#step-table">Step table</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#related-adrs">Related ADRs</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#key-source-files">Key source files</a>
+    </li>
+    </ul>
+                </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Design</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../../design/">Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../design/DESIGN_REMEDIATION/">Remediation Engine</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../design/DESIGN_VALIDATORS/">Validators</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../design/DESIGN_AI_ESCALATION/">AI Escalation</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../design/THIRD_PARTY_EXTENSIBILITY_OPTIONS/">Third-Party Extensibility</a>
+                </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Rule Internals</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../../rules/">Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../rules/RULE_DOC_FORMAT/">Rule Doc Format</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../rules/REMEDIATION_TIER_REPORT/">Remediation Tier Report</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../rules/APME_ANSIBLE_LINT_ARI_REVIEW/">ansible-lint / ARI Review</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../rules/ANSIBLELINT_COVERAGE/">ansible-lint Coverage</a>
+                </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Reports</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../../reports/docs-accuracy-audit-2026-12-21/">Docs Accuracy Audit 2026-12-21</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../reports/docs-qa-audit-2026-06-10/">Docs QA Audit 2026-06-10</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../reports/docs-qa-audit-2026-05-21/">Docs QA Audit 2026-05-21</a>
+                </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../presentations/">Presentations</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Archive</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../../archive/">Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../archive/ANSIBLE_CORE_MIGRATION/">Ansible Core Migration</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../archive/ARCHITECTURE/">Architecture (legacy)</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../archive/DATA_FLOW/">Data Flow (legacy)</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../archive/DESIGN_DASHBOARD/">Dashboard Design (legacy)</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../archive/RESEARCH_REVIEW/">Research Review</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../archive/research/">Research</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../archive/mockups/">Mockups</a>
+                </li>
+    </ul>
+                  </li>
+              </ul>
+      </div>
+    </div>
+    </nav>
+
+    <section data-toggle="wy-nav-shift" class="wy-nav-content-wrap">
+      <nav class="wy-nav-top" role="navigation" aria-label="Mobile navigation menu">
+          <i data-toggle="wy-nav-top" class="fa fa-bars"></i>
+          <a href="../../..">APME — Ansible Policy & Modernization Engine</a>
+        
+      </nav>
+      <div class="wy-nav-content">
+        <div class="rst-content"><div role="navigation" aria-label="breadcrumbs navigation">
+  <ul class="wy-breadcrumbs">
+    <li><a href="../../.." class="icon icon-home" aria-label="Docs"></a></li>
+          <li class="breadcrumb-item">Contributor</li>
+          <li class="breadcrumb-item">Architecture</li>
+      <li class="breadcrumb-item active">18 — Shared UI Workflow and Hosts</li>
+    <li class="wy-breadcrumbs-aside">
+          <a href="https://github.com/ansible/apme/edit/main/docs/contributor/architecture/18-shared-ui-workflow-and-hosts.md">Edit on ansible/apme</a>
+    </li>
+  </ul>
+  <hr/>
+</div>
+          <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
+            <div class="section" itemprop="articleBody">
+              
+                <h1 id="18-shared-ui-workflow-and-host-integration">18 — Shared UI Workflow and Host Integration</h1>
+<blockquote>
+<p>Previous: <a href="../17-scaling-and-deployment/">17 — Scaling and Deployment Topology</a> | Next: (end)</p>
+</blockquote>
+<h2 id="purpose">Purpose</h2>
+<p>APME’s interactive <strong>scan → pause → choose → remediate</strong> experience is shipped
+once as <code>@apme/ui-workflow</code> (BUI) and mounted by more than one host.
+This document covers:</p>
+<ul>
+<li>The package and <strong>adapter</strong> contract (pluggable transport / auth)</li>
+<li>How the <strong>Local RHDH Backstage host</strong> and <strong>Portal</strong> hosts wire that adapter</li>
+<li>An end-to-end <strong>API call sequence</strong> for a Quality / project-operation run</li>
+</ul>
+<p>It does <strong>not</strong> replace <a href="../14-ui-integration/">14 — UI and WebSocket Integration</a>
+(host chrome, pages, upload sessions). Prefer this document for the shared
+workflow package and dual-host auth path. Live operation transport for the
+shared UI is <strong>REST + fetch-stream SSE</strong> (ADR-052 / ADR-065).</p>
+<h2 id="package">Package</h2>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Detail</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Package</td>
+<td><code>@apme/ui-workflow</code></td>
+</tr>
+<tr>
+<td>Source</td>
+<td><code>frontend/packages/ui-workflow</code></td>
+</tr>
+<tr>
+<td>Local (RHDH Backstage)</td>
+<td>npm workspace (<code>workspace:*</code>), baked into <code>apme-ui</code></td>
+</tr>
+<tr>
+<td>External hosts (Portal)</td>
+<td>GitHub Release <code>npm pack</code> tarball (ADR-066), pin URL in consumer <code>package.json</code></td>
+</tr>
+</tbody>
+</table>
+<p>The package owns workflow UI and client orchestration (<code>useProjectWorkflow</code>,
+<code>ProjectWorkflowPanel</code>, <code>CheckOptionsForm</code>, assess / proposal / AI panels).
+It does <strong>not</strong> own Backstage catalog APIs, Portal RBAC policy, or SCM
+commit/push (Gateway owns SCM — ADR-056).</p>
+<h2 id="adapter-contract">Adapter contract</h2>
+<p>The UI never hard-codes a Gateway origin or auth scheme. Network access goes
+through an <strong><code>ApmeApiAdapter</code></strong> supplied by the host via <code>ApmeApiProvider</code>:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Role</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>apiBase</code></td>
+<td>Prefix for REST paths (e.g. <code>/api/v1</code> or <code>https://…/api/catalog/apme</code>)</td>
+</tr>
+<tr>
+<td><code>fetch</code></td>
+<td><code>fetch</code>-compatible function (cookies, Bearer, etc.)</td>
+</tr>
+<tr>
+<td><code>origin</code></td>
+<td>Absolute origin for SSE / absolute URLs when needed</td>
+</tr>
+</tbody>
+</table>
+<p>Helpers such as <code>apmeApiUrl('/projects/:id/operation')</code> resolve against
+<code>apiBase</code>. Hosts plug in <strong>how</strong> calls are made; the <strong>operation API shape</strong>
+stays the Gateway <code>/api/v1</code> contract (ADR-060).</p>
+<p>Providers are context-isolated: <code>ApmeApiProvider</code> never writes the module
+default, so nested providers resolve per-subtree and unmounting an inner
+provider cannot clobber the outer one. Hooks consume the nearest provider
+via <code>useApmeApi()</code>; plain service modules fall back to the module default
+(set with <code>setApmeApiAdapter()</code> for tests and non-React hosts).</p>
+<pre><code class="language-text">┌─────────────────────────────────────────────────────────────┐
+│  @apme/ui-workflow                                          │
+│  ProjectWorkflowPanel / useProjectWorkflow / panels         │
+│         │                                                   │
+│         ▼                                                   │
+│  ApmeApiAdapter  (apiBase + fetch + origin)                 │
+└─────────┬───────────────────────────────────────────────────┘
+          │
+     ┌────┴────────────────────┐
+     │                         │
+     ▼                         ▼
+ Local RHDH host             Portal thin host
+ apiBase=/apme               apiBase=…/api/catalog/apme
+ fetch=Backstage fetchApi    fetch=Backstage fetchApi
+ RHDH proxy → Gateway        catalog-backend-module-apme
+ /api/v1                     → Gateway (service call)
+</code></pre>
+<h2 id="hosts">Hosts</h2>
+<h3 id="local-apme-rhdh-backstage">Local APME (RHDH Backstage)</h3>
+<ul>
+<li>Shell: RHDH Backstage host on <code>:8081</code> from <code>containers/ui/Dockerfile</code>, with APME frontend and upload-backend dynamic plugins and the personal guest profile (ADR-073).</li>
+<li>Default adapter: <code>apiBase</code> via Backstage <code>discovery('proxy')/apme</code>; the RHDH backend proxy forwards <code>/apme</code> to Gateway <code>127.0.0.1:8080/api/v1</code>.</li>
+<li>Theme: RHDH/Backstage app theme (BUI plus host styling), loopback-only personal deployment.</li>
+</ul>
+<h3 id="portal-thin-quality-host">Portal (thin Quality host)</h3>
+<ul>
+<li>Shell: <code>@ansible/plugin-backstage-apme</code> mounts the package on catalog /
+  self-service Quality surfaces.</li>
+<li>Adapter: absolute discovery URL <code>catalogBase + '/apme'</code> + Backstage
+  <code>fetchApi</code> (identity Bearer). Browser does <strong>not</strong> call Gateway <code>:8080</code>
+  directly.</li>
+<li>Backend: <code>@ansible/catalog-backend-module-apme</code> requires a Backstage <strong>user</strong>
+  credential, injects SCM token, strips <code>file_overrides</code> (ADR-056), proxies
+  to Gateway <code>/api/v1/…</code>.</li>
+<li>Portal auth / RBAC therefore still gate the workflow: UI → Portal backend →
+  Gateway. Pointing the adapter at Gateway would bypass that path; eap-next
+  does not.</li>
+</ul>
+<p>Portal host detail (mount rules, dark-theme sync, config knobs) lives in the
+Portal plugin’s <code>ARCHITECTURE.md</code> on the consuming branch.</p>
+<h2 id="auth-implication-faq">Auth implication (FAQ)</h2>
+<blockquote>
+<p>If Portal is only a shell around <code>@apme/ui-workflow</code>, do UI API calls still
+go through Portal auth?</p>
+</blockquote>
+<p><strong>Yes, when the host injects the catalog adapter</strong> as above. The package is
+pluggable for transport/auth; Portal chooses the proxy. The Local RHDH host
+uses the Backstage proxy edge.</p>
+<h2 id="quality-workflow-api-sequence">Quality workflow — API sequence</h2>
+<p>Paths below are <strong>relative to <code>apiBase</code></strong>. On the Local RHDH host that is
+<code>/apme</code>; on Portal that is <code>/api/catalog/apme</code> (both forward to Gateway
+<code>/api/v1</code>).</p>
+<p>Typical interactive path: <strong>assess-pause</strong> + <strong>interactive</strong> Tier-1 review
+(ADR-062 / ADR-064), optional AI escalation, then Gateway submit (ADR-056).</p>
+<pre><code class="language-mermaid">sequenceDiagram
+  participant Host as Host chrome
+  participant UI as ui-workflow
+  participant API as apiBase proxy or Gateway
+  participant GW as APME Gateway
+
+  Host-&gt;&gt;UI: Mount ProjectWorkflowPanel / CheckOptionsForm
+  Note over Host,API: Portal may GET /projects lookup or register first
+  UI-&gt;&gt;API: GET /projects/{id}/operation
+  API-&gt;&gt;GW: Portal backend or Local RHDH proxy to Gateway
+  UI-&gt;&gt;API: POST /projects/{id}/operation action=check assess_pause interactive
+  UI-&gt;&gt;API: GET /projects/{id}/operation/events (fetch SSE)
+  Note over UI,GW: Scan runs; pause after findings
+  UI-&gt;&gt;API: POST /projects/{id}/operation/begin-remediate
+  Note over UI,GW: Tier-1 proposals; user Accept/Decline
+  UI-&gt;&gt;API: PATCH /projects/{id}/operation/proposals
+  UI-&gt;&gt;API: POST /projects/{id}/operation/approve
+  opt AI escalation
+    UI-&gt;&gt;API: POST /projects/{id}/operation/escalate-ai
+    UI-&gt;&gt;API: PATCH /projects/{id}/operation/proposals
+    UI-&gt;&gt;API: POST /projects/{id}/operation/approve
+  end
+  UI-&gt;&gt;API: POST /projects/{id}/operation/submit
+  Note over GW: SCM commit / PR (Gateway owns push)
+</code></pre>
+<h3 id="step-table">Step table</h3>
+<table>
+<thead>
+<tr>
+<th>Step</th>
+<th>Method + path</th>
+<th>When</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Resolve project</td>
+<td>Host-specific (<code>POST/GET /projects</code>, lookup)</td>
+<td>Before panel; Portal registers from catalog SCM annotations</td>
+</tr>
+<tr>
+<td>Read live op</td>
+<td><code>GET /projects/{id}/operation</code></td>
+<td>Attach / refresh</td>
+</tr>
+<tr>
+<td>Subscribe</td>
+<td><code>GET /projects/{id}/operation/events</code></td>
+<td>Fetch + ReadableStream SSE (not <code>EventSource</code> — auth headers)</td>
+</tr>
+<tr>
+<td>Start scan</td>
+<td><code>POST /projects/{id}/operation</code> body <code>{ action: "check", options: { assess_pause, interactive, enable_ai, … } }</code></td>
+<td>User clicks Scan</td>
+</tr>
+<tr>
+<td>Continue after assess-pause</td>
+<td><code>POST /projects/{id}/operation/begin-remediate</code></td>
+<td>User continues past findings</td>
+</tr>
+<tr>
+<td>Draft decisions</td>
+<td><code>PATCH /projects/{id}/operation/proposals</code></td>
+<td>Accept/Decline while reviewing</td>
+</tr>
+<tr>
+<td>Gate approve</td>
+<td><code>POST /projects/{id}/operation/approve</code> <code>{ approved_ids }</code></td>
+<td>Apply selected proposals</td>
+</tr>
+<tr>
+<td>AI (optional)</td>
+<td><code>POST /projects/{id}/operation/escalate-ai</code> <code>{ targets }</code></td>
+<td>Leave triage / run AI</td>
+</tr>
+<tr>
+<td>Cancel</td>
+<td><code>POST /projects/{id}/operation/cancel</code></td>
+<td>User abort</td>
+</tr>
+<tr>
+<td>Commit / PR</td>
+<td><code>POST /projects/{id}/operation/submit</code></td>
+<td>Gateway SCM (no Portal <code>file_overrides</code>)</td>
+</tr>
+</tbody>
+</table>
+<p>Portal-only helpers used by the shell (not required by the package core):</p>
+<table>
+<thead>
+<tr>
+<th>Path under catalog <code>/apme</code></th>
+<th>Role</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>GET /settings</code>, <code>GET /ai/models</code></td>
+<td>AI enablement / model list for CheckOptionsForm</td>
+</tr>
+<tr>
+<td><code>GET /lookup</code>, <code>POST /projects</code></td>
+<td>Resolve or register project from repo URL</td>
+</tr>
+</tbody>
+</table>
+<h2 id="related-adrs">Related ADRs</h2>
+<table>
+<thead>
+<tr>
+<th>ADR</th>
+<th>Relevance</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="https://github.com/ansible/apme/blob/main/.sdlc/adrs/ADR-052-project-operation-sse-architecture.md">ADR-052</a></td>
+<td>Project operation + SSE</td>
+</tr>
+<tr>
+<td><a href="https://github.com/ansible/apme/blob/main/.sdlc/adrs/ADR-056-apme-owns-scm-commit-push.md">ADR-056</a></td>
+<td>Gateway owns SCM commit/push</td>
+</tr>
+<tr>
+<td><a href="https://github.com/ansible/apme/blob/main/.sdlc/adrs/ADR-060-rest-api-versioning-contract.md">ADR-060</a></td>
+<td><code>/api/v1</code> contract</td>
+</tr>
+<tr>
+<td><a href="https://github.com/ansible/apme/blob/main/.sdlc/adrs/ADR-062-ephemeral-proposal-working-set.md">ADR-062</a></td>
+<td>Interactive proposal gates</td>
+</tr>
+<tr>
+<td><a href="https://github.com/ansible/apme/blob/main/.sdlc/adrs/ADR-064-assess-pause-session-continue.md">ADR-064</a></td>
+<td>Assess-pause Scan → Remediate</td>
+</tr>
+<tr>
+<td><a href="https://github.com/ansible/apme/blob/main/.sdlc/adrs/ADR-065-spa-gateway-live-state-ownership.md">ADR-065</a></td>
+<td>Live operation state ownership</td>
+</tr>
+<tr>
+<td><a href="https://github.com/ansible/apme/blob/main/.sdlc/adrs/ADR-066-ui-workflow-github-release-artifacts.md">ADR-066</a></td>
+<td>Release tarball publish</td>
+</tr>
+</tbody>
+</table>
+<h2 id="key-source-files">Key source files</h2>
+<table>
+<thead>
+<tr>
+<th>Path</th>
+<th>Role</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>frontend/packages/ui-workflow/</code></td>
+<td>Shared package</td>
+</tr>
+<tr>
+<td><code>frontend/packages/ui-workflow/src/api/apmeApiAdapter.tsx</code></td>
+<td>Adapter types / defaults</td>
+</tr>
+<tr>
+<td><code>frontend/packages/ui-workflow/src/useProjectWorkflow.ts</code></td>
+<td>Host-facing workflow hook</td>
+</tr>
+<tr>
+<td><code>frontend/packages/ui-workflow/src/hooks/useProjectOperationActions.ts</code></td>
+<td>REST actions</td>
+</tr>
+<tr>
+<td><code>frontend/packages/ui-workflow/src/hooks/useProjectOperationState.ts</code></td>
+<td>Op state + SSE</td>
+</tr>
+<tr>
+<td><code>ansible-backstage-plugins</code>: <code>plugins/backstage-apme/src/api/createApmeUiWorkflowAdapter.ts</code></td>
+<td>Portal catalog + <code>fetchApi</code> adapter (external repo)</td>
+</tr>
+<tr>
+<td><code>ansible-backstage-plugins</code>: <code>plugins/catalog-backend-module-apme/</code></td>
+<td>Portal <code>/api/catalog/apme</code> → Gateway (external repo)</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<blockquote>
+<p>Previous: <a href="../17-scaling-and-deployment/">17 — Scaling and Deployment Topology</a> | (end of series)</p>
+</blockquote>
+              
+            </div>
+          </div><footer>
+    <div class="rst-footer-buttons" role="navigation" aria-label="Footer Navigation">
+        <a href="../17-scaling-and-deployment/" class="btn btn-neutral float-left" title="17 — Scaling and Deployment"><span class="icon icon-circle-arrow-left"></span> Previous</a>
+        <a href="../../design/" class="btn btn-neutral float-right" title="Overview">Next <span class="icon icon-circle-arrow-right"></span></a>
+    </div>
+
+  <hr/>
+
+  <div role="contentinfo">
+    <!-- Copyright etc -->
+  </div>
+
+  Built with <a href="https://www.mkdocs.org/">MkDocs</a> using a <a href="https://github.com/readthedocs/sphinx_rtd_theme">theme</a> provided by <a href="https://readthedocs.org">Read the Docs</a>.
+</footer>
+          
+        </div>
+      </div>
+
+    </section>
+
+  </div>
+
+  <div class="rst-versions" role="note" aria-label="Versions">
+  <span class="rst-current-version" data-toggle="rst-current-version">
+    
+        <span>
+          <a href="https://github.com/ansible/apme" class="fa fa-code-fork" style="color: #fcfcfc"> ansible/apme</a>
+        </span>
+    
+    
+      <span><a href="../17-scaling-and-deployment/" style="color: #fcfcfc">&laquo; Previous</a></span>
+    
+    
+      <span><a href="../../design/" style="color: #fcfcfc">Next &raquo;</a></span>
+    
+  </span>
+</div>
+    <script src="../../../js/jquery-3.6.0.min.js"></script>
+    <script>var base_url = "../../..";</script>
+    <script src="../../../js/theme_extra.js"></script>
+    <script src="../../../js/theme.js"></script>
+      <script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.3/dist/mermaid.min.js"></script>
+      <script src="../../../js/mermaid-init.js"></script>
+      <script src="../../../search/main.js"></script>
+    <script>
+        jQuery(function () {
+            SphinxRtdTheme.Navigation.enable(true);
+        });
+    </script>
+
+</body>
+</html>

@@ -1,0 +1,1291 @@
+<!DOCTYPE html>
+<html class="writer-html5" lang="en" >
+<head>
+    <meta charset="utf-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><link rel="canonical" href="https://ansible.github.io/apme/docs/admin/DEPLOYMENT/" />
+      <link rel="shortcut icon" href="../../img/favicon.ico" />
+    <title>Deployment - APME — Ansible Policy & Modernization Engine</title>
+    <link rel="stylesheet" href="../../css/theme.css" />
+    <link rel="stylesheet" href="../../css/theme_extra.css" />
+        <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/styles/github.min.css" />
+    
+      <script>
+        // Current page data
+        var mkdocs_page_name = "Deployment";
+        var mkdocs_page_input_path = "admin/DEPLOYMENT.md";
+        var mkdocs_page_url = "/apme/docs/admin/DEPLOYMENT/";
+      </script>
+    
+    <!--[if lt IE 9]>
+      <script src="../../js/html5shiv.min.js"></script>
+    <![endif]-->
+      <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/highlight.min.js"></script>
+      <script>hljs.highlightAll();</script> 
+</head>
+
+<body class="wy-body-for-nav" role="document">
+
+  <div class="wy-grid-for-nav">
+    <nav data-toggle="wy-nav-shift" class="wy-nav-side stickynav">
+    <div class="wy-side-scroll">
+      <div class="wy-side-nav-search">
+          <a href="../.." class="icon icon-home"> APME — Ansible Policy & Modernization Engine
+        </a><div role="search">
+  <form id ="rtd-search-form" class="wy-form" action="../../search.html" method="get">
+      <input type="text" name="q" placeholder="Search docs" aria-label="Search docs" title="Type search term here" />
+  </form>
+</div>
+      </div>
+
+      <div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="Navigation menu">
+              <ul>
+                <li class="toctree-l1"><a class="reference internal" href="../..">Home</a>
+                </li>
+              </ul>
+              <p class="caption"><span class="caption-text">User</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../user/">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../user/CLI/">CLI</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../user/RULE_CONFIGURATION/">Rule Configuration</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../user/PORTAL_DEPENDENCIES/">Portal Dependencies Tab</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../user/MCP_SERVER/">MCP Server</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../user/MOLECULE/">Molecule Validation</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../user/GIT_REQUIREMENTS/">Git Requirements</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../user/api/">Gateway API</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Rules Reference</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../../user/rules/">Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../user/rules/RULE_CATALOG/">Rule Catalog</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../user/rules/LINT_RULE_MAPPING/">Lint Rule Mapping</a>
+                </li>
+    </ul>
+                  </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Admin</span></p>
+              <ul class="current">
+                  <li class="toctree-l1"><a class="reference internal" href="../">Overview</a>
+                  </li>
+                  <li class="toctree-l1 current"><a class="reference internal current" href="#">Deployment</a>
+    <ul class="current">
+    <li class="toctree-l2"><a class="reference internal" href="#podman-pod">Podman pod</a>
+        <ul>
+    <li class="toctree-l3"><a class="reference internal" href="#prerequisites">Prerequisites</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#build">Build</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#configure-abbenay-ai-optional">Configure Abbenay AI (optional)</a>
+        <ul>
+    <li class="toctree-l4"><a class="reference internal" href="#custom-ca-certificates">Custom CA certificates</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#start-the-pod">Start the pod</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#run-cli-commands">Run CLI commands</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#stop-the-pod">Stop the pod</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#health-check">Health check</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#container-configuration">Container configuration</a>
+        <ul>
+    <li class="toctree-l3"><a class="reference internal" href="#environment-variables">Environment variables</a>
+        <ul>
+    <li class="toctree-l4"><a class="reference internal" href="#engine">Engine</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#native">Native</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#opa">OPA</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#ansible">Ansible</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#collection-health">Collection Health</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#dep-audit">Dep Audit</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#galaxy-proxy">Galaxy Proxy</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#gateway">Gateway</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#abbenay-ai">Abbenay AI</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#python-vulnerability-audit">Python vulnerability audit</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#gateway-and-galaxy-proxy-outbound-trust">Gateway and Galaxy Proxy outbound trust</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#ui">UI</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#volumes">Volumes</a>
+        <ul>
+    <li class="toctree-l4"><a class="reference internal" href="#upgrading-an-existing-postgresql-gateway">Upgrading an existing PostgreSQL Gateway</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#upgrading-from-sqlite-pre-postgresql-only-gateway">Upgrading from SQLite (pre-PostgreSQL-only Gateway)</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#observability-podman-pod-only">Observability (Podman pod only)</a>
+    </li>
+        </ul>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#opa-container-details">OPA container details</a>
+        <ul>
+    <li class="toctree-l3"><a class="reference internal" href="#ansible-container-details">Ansible container details</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#galaxy-proxy-index-strategy-unsafe-best-match">Galaxy Proxy index strategy (unsafe-best-match)</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#local-development-daemon-mode">Local development (daemon mode)</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#troubleshooting">Troubleshooting</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#port-map-quick-reference">Port Map quick reference</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#related-documents">Related Documents</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#bootc-vm">bootc VM</a>
+        <ul>
+    <li class="toctree-l3"><a class="reference internal" href="#quick-start">Quick start</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#upgrading">Upgrading</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#kubernetes-and-openshift">Kubernetes and OpenShift</a>
+        <ul>
+    <li class="toctree-l3"><a class="reference internal" href="#quick-start_1">Quick start</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#container-images">Container images</a>
+    </li>
+        </ul>
+    </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../ABBENAY_AI/">Abbenay AI Providers</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../SAFE_GIT_FETCH/">Safe Git Fetch</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../PODMAN_OPA_ISSUES/">Podman/OPA Troubleshooting</a>
+                  </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Contributor</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../contributor/">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../contributor/DEVELOPMENT/">Development</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../contributor/TESTING/">Test Plan</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Architecture</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../../contributor/architecture/">Pipeline Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../contributor/architecture/00-overview/">00 — Pipeline Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../contributor/architecture/01-initialization-and-ingestion/">01 — Initialization and Ingestion</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../contributor/architecture/02-session-management/">02 — Session Management</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../contributor/architecture/03-formatting/">03 — Formatting</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../contributor/architecture/04-parse-and-graph/">04 — Parse and Graph</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../contributor/architecture/05-collection-resolution/">05 — Collection Resolution</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../contributor/architecture/06-validator-fanout/">06 — Validator Fan-out</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../contributor/architecture/07-tier1-remediation/">07 — Tier 1 Remediation</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../contributor/architecture/08-ai-remediation/">08 — AI-Assisted Remediation</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../contributor/architecture/09-post-ai-deterministic/">09 — Post-AI Deterministic Pass</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../contributor/architecture/10-human-approval/">10 — Human Approval Flow</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../contributor/architecture/11-result-assembly/">11 — Result Assembly</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../contributor/architecture/12-output-and-presentation/">12 — CLI Output and Presentation</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../contributor/architecture/13-gateway-and-persistence/">13 — Gateway and Persistence</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../contributor/architecture/14-ui-integration/">14 — UI Integration</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../contributor/architecture/15-concurrency-model/">15 — Concurrency Model</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../contributor/architecture/16-diagnostics/">16 — Diagnostics</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../contributor/architecture/17-scaling-and-deployment/">17 — Scaling and Deployment</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../contributor/architecture/18-shared-ui-workflow-and-hosts/">18 — Shared UI Workflow and Hosts</a>
+                </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Design</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../../contributor/design/">Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../contributor/design/DESIGN_REMEDIATION/">Remediation Engine</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../contributor/design/DESIGN_VALIDATORS/">Validators</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../contributor/design/DESIGN_AI_ESCALATION/">AI Escalation</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../contributor/design/THIRD_PARTY_EXTENSIBILITY_OPTIONS/">Third-Party Extensibility</a>
+                </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Rule Internals</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../../contributor/rules/">Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../contributor/rules/RULE_DOC_FORMAT/">Rule Doc Format</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../contributor/rules/REMEDIATION_TIER_REPORT/">Remediation Tier Report</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../contributor/rules/APME_ANSIBLE_LINT_ARI_REVIEW/">ansible-lint / ARI Review</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../contributor/rules/ANSIBLELINT_COVERAGE/">ansible-lint Coverage</a>
+                </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Reports</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../../contributor/reports/docs-accuracy-audit-2026-12-21/">Docs Accuracy Audit 2026-12-21</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../contributor/reports/docs-qa-audit-2026-06-10/">Docs QA Audit 2026-06-10</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../contributor/reports/docs-qa-audit-2026-05-21/">Docs QA Audit 2026-05-21</a>
+                </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../contributor/presentations/">Presentations</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Archive</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../../contributor/archive/">Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../contributor/archive/ANSIBLE_CORE_MIGRATION/">Ansible Core Migration</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../contributor/archive/ARCHITECTURE/">Architecture (legacy)</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../contributor/archive/DATA_FLOW/">Data Flow (legacy)</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../contributor/archive/DESIGN_DASHBOARD/">Dashboard Design (legacy)</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../contributor/archive/RESEARCH_REVIEW/">Research Review</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../contributor/archive/research/">Research</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../contributor/archive/mockups/">Mockups</a>
+                </li>
+    </ul>
+                  </li>
+              </ul>
+      </div>
+    </div>
+    </nav>
+
+    <section data-toggle="wy-nav-shift" class="wy-nav-content-wrap">
+      <nav class="wy-nav-top" role="navigation" aria-label="Mobile navigation menu">
+          <i data-toggle="wy-nav-top" class="fa fa-bars"></i>
+          <a href="../..">APME — Ansible Policy & Modernization Engine</a>
+        
+      </nav>
+      <div class="wy-nav-content">
+        <div class="rst-content"><div role="navigation" aria-label="breadcrumbs navigation">
+  <ul class="wy-breadcrumbs">
+    <li><a href="../.." class="icon icon-home" aria-label="Docs"></a></li>
+          <li class="breadcrumb-item">Admin</li>
+      <li class="breadcrumb-item active">Deployment</li>
+    <li class="wy-breadcrumbs-aside">
+          <a href="https://github.com/ansible/apme/edit/main/docs/admin/DEPLOYMENT.md">Edit on ansible/apme</a>
+    </li>
+  </ul>
+  <hr/>
+</div>
+          <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
+            <div class="section" itemprop="articleBody">
+              
+                <h1 id="deployment-guide">Deployment Guide</h1>
+<p>APME supports multiple deployment methods depending on your environment and needs.</p>
+<table>
+<thead>
+<tr>
+<th>Target environment</th>
+<th>Method</th>
+<th>Details</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Developer laptop / Linux server (no K8s)</td>
+<td><strong>Podman pod</strong></td>
+<td><a href="#podman-pod">Below</a></td>
+</tr>
+<tr>
+<td><strong>Kubernetes / OpenShift</strong></td>
+<td><strong>APME Operator</strong></td>
+<td><a href="#kubernetes-and-openshift">Kubernetes section</a> / <a href="https://github.com/ansible/apme-operator">apme-operator</a></td>
+</tr>
+<tr>
+<td>Production single-node VM</td>
+<td><strong>bootc VM</strong></td>
+<td><a href="#bootc-vm">bootc section</a> / <a href="https://github.com/ansible/apme/blob/main/deploy/bootc/README.md">full guide</a></td>
+</tr>
+<tr>
+<td>Quick evaluation / CI</td>
+<td><strong>CLI daemon</strong></td>
+<td><a href="../../user/CLI/">CLI Guide</a></td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p><strong>Deploying on Kubernetes or OpenShift?</strong> Use the <a href="https://github.com/ansible/apme-operator">APME Operator</a>
+in the <code>ansible/apme-operator</code> repository. Do not use Podman on K8s/OCP.</p>
+</blockquote>
+<p>All full deployments run the core engine stack (Engine, Native, OPA, Ansible,
+Galaxy Proxy). <strong>Podman</strong> and <strong>bootc</strong> reference manifests also start optional
+validators (Gitleaks, Collection Health, Dep Audit) by default. <strong>Operator</strong>
+deployments run core validators plus Gitleaks, Collection Health, and Dep Audit
+only when enabled in the custom resource (ADR-054). The <strong>CLI daemon</strong> runs
+Engine plus core validators; optional validators are not started unless
+<code>include_optional=True</code>. Gateway HTTP/Reporting gRPC co-location in the local
+daemon is planned (ADR-049) but not implemented in <code>launcher.py</code> yet — use the
+Podman pod or start Gateway separately for REST-backed commands such as
+<code>apme sbom</code>. The difference from full deployment is lifecycle management and
+additional pod-level services (Gateway, UI, Abbenay AI; the Podman pod also
+ships an in-pod OTel Collector — operator v1 uses an external collector instead).</p>
+<hr />
+<h2 id="podman-pod">Podman pod</h2>
+<p>The primary deployment target is a Podman pod. All backend services run in a single pod sharing <code>localhost</code>; the CLI is run on-the-fly outside the pod with the project directory mounted.</p>
+<h3 id="prerequisites">Prerequisites</h3>
+<ul>
+<li>Podman (rootless)</li>
+<li><code>loginctl enable-linger $USER</code> (for rootless runtime directory)</li>
+<li>SELinux: volume mounts use <code>:Z</code> for private labeling</li>
+</ul>
+<h3 id="build">Build</h3>
+<p>From the repo root:</p>
+<pre><code class="language-bash">tox -e build
+</code></pre>
+<p>This builds a shared base image, eleven service images, and pulls two official images:</p>
+<table>
+<thead>
+<tr>
+<th>Image</th>
+<th>Source</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>apme-engine:latest</code></td>
+<td><code>containers/engine/Dockerfile</code></td>
+<td>Orchestrator + engine + session venv manager</td>
+</tr>
+<tr>
+<td><code>apme-native:latest</code></td>
+<td><code>containers/native/Dockerfile</code></td>
+<td>Native Python validator</td>
+</tr>
+<tr>
+<td><code>apme-opa:latest</code></td>
+<td><code>containers/opa/Dockerfile</code></td>
+<td>OPA + gRPC wrapper</td>
+</tr>
+<tr>
+<td><code>apme-ansible:latest</code></td>
+<td><code>containers/ansible/Dockerfile</code></td>
+<td>Ansible validator (reads session venvs)</td>
+</tr>
+<tr>
+<td><code>apme-gitleaks:latest</code></td>
+<td><code>containers/gitleaks/Dockerfile</code></td>
+<td>Gitleaks secret scanner + gRPC wrapper</td>
+</tr>
+<tr>
+<td><code>apme-collection-health:latest</code></td>
+<td><code>containers/collection-health/Dockerfile</code></td>
+<td>Installed collection health scanner</td>
+</tr>
+<tr>
+<td><code>apme-dep-audit:latest</code></td>
+<td><code>containers/dep-audit/Dockerfile</code></td>
+<td>Python CVE scanner (pip-audit)</td>
+</tr>
+<tr>
+<td><code>apme-galaxy-proxy:latest</code></td>
+<td><code>containers/galaxy-proxy/Dockerfile</code></td>
+<td>PEP 503 proxy: Galaxy tarballs → Python wheels</td>
+</tr>
+<tr>
+<td><code>apme-gateway:latest</code></td>
+<td><code>containers/gateway/Dockerfile</code></td>
+<td>REST API + gRPC Reporting service (PostgreSQL)</td>
+</tr>
+<tr>
+<td><code>apme-ui:latest</code></td>
+<td><code>containers/ui/Dockerfile</code></td>
+<td>RHDH Local Backstage host with the APME plugins (proxies <code>/api/v1</code> to Gateway)</td>
+</tr>
+<tr>
+<td><code>apme-cli:latest</code></td>
+<td><code>containers/cli/Dockerfile</code></td>
+<td>CLI client</td>
+</tr>
+<tr>
+<td><code>postgres:16</code></td>
+<td><a href="https://hub.docker.com/_/postgres">Official image</a> (pulled)</td>
+<td>PostgreSQL sidecar for Gateway persistence (<code>tox -e up</code>; preload for offline use)</td>
+</tr>
+<tr>
+<td><code>ghcr.io/redhat-developer/abbenay:v2026.9.0</code></td>
+<td><a href="https://github.com/redhat-developer/abbenay/pkgs/container/abbenay">Official image</a> (pulled)</td>
+<td>Abbenay AI daemon (LLM gateway for Tier 2 remediation)</td>
+</tr>
+</tbody>
+</table>
+<h3 id="configure-abbenay-ai-optional">Configure Abbenay AI (optional)</h3>
+<p>Abbenay provides LLM-backed AI remediation (Tier 2). Each developer supplies their own API key:</p>
+<pre><code class="language-bash">cp containers/abbenay/.env.example containers/abbenay/.env
+# Edit .env and set your LLM provider API key (e.g., OPENROUTER_API_KEY)
+</code></pre>
+<p>The <code>.env</code> file is gitignored. Abbenay config is <strong>seeded</strong> from
+<code>containers/abbenay/config/</code> (or legacy <code>config.yaml</code> /
+<code>config.yaml.example</code>) into <code>${XDG_CONFIG_HOME:-$HOME/.config}/abbenay/</code>.
+An existing legacy config under <code>${XDG_CACHE_HOME:-$HOME/.cache}/apme</code> (or
+<code>APME_CACHE_HOST_PATH</code>) is migrated there once. That user config directory is
+the writable hostPath mount (<code>0700</code> / <code>0600</code>). Rootful Podman chowns it to UID
+1001; rootless keeps host ownership and grants UID 1001 a POSIX ACL so you can
+still edit the files. The git checkout is never chowned. Edit
+<code>${XDG_CONFIG_HOME:-$HOME/.config}/abbenay/config.yaml</code> (or use the Gateway
+admin proxy) to change providers/models — runtime configure writes persist
+across container restarts.</p>
+<p>If <code>.env</code> is missing or the key is empty, the Abbenay container starts but model queries return empty results. AI remediation gracefully degrades — Tier 1 deterministic fixes still work.</p>
+<h4 id="custom-ca-certificates">Custom CA certificates</h4>
+<p>When the pod needs to trust an internal or self-signed CA for outbound HTTPS, set <code>ABBENAY_CA_BUNDLE</code> in your <code>.env</code> to the absolute path of a PEM CA bundle:</p>
+<pre><code class="language-bash">ABBENAY_CA_BUNDLE=/path/to/ca-bundle.pem
+</code></pre>
+<p>The start script (<code>up.sh</code>) automatically mounts the bundle into the <code>abbenay</code>, <code>gateway</code>, and <code>galaxy-proxy</code> containers. It sets <code>NODE_EXTRA_CA_CERTS</code> for Abbenay and the standard git/HTTP CA variables (<code>SSL_CERT_FILE</code>, <code>REQUESTS_CA_BUNDLE</code>, <code>CURL_CA_BUNDLE</code>, <code>GIT_SSL_CAINFO</code>) for the gateway and Galaxy Proxy so repo cloning, Galaxy downloads, and API calls trust the same bundle. This is only needed when your network uses non-public CAs.</p>
+<h3 id="start-the-pod">Start the pod</h3>
+<pre><code class="language-bash">tox -e up
+</code></pre>
+<p>This runs <code>podman play kube containers/podman/pod.yaml</code>, which starts the pod <code>apme-pod</code> with thirteen service containers (Engine, Native, OPA, Ansible, Gitleaks, Collection Health, Dep Audit, Galaxy Proxy, PostgreSQL, Gateway, UI, Abbenay, OTel Collector). The <code>up.sh</code> script sources <code>containers/abbenay/.env</code> to inject LLM API keys into the Abbenay container. A sessions directory is created for session-scoped venvs.</p>
+<p><code>up.sh</code> also injects the same <code>APME_PROXY_ADMIN_TOKEN</code> into Engine,
+Gateway, and Galaxy Proxy. A host-supplied token is preserved; when it is
+unset or blank, <code>up.sh</code> generates a random ephemeral token for that pod run
+(the token is not printed). Set <code>APME_PROXY_ADMIN_TOKEN</code> before
+<code>tox -e up</code> to use a stable operator-managed value. Podman publishes Galaxy
+Proxy port 8765 on host loopback only (<code>hostIP: 127.0.0.1</code>).</p>
+<h3 id="run-cli-commands">Run CLI commands</h3>
+<pre><code class="language-bash">tox -e cli                              # default: check .
+tox -e cli -- check --json .            # JSON output
+tox -e cli -- check --diff .            # dry-run with diffs
+tox -e cli -- remediate .               # Tier 1 fixes
+tox -e cli -- format --check .          # YAML format check
+tox -e cli -- health-check              # health check
+</code></pre>
+<p>The CLI container joins <code>apme-pod</code>, mounts CWD as <code>/workspace:Z</code> (read-write for <code>remediate</code>/<code>format</code>), and communicates with Engine at <code>127.0.0.1:50051</code> via gRPC.</p>
+<p>The <code>remediate</code> command uses a bidirectional streaming RPC (<code>FixSession</code>, ADR-028, ADR-039) for real-time progress and interactive AI proposal review. <strong><code>check</code></strong> uses the same <code>FixSession</code> RPC in check mode.</p>
+<h3 id="stop-the-pod">Stop the pod</h3>
+<pre><code class="language-bash">tox -e down
+tox -e wipe    # also delete database and session cache; preserve Abbenay config/secrets
+</code></pre>
+<h3 id="health-check">Health check</h3>
+<pre><code class="language-bash">apme health-check
+</code></pre>
+<p>The CLI discovers the Engine via <code>APME_ENGINE_ADDRESS</code> env var, a running daemon, or auto-starts one locally.</p>
+<p>Reports status of Engine-core services (Engine, Native, OPA, Ansible, Galaxy
+Proxy, Gateway HTTP, Gateway Reporting gRPC) plus optional validators
+(Gitleaks, Collection Health, Dep Audit) with latency.</p>
+<h2 id="container-configuration">Container configuration</h2>
+<h3 id="environment-variables">Environment variables</h3>
+<h4 id="engine">Engine</h4>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>APME_ENGINE_LISTEN</code></td>
+<td><code>0.0.0.0:50051</code></td>
+<td>gRPC listen address</td>
+</tr>
+<tr>
+<td><code>NATIVE_GRPC_ADDRESS</code></td>
+<td>—</td>
+<td>Native validator address (e.g., <code>127.0.0.1:50055</code>)</td>
+</tr>
+<tr>
+<td><code>OPA_GRPC_ADDRESS</code></td>
+<td>—</td>
+<td>OPA validator address (e.g., <code>127.0.0.1:50054</code>)</td>
+</tr>
+<tr>
+<td><code>ANSIBLE_GRPC_ADDRESS</code></td>
+<td>—</td>
+<td>Ansible validator address (e.g., <code>127.0.0.1:50053</code>)</td>
+</tr>
+<tr>
+<td><code>GITLEAKS_GRPC_ADDRESS</code></td>
+<td>—</td>
+<td>Gitleaks validator address (e.g., <code>127.0.0.1:50056</code>)</td>
+</tr>
+<tr>
+<td><code>COLLECTION_HEALTH_GRPC_ADDRESS</code></td>
+<td>—</td>
+<td>Collection Health validator address (e.g., <code>127.0.0.1:50058</code>)</td>
+</tr>
+<tr>
+<td><code>DEP_AUDIT_GRPC_ADDRESS</code></td>
+<td>—</td>
+<td>Dep Audit validator address (e.g., <code>127.0.0.1:50059</code>)</td>
+</tr>
+<tr>
+<td><code>APME_REPORTING_ENDPOINT</code></td>
+<td>—</td>
+<td>Gateway gRPC Reporting address (e.g., <code>127.0.0.1:50060</code>). Events are pushed after each check or remediate run.</td>
+</tr>
+<tr>
+<td><code>APME_PROXY_ADMIN_TOKEN</code></td>
+<td>—</td>
+<td>Shared admin token sent to Galaxy Proxy <code>/admin/prepare-collections</code>. Must match the Gateway and Galaxy Proxy values. In the Podman pod, <code>up.sh</code> supplies it to all three containers.</td>
+</tr>
+<tr>
+<td><code>APME_ABBENAY_ADDR</code></td>
+<td>—</td>
+<td>Abbenay AI daemon address. Podman default is <code>unix:///tmp/abbenay-run/abbenay/daemon.sock</code> (required when a consumer token is set; <code>abbenay-client</code> ≥ 2026.8.7 rejects tokens on plaintext TCP). Also accepts <code>host:port</code>.</td>
+</tr>
+<tr>
+<td><code>APME_ABBENAY_TOKEN</code></td>
+<td>—</td>
+<td>Consumer token for Abbenay authentication. Must match a token in Abbenay's <code>config.yaml</code>.</td>
+</tr>
+<tr>
+<td><code>APME_AI_MODEL</code></td>
+<td>—</td>
+<td>Default AI model ID (e.g., <code>anthropic/claude-sonnet-4</code>). Overridden by UI Settings or CLI <code>--model</code>.</td>
+</tr>
+<tr>
+<td><code>APME_RULE_AUTHORITY</code></td>
+<td><code>true</code></td>
+<td>Set to <code>true</code> on exactly one Engine in multi-pod deployments. Only the authority registers the rule catalog to the Gateway (ADR-041).</td>
+</tr>
+</tbody>
+</table>
+<p>If a validator address is unset, that validator is skipped during fan-out. If Abbenay is unreachable, AI remediation is skipped (Tier 1 deterministic fixes still run).</p>
+<h4 id="native">Native</h4>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>APME_NATIVE_VALIDATOR_LISTEN</code></td>
+<td><code>0.0.0.0:50055</code></td>
+<td>gRPC listen address</td>
+</tr>
+</tbody>
+</table>
+<h4 id="opa">OPA</h4>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>APME_OPA_VALIDATOR_LISTEN</code></td>
+<td><code>0.0.0.0:50054</code></td>
+<td>gRPC listen address</td>
+</tr>
+</tbody>
+</table>
+<p>The OPA validator evaluates Rego policies by invoking <code>opa eval</code> via subprocess
+(see <code>opa_validator_server.py</code>). A local OPA REST server on <code>:8181</code> may still
+start in the container image for readiness probes, but application code does not
+proxy gRPC requests to it.</p>
+<h4 id="ansible">Ansible</h4>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>APME_ANSIBLE_VALIDATOR_LISTEN</code></td>
+<td><code>0.0.0.0:50053</code></td>
+<td>gRPC listen address</td>
+</tr>
+</tbody>
+</table>
+<h4 id="collection-health">Collection Health</h4>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>APME_COLLECTION_HEALTH_VALIDATOR_LISTEN</code></td>
+<td><code>0.0.0.0:50058</code></td>
+<td>gRPC listen address</td>
+</tr>
+</tbody>
+</table>
+<h4 id="dep-audit">Dep Audit</h4>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>APME_DEP_AUDIT_VALIDATOR_LISTEN</code></td>
+<td><code>0.0.0.0:50059</code></td>
+<td>gRPC listen address</td>
+</tr>
+</tbody>
+</table>
+<h4 id="galaxy-proxy">Galaxy Proxy</h4>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>APME_GALAXY_PROXY_URL</code></td>
+<td><code>http://127.0.0.1:8765</code></td>
+<td>Galaxy proxy base URL</td>
+</tr>
+<tr>
+<td><code>APME_PROXY_ADMIN_TOKEN</code></td>
+<td>Deployment-managed secret</td>
+<td>Shared token used by Engine to request collection preparation and by Gateway to sync Hub configuration</td>
+</tr>
+<tr>
+<td><code>APME_PROXY_REQUIRE_GATEWAY_CONFIG</code></td>
+<td><code>1</code> in managed pods</td>
+<td>Wait for authenticated Gateway configuration before collection access, including when the cache is empty or unavailable. Standalone CLI proxies omit this setting.</td>
+</tr>
+<tr>
+<td><code>LOG_LEVEL</code></td>
+<td><code>INFO</code></td>
+<td>Galaxy Proxy logging level: <code>DEBUG</code>, <code>INFO</code>, <code>WARNING</code>, <code>ERROR</code>, or <code>CRITICAL</code>. Invalid values fail startup.</td>
+</tr>
+</tbody>
+</table>
+<p>At <code>INFO</code> level, Galaxy Proxy logs collection requests, wheel cache
+hits/misses, sanitized upstream Galaxy operations and responses, HTTP
+response status, download duration, and download size. Tokens, authorization
+headers, and response bodies are not logged. Set <code>LOG_LEVEL=DEBUG</code> while
+diagnosing Galaxy or Automation Hub connectivity.</p>
+<p>Collection installation uses the proxy's cached wheels first. On a cache
+miss or a cache read failure, the proxy downloads from the configured Galaxy
+servers with <code>ansible-galaxy</code>, converts the collection to a wheel, and serves
+it even if saving the wheel to cache fails.</p>
+<p>Portal supplies its connected Private Automation Hub repositories and tokens
+through Gateway. Identical configuration refreshes, including the first push
+after a proxy restart, preserve the cache. A persisted digest identifies the
+sources, credentials, and TLS settings without storing credentials on the
+cache volume. Changed configuration invalidates cached wheels; caches from
+older releases without a digest are invalidated once. A proxy awaiting its
+previous Hub configuration returns 503 for collection requests until Gateway
+restores it. Gateway reconciles every 15 seconds, so proxy-only restarts and
+failed startup pushes recover. Managed pods wait for that configuration even
+when the cache marker is missing; standalone CLI proxies track their active
+native configuration. A native daemon preserves unmatched cached artifacts with
+reads disabled at startup, binding them only once a collection request establishes
+the active scan source. Cache storage failures bypass disk caching and allow fresh Hub
+downloads. Before pip resolves the proxy index,
+Engine sends the scan's collection specs to the authenticated proxy prepare
+endpoint. The proxy calls <code>ansible-galaxy collection download</code> with each exact
+pin or unpinned FQCN, lets the CLI resolve collection dependencies, converts
+the returned tarballs to wheels, and serves them from the cache. No remote
+version catalog is fetched. Configured Hub failures do not trigger an implicit
+public Galaxy fallback.</p>
+<p>When a scan includes Git collections, uv uses the proxy as its sole package
+index. The APME images include uv. The proxy relays required Python wheels
+from the configured PyPI-compatible index origin. The default public PyPI
+configuration also allows <code>files.pythonhosted.org</code>. A custom index used by
+a mixed scan must serve wheel URLs from its own origin without redirects or
+signed query strings.</p>
+<p>The engine, Gateway, and proxy share <code>APME_PROXY_ADMIN_TOKEN</code>; deployment
+configuration injects the same secret into each container. In the Podman pod,
+<code>up.sh</code> preserves a host-supplied value and otherwise generates a random
+ephemeral token per run. Downloads verify TLS certificates by default.
+Galaxy server creation/update accepts <code>validate_certs: true</code>, <code>false</code>, or
+<code>null</code> (inherit the deployment default). Gateway persists and forwards this
+setting to the proxy and scan metadata. Explicit per-server policy takes
+precedence over the deployment default. Portal should forward its connected
+Hub's <code>ansible.rhaap.checkSSL</code> setting.</p>
+<p>For a private Hub, configure the platform's CA trust bundle for the Galaxy
+Proxy. On Podman, <code>up.sh</code> mounts the configured CA bundle into the proxy and
+sets its trust environment; for Kubernetes/OpenShift, follow the operator
+repository's current configuration guidance. An explicit lab opt-out can use
+<code>validate_certs: false</code> on an individual Hub. TLS defaults affect only servers
+without a per-server override.</p>
+<p>Collection installation repositories must include every required collection
+and its dependencies. Catalog synchronization repositories may cover only a
+subset. Configure installation sources explicitly when necessary and mirror
+required community collections into the connected Hub. Missing required
+collections continue to abort scans; no implicit public Galaxy fallback is added.</p>
+<h4 id="gateway">Gateway</h4>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>APME_DATABASE_URL</code></td>
+<td><em>(required)</em></td>
+<td>SQLAlchemy URL for PostgreSQL. Loopback example: <code>postgresql+asyncpg://user:pass@127.0.0.1:5432/apme</code>. Remote production hosts require TLS with certificate verification (<code>?sslmode=verify-full</code> and a configured CA). <code>sslmode=require</code> encrypts traffic but does not validate the server certificate.</td>
+</tr>
+<tr>
+<td><code>APME_GATEWAY_GRPC_LISTEN</code></td>
+<td><code>0.0.0.0:50060</code></td>
+<td>gRPC Reporting service listen address</td>
+</tr>
+<tr>
+<td><code>APME_GATEWAY_HTTP_HOST</code></td>
+<td><code>0.0.0.0</code></td>
+<td>REST API bind host</td>
+</tr>
+<tr>
+<td><code>APME_GATEWAY_HTTP_PORT</code></td>
+<td><code>8080</code></td>
+<td>REST API bind port</td>
+</tr>
+<tr>
+<td><code>APME_GIT_FETCH_ROOT</code></td>
+<td><code>/run/apme-git</code> in the Podman pod and bootc Gateway</td>
+<td>Gateway Git dependency checkout directory. The reference Podman and bootc configurations mount a private tmpfs with limits of 512 MiB and 8192 inodes. See <a href="../SAFE_GIT_FETCH/">Git fetch safeguards</a> for other deployments.</td>
+</tr>
+</tbody>
+</table>
+<h4 id="abbenay-ai">Abbenay AI</h4>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>OPENROUTER_API_KEY</code></td>
+<td>—</td>
+<td>OpenRouter API key (from <code>containers/abbenay/.env</code>)</td>
+</tr>
+<tr>
+<td><code>VERTEX_ANTHROPIC_API_KEY</code></td>
+<td>—</td>
+<td>Vertex AI Anthropic proxy API key (from <code>containers/abbenay/.env</code>)</td>
+</tr>
+<tr>
+<td><code>APME_ABBENAY_TOKEN</code></td>
+<td><code>apme-dev-token</code></td>
+<td>Consumer token (must match <code>config.yaml</code> consumers section)</td>
+</tr>
+<tr>
+<td><code>NODE_EXTRA_CA_CERTS</code></td>
+<td>—</td>
+<td>CA bundle path inside container (auto-set by <code>up.sh</code> when <code>ABBENAY_CA_BUNDLE</code> is configured)</td>
+</tr>
+</tbody>
+</table>
+<h4 id="python-vulnerability-audit">Python vulnerability audit</h4>
+<p>The optional dependency audit validator uses pip-audit's PyPI service by
+default. To query OSV.dev, set <code>PIP_AUDIT_VULNERABILITY_SERVICE=osv</code> in
+the environment of <code>apme-dep-audit-validator</code> before starting it. For a
+container deployment, add the setting to the <code>dep-audit</code> container's
+environment configuration and redeploy it. OSV queries send Python package
+names and installed versions to the advisory service.</p>
+<h4 id="gateway-and-galaxy-proxy-outbound-trust">Gateway and Galaxy Proxy outbound trust</h4>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>SSL_CERT_FILE</code></td>
+<td>—</td>
+<td>CA bundle path inside the gateway and galaxy-proxy containers (auto-set by <code>up.sh</code> when <code>ABBENAY_CA_BUNDLE</code> is configured)</td>
+</tr>
+<tr>
+<td><code>REQUESTS_CA_BUNDLE</code></td>
+<td>—</td>
+<td>Shared CA bundle for Python HTTP clients in the gateway and Galaxy Proxy</td>
+</tr>
+<tr>
+<td><code>CURL_CA_BUNDLE</code></td>
+<td>—</td>
+<td>Shared CA bundle for curl/libcurl consumers in the gateway and Galaxy Proxy</td>
+</tr>
+<tr>
+<td><code>GIT_SSL_CAINFO</code></td>
+<td>—</td>
+<td>Shared CA bundle for <code>git ls-remote</code>, <code>git clone</code>, and <code>ansible-galaxy</code> git fetches</td>
+</tr>
+</tbody>
+</table>
+<p>Abbenay uses <code>${XDG_CONFIG_HOME:-$HOME/.config}/abbenay/</code> as a
+<strong>writable</strong> hostPath mount (<code>abbenay-config</code> → <code>/home/abbenay/.config/abbenay</code>).
+<code>up.sh</code> seeds that user config dir from <code>containers/abbenay/config/</code> (or legacy
+files) and never chowns the git checkout. The config defines LLM providers and
+models. Deploy-time API keys are injected from environment variables — never
+committed to the config file. Runtime file-store keys (Abbenay ≥ v2026.8.6,
+<code>secretStore: file</code>) are written to <code>secrets.json</code> on this same cache
+directory (treat as secret material). On macOS, <code>up.sh</code> requires rootless
+Podman and runs only Abbenay as UID 0 so it maps to the virtiofs owner. Its
+Unix socket remains accessible to Engine and Gateway through group 0; gRPC
+consumer-token authentication stays enabled. The config and secret files
+remain owner-only. <code>tox -e down</code> leaves that file in place; <code>tox -e wipe</code>
+preserves it. To add providers or models, edit the user
+config <code>config.yaml</code> or POST via the Gateway admin proxy
+(<code>/api/v1/ai/provider/{id}/configure</code>); writes survive Abbenay restarts.</p>
+<p><strong>Local Podman dev UI:</strong> <code>tox -e up</code> publishes Abbenay HTTP admin on
+<code>http://127.0.0.1:8787</code> (<code>hostPort</code> with <code>hostIP: 127.0.0.1</code> only — not LAN).
+<code>pod.yaml</code> sets <code>ABBENAY_HTTP_AUTH=0</code> so the dashboard loads without a Bearer
+token on that localhost bind. The operator deployment keeps Abbenay HTTP/gRPC on
+loopback within the pod (ADR-070). gRPC for Engine/Gateway remains the shared
+Unix socket.</p>
+<p>The Abbenay daemon still binds gRPC TCP on <code>127.0.0.1:50057</code>. Engine AI RPCs, Gateway <code>/health</code>, and health probes use <code>APME_ABBENAY_ADDR=unix:///tmp/abbenay-run/abbenay/daemon.sock</code> (shared <code>emptyDir</code>) because <code>abbenay-client</code> ≥ 2026.8.7 rejects consumer tokens on plaintext TCP. On macOS, the startup wrapper exposes this socket to the Engine and Gateway container group while retaining token authentication.</p>
+<h4 id="ui">UI</h4>
+<p>The UI container is the RHDH Local Backstage host (<code>containers/ui/Dockerfile</code>) with the APME frontend/backend dynamic plugins baked in at build time. It listens on <code>:8081</code>, mounts the APME plugin at <code>/apme</code>, and proxies <code>/api/v1</code> requests to the Gateway at <code>127.0.0.1:8080</code> (same pod network namespace). It has no direct Engine connection.</p>
+<p>The baked <code>app-config.yaml</code> targets loopback (<code>http://127.0.0.1:8081</code>). A deployment that serves the UI on another origin overrides it with <code>APP_CONFIG_</code> environment variables (Backstage env config uses single-underscore nesting): the operator sets <code>APP_CONFIG_app_baseUrl</code>, <code>APP_CONFIG_backend_baseUrl</code> and <code>APP_CONFIG_backend_cors_origin</code> to the CR's <code>spec.exposure.uiBaseURL</code>. Every CSP directive already includes <code>'self'</code>, so a same-origin <code>app.baseUrl</code>/<code>backend.baseUrl</code> pair needs no CSP changes.</p>
+<p>The Local profile uses guest sign-in and an in-memory RHDH database; APME projects, scans, and settings remain in the Gateway's PostgreSQL database. APME Settings and Rules views are exposed through the APME plugin.</p>
+<h3 id="volumes">Volumes</h3>
+<table>
+<thead>
+<tr>
+<th>Name</th>
+<th>Host Path</th>
+<th>Container Mount</th>
+<th>Services</th>
+<th>Access</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>sessions</code></td>
+<td><code>apme-sessions/</code></td>
+<td><code>/sessions</code></td>
+<td>Engine (rw), Ansible, Collection Health, Dep Audit (ro)</td>
+<td>rw / ro</td>
+</tr>
+<tr>
+<td><code>proxy-cache</code></td>
+<td><code>&lt;cache&gt;/proxy/</code></td>
+<td><code>/cache</code></td>
+<td>Galaxy Proxy</td>
+<td>rw</td>
+</tr>
+<tr>
+<td><code>postgres-data</code></td>
+<td>Podman volume <code>apme-postgres-data</code></td>
+<td><code>/var/lib/postgresql/data</code></td>
+<td>PostgreSQL</td>
+<td>rw</td>
+</tr>
+<tr>
+<td><code>abbenay-config</code></td>
+<td><code>&lt;cache&gt;/abbenay/config/</code></td>
+<td><code>/home/abbenay/.config/abbenay</code></td>
+<td>Abbenay</td>
+<td>rw</td>
+</tr>
+<tr>
+<td><code>abbenay-run</code></td>
+<td>emptyDir</td>
+<td><code>/tmp/abbenay-run</code></td>
+<td>Engine + Gateway + Abbenay</td>
+<td>rw</td>
+</tr>
+<tr>
+<td><code>workspace</code></td>
+<td>CWD (CLI only)</td>
+<td><code>/workspace</code></td>
+<td>CLI</td>
+<td>rw</td>
+</tr>
+</tbody>
+</table>
+<h4 id="upgrading-an-existing-postgresql-gateway">Upgrading an existing PostgreSQL Gateway</h4>
+<p>The first Gateway start applies pending PostgreSQL schema upgrades inside a
+transaction. Concurrent Gateway starts wait for the same schema lock. The
+Gateway records completed versions in <code>apme_schema_migrations</code> and applies
+later upgrades in version order. See <a href="https://github.com/ansible/apme/blob/main/.sdlc/adrs/ADR-079-version-gateway-schema-migrations.md">ADR-079</a>.</p>
+<h4 id="upgrading-from-sqlite-pre-postgresql-only-gateway">Upgrading from SQLite (pre-PostgreSQL-only Gateway)</h4>
+<p>Podman upgrades rename the database PVC from <code>apme-gateway-data</code> to
+<code>apme-postgres-data</code> and provision a <code>postgres:16</code> sidecar. <strong>SQLite scan
+history retention is unsupported</strong> — the Gateway provides no export/import path
+and this repository ships no SQLite-to-PostgreSQL migration tool. Before
+upgrading, archive the legacy <code>apme-gateway-data</code> volume if you need a
+pre-cutover rollback hold point (<code>tox -e down</code> before copying <code>apme.db</code> so
+filesystem copies include WAL/journal data). After <code>tox -e up</code>, the Gateway
+starts with an empty PostgreSQL database. See <a href="https://github.com/ansible/apme/blob/main/deploy/bootc/README.md#upgrading-from-sqlite-pre-postgresql-only-gateway">bootc README</a>
+for the same guidance on VM deployments.</p>
+<h4 id="observability-podman-pod-only">Observability (Podman pod only)</h4>
+<p>The reference Podman pod also runs an <strong>OpenTelemetry Collector</strong> (ADR-067) that
+receives OTLP on <code>:4318</code> and exposes Prometheus metrics on <code>:8889</code>. This is not
+included in the operator deployment by default.</p>
+<h2 id="opa-container-details">OPA container details</h2>
+<p>The OPA container uses a multi-stage Dockerfile:</p>
+<ol>
+<li><strong>Stage 1</strong>: Copies the <code>opa</code> binary from <code>docker.io/openpolicyagent/opa:1.17.1</code></li>
+<li><strong>Stage 2</strong>: Python 3.12 UBI10 base image with <code>grpcio</code>, project code, and the Rego bundle</li>
+</ol>
+<p>At runtime, <code>entrypoint.sh</code> may start OPA as a REST server for readiness
+(<code>opa run --server --addr :8181 /bundle</code>), then starts the Python gRPC validator
+(<code>apme-opa-validator</code>), which evaluates policies via <code>opa eval</code> subprocess —
+not via the REST API.</p>
+<p>The Rego bundle is baked into the image at build time (no volume mount needed).</p>
+<h3 id="ansible-container-details">Ansible container details</h3>
+<p>The Ansible container receives session-scoped venvs via the <code>/sessions</code> volume (read-only). The Engine builds and manages these venvs using <code>VenvSessionManager</code>; the Ansible validator simply uses the <code>venv_path</code> provided in each <code>ValidateRequest</code>.</p>
+<p>Collections are installed into the venv's <code>site-packages/ansible_collections/</code> directory by <code>uv pip install</code> through the Galaxy Proxy — they're on the Python path natively (no <code>ANSIBLE_COLLECTIONS_PATH</code> or <code>ansible.cfg</code> needed).</p>
+<p>The Ansible validator requires a <code>venv_path</code> from the Engine. If none is provided (e.g., standalone testing without Engine), the validator returns an infrastructure error and skips validation.</p>
+<h3 id="galaxy-proxy-index-strategy-unsafe-best-match">Galaxy Proxy index strategy (<code>unsafe-best-match</code>)</h3>
+<p>When the venv manager installs collections into session-scoped venvs via
+<code>uv pip install</code>, it defaults to <code>--index-strategy unsafe-best-match</code>.  This is
+a deliberate trade-off:</p>
+<ul>
+<li>Galaxy Proxy serves collection tarballs as Python wheels under
+  collection-namespaced package names (e.g.
+  <code>ansible-collection-community-vmware</code>).  These names do not exist on PyPI,
+  so dependency-confusion risk is low in practice.</li>
+<li>The alternative strategy (<code>first-match</code>) causes transitive dependencies to
+  fail resolution when they exist only on PyPI but not on the Galaxy Proxy
+  index.</li>
+</ul>
+<p><strong>Risk assessment:</strong> Because the Galaxy Proxy acts as a <code>--extra-index-url</code>
+alongside PyPI, <code>unsafe-best-match</code> picks the highest version across both
+indexes.  In theory an attacker who registered matching package names on PyPI
+could hijack resolution.  In practice the collection-namespaced names are not
+on PyPI, and the transitive deps (standard Python packages) resolve correctly
+from PyPI.</p>
+<p>If your environment has stricter dependency policies (e.g. air-gapped or
+internal registries), note that the <code>UV_INDEX_STRATEGY</code> environment variable
+<strong>will not</strong> override this setting because the CLI flag takes precedence.
+To change the strategy, set the <code>APME_UV_INDEX_STRATEGY</code> environment variable
+in the Engine container — the venv manager reads this at runtime and passes
+it as the <code>--index-strategy</code> argument to <code>uv pip install</code>.</p>
+<h2 id="local-development-daemon-mode">Local development (daemon mode)</h2>
+<p>For development and testing without the Podman pod, the CLI can start a
+local daemon that runs Engine, Native, OPA, and Ansible as localhost gRPC
+servers and Galaxy Proxy as an HTTP service. Gateway HTTP plus Reporting gRPC
+co-location is planned (ADR-049) but not implemented in <code>launcher.py</code> yet —
+use the Podman pod or an external Gateway at <code>APME_GATEWAY_URL</code> for REST-backed
+commands such as <code>apme sbom</code>. Optional validators (Gitleaks, Collection Health,
+Dep Audit) start only when <code>include_optional=True</code>.</p>
+<pre><code class="language-bash"># Install tox + project (one-time)
+uv tool install --python 3.12 --with-requirements ci/tox-requirements.txt tox
+uv sync --extra dev --extra gateway
+
+# Start the local daemon
+apme daemon start
+
+# Run commands (thin CLI talks to local daemon via gRPC)
+apme check /path/to/project
+apme check --diff .
+apme remediate .
+
+# Stop the daemon
+apme daemon stop
+</code></pre>
+<p><strong>Daemon mode</strong> starts a local Engine with Native, OPA, and Ansible validators as in-process gRPC servers and Galaxy Proxy as an HTTP service (uvicorn). Gateway HTTP plus Reporting gRPC co-location is planned (ADR-049) but not started by <code>launcher.py</code> yet — REST-backed commands need a Podman pod Gateway or <code>APME_GATEWAY_URL</code>. Optional validators (Gitleaks, Collection Health, Dep Audit) start only when <code>include_optional=True</code>. The OPA validator gRPC server is always started; policy evaluation uses Podman by default or a local <code>opa</code> binary when <code>OPA_USE_PODMAN=0</code>. OPA infrastructure failures surface as validator R902 errors so <code>check</code> and <code>remediate</code> cannot return silently incomplete results.</p>
+<h2 id="troubleshooting">Troubleshooting</h2>
+<p>See <a href="../PODMAN_OPA_ISSUES/">PODMAN_OPA_ISSUES.md</a> for common Podman rootless issues:</p>
+<ul>
+<li><code>/run/libpod: permission denied</code> — run in a real login shell, enable linger</li>
+<li>Short-name resolution — use fully qualified image names (<code>docker.io/...</code>)</li>
+<li><code>/bundle: permission denied</code> — use <code>--userns=keep-id</code> and <code>:z</code> volume suffix</li>
+</ul>
+<h2 id="port-map-quick-reference">Port Map quick reference</h2>
+<table>
+<thead>
+<tr>
+<th>Port</th>
+<th>Service</th>
+<th>Listen Variable</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>50051</td>
+<td>Engine</td>
+<td><code>APME_ENGINE_LISTEN</code></td>
+</tr>
+<tr>
+<td>50053</td>
+<td>Ansible</td>
+<td><code>APME_ANSIBLE_VALIDATOR_LISTEN</code></td>
+</tr>
+<tr>
+<td>50054</td>
+<td>OPA</td>
+<td><code>APME_OPA_VALIDATOR_LISTEN</code></td>
+</tr>
+<tr>
+<td>50055</td>
+<td>Native</td>
+<td><code>APME_NATIVE_VALIDATOR_LISTEN</code></td>
+</tr>
+<tr>
+<td>50056</td>
+<td>Gitleaks</td>
+<td><code>APME_GITLEAKS_VALIDATOR_LISTEN</code></td>
+</tr>
+<tr>
+<td>50057</td>
+<td>Abbenay AI gRPC (pod-local)</td>
+<td><code>--grpc-host 127.0.0.1 --grpc-port</code> (no hostPort)</td>
+</tr>
+<tr>
+<td>50058</td>
+<td>Collection Health</td>
+<td><code>APME_COLLECTION_HEALTH_VALIDATOR_LISTEN</code></td>
+</tr>
+<tr>
+<td>50059</td>
+<td>Dep Audit</td>
+<td><code>APME_DEP_AUDIT_VALIDATOR_LISTEN</code></td>
+</tr>
+<tr>
+<td>50060</td>
+<td>Gateway (gRPC)</td>
+<td><code>APME_GATEWAY_GRPC_LISTEN</code></td>
+</tr>
+<tr>
+<td>8080</td>
+<td>Gateway (HTTP)</td>
+<td><code>APME_GATEWAY_HTTP_PORT</code></td>
+</tr>
+<tr>
+<td>8081</td>
+<td>UI (RHDH Local Backstage host)</td>
+<td>—</td>
+</tr>
+<tr>
+<td>8765</td>
+<td>Galaxy Proxy (Podman <code>hostPort</code>, <code>hostIP: 127.0.0.1</code>)</td>
+<td><code>APME_GALAXY_PROXY_URL</code></td>
+</tr>
+<tr>
+<td>8787</td>
+<td>Abbenay HTTP admin UI (Podman <code>hostPort</code>, <code>hostIP: 127.0.0.1</code>)</td>
+<td><code>--host 0.0.0.0 --port</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="related-documents">Related Documents</h2>
+<ul>
+<li><a href="../../user/CLI/">CLI Guide</a> — CLI installation, commands, and limitations</li>
+<li><a href="https://github.com/ansible/apme/blob/main/deploy/bootc/README.md">bootc full guide</a> — Complete bootc VM documentation</li>
+<li><a href="https://github.com/ansible/apme-operator">APME Operator</a> — Kubernetes/OpenShift deployment</li>
+<li><a href="https://github.com/ansible/apme/blob/main/.sdlc/adrs/ADR-006-ephemeral-venvs.md">ADR-006</a> — Ephemeral venvs for Ansible (superseded by ADR-022/ADR-031)</li>
+<li><a href="https://github.com/ansible/apme/blob/main/.sdlc/adrs/ADR-054-production-deployment.md">ADR-054</a> — Production Deployment (operator + bootc)</li>
+</ul>
+<hr />
+<h2 id="bootc-vm">bootc VM</h2>
+<p>Deploy APME as an atomic, image-based Linux VM using
+<a href="https://containers.github.io/bootc/">bootc</a>. The VM ships Podman and quadlet
+definitions for all APME services. Container images are pulled from the registry
+on first boot. Systemd manages automatic startup and lifecycle.</p>
+<p><strong>Highlights:</strong></p>
+<ul>
+<li>RHEL 10 image mode base (ADR-061)</li>
+<li>Systemd quadlet files for each service (automatic restart, dependency ordering)</li>
+<li>Atomic upgrades with automatic rollback on failure (<code>bootc switch</code>)</li>
+<li>Persistent storage at <code>/var/lib/apme/</code></li>
+<li>Firewall rules open only the UI port 8081; Gateway REST (8080) and Engine
+  gRPC (50051) publish on host loopback only because neither has application
+  authentication (ADR-048, ADR-070, #664). Use an SSH tunnel or an
+  authenticating host-local reverse proxy to reach them. The public UI on
+  port 8081 proxies <code>/api/v1</code> to the Gateway with guest sign-in, so restrict
+  port 8081 to trusted networks or place it behind an authenticating proxy.</li>
+<li>Gateway Git dependency fetches use a private 512 MiB / 8192-inode tmpfs at
+  <code>/run/apme-git</code> provisioned by the Gateway Quadlet (ADR-077)</li>
+</ul>
+<h3 id="quick-start">Quick start</h3>
+<pre><code class="language-bash"># Build the bootc OCI image
+podman build -f deploy/bootc/Containerfile -t apme-bootc:latest .
+
+# Convert to disk image (qcow2, raw, or AMI)
+sudo podman run --rm -it --privileged \
+  -v ./output:/output \
+  -v /var/lib/containers/storage:/var/lib/containers/storage \
+  quay.io/centos-bootc/bootc-image-builder:latest \
+  --type qcow2 --local apme-bootc:latest
+
+# Boot the VM — APME starts automatically
+</code></pre>
+<h3 id="upgrading">Upgrading</h3>
+<pre><code class="language-bash">sudo bootc switch --transport containers-storage apme-bootc:latest
+sudo systemctl reboot
+</code></pre>
+<p>See <a href="https://github.com/ansible/apme/blob/main/deploy/bootc/README.md">deploy/bootc/README.md</a> for full
+configuration, service management, and troubleshooting.</p>
+<hr />
+<h2 id="kubernetes-and-openshift">Kubernetes and OpenShift</h2>
+<p>Deploy APME on Kubernetes or OpenShift using the <strong>APME Operator</strong> in the
+<a href="https://github.com/ansible/apme-operator"><code>ansible/apme-operator</code></a> repository.
+The operator manages APME custom resources and reconciles the full service
+stack (engine, validators, Galaxy Proxy, Gateway, UI, and optional Abbenay)
+using the same localhost co-located pod model as the Podman reference deployment
+(ADR-005, ADR-012).</p>
+<p><strong>Highlights:</strong></p>
+<ul>
+<li>Operator-managed lifecycle (install, upgrade, reconcile)</li>
+<li>All-in-one pod topology: engine stack + Gateway + UI + optional Abbenay on localhost</li>
+<li>Ingress/Route support for external REST and UI access</li>
+<li>PVCs for sessions, Gateway database, and Galaxy Proxy cache</li>
+<li>Published container images are multi-arch (<code>linux/amd64</code> + <code>linux/arm64</code>) per ADR-063</li>
+</ul>
+<p>The <code>apme-ui</code> image is the RHDH Backstage host built from
+<code>containers/ui/Dockerfile</code>. Set <code>spec.exposure.uiBaseURL</code> to the browser-facing
+origin of the UI (scheme plus optional port, no path or trailing slash). The
+managed Route or Ingress host defaults to that origin's DNS hostname, but
+exposure must be explicit:</p>
+<pre><code class="language-yaml">spec:
+  version: &quot;&lt;APME release tag with Backstage&gt;&quot;
+  exposure:
+    uiBaseURL: https://apme.apps.example.com
+    route:
+      enabled: true
+</code></pre>
+<p>For a headless API-only deployment (<code>components.ui: false</code>), set
+<code>spec.exposure.apiBaseURL</code>; the Gateway API is served at <code>/</code> instead of
+<code>/api/v1</code>. On OpenShift, <code>exposure.route.enabled: true</code> is required for
+Backstage: the operator does not enable a managed Route by default in Backstage
+mode and removes an existing managed Route when Route exposure is left
+disabled. A Backstage Route also requires an HTTPS origin with a DNS hostname.
+On vanilla Kubernetes configure <code>exposure.ingress</code> explicitly (or disable
+managed exposure when port-forwarding locally); an IP origin produces a
+hostless Ingress.</p>
+<blockquote>
+<p><strong>Security:</strong> The published Backstage image uses the personal RHDH profile:
+guest sign-in (<code>auth.environment: development</code>) and Backstage permission
+checks disabled. Use it on a trusted cluster or behind access controls that
+authenticate and authorize every connection; do not expose it directly to
+untrusted networks. The Gateway REST API remains the only product API edge.</p>
+</blockquote>
+<h3 id="quick-start_1">Quick start</h3>
+<p>See the operator repository for installation prerequisites, CRD definitions,
+and example manifests:</p>
+<ul>
+<li>Repository: <a href="https://github.com/ansible/apme-operator">https://github.com/ansible/apme-operator</a></li>
+<li>Install the operator using its published release or source instructions</li>
+<li>Create an <code>Apme</code> custom resource with your desired configuration</li>
+</ul>
+<p>For Abbenay AI provider setup, secrets, and troubleshooting on Kubernetes, see
+<a href="../ABBENAY_AI/">ABBENAY_AI.md</a> (Podman/operator sections) and the operator
+documentation.</p>
+<h3 id="container-images">Container images</h3>
+<p>Application images published by CI after
+<a href="https://github.com/ansible/apme/blob/main/.sdlc/adrs/ADR-063-multi-platform-container-images.md">ADR-063</a> are
+<strong>multi-arch</strong> (<code>linux/amd64</code> and <code>linux/arm64</code>) under the same registry tags.
+The operator references these images; pin tags explicitly for production
+environments.</p>
+              
+            </div>
+          </div><footer>
+    <div class="rst-footer-buttons" role="navigation" aria-label="Footer Navigation">
+        <a href="../" class="btn btn-neutral float-left" title="Overview"><span class="icon icon-circle-arrow-left"></span> Previous</a>
+        <a href="../ABBENAY_AI/" class="btn btn-neutral float-right" title="Abbenay AI Providers">Next <span class="icon icon-circle-arrow-right"></span></a>
+    </div>
+
+  <hr/>
+
+  <div role="contentinfo">
+    <!-- Copyright etc -->
+  </div>
+
+  Built with <a href="https://www.mkdocs.org/">MkDocs</a> using a <a href="https://github.com/readthedocs/sphinx_rtd_theme">theme</a> provided by <a href="https://readthedocs.org">Read the Docs</a>.
+</footer>
+          
+        </div>
+      </div>
+
+    </section>
+
+  </div>
+
+  <div class="rst-versions" role="note" aria-label="Versions">
+  <span class="rst-current-version" data-toggle="rst-current-version">
+    
+        <span>
+          <a href="https://github.com/ansible/apme" class="fa fa-code-fork" style="color: #fcfcfc"> ansible/apme</a>
+        </span>
+    
+    
+      <span><a href="../" style="color: #fcfcfc">&laquo; Previous</a></span>
+    
+    
+      <span><a href="../ABBENAY_AI/" style="color: #fcfcfc">Next &raquo;</a></span>
+    
+  </span>
+</div>
+    <script src="../../js/jquery-3.6.0.min.js"></script>
+    <script>var base_url = "../..";</script>
+    <script src="../../js/theme_extra.js"></script>
+    <script src="../../js/theme.js"></script>
+      <script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.3/dist/mermaid.min.js"></script>
+      <script src="../../js/mermaid-init.js"></script>
+      <script src="../../search/main.js"></script>
+    <script>
+        jQuery(function () {
+            SphinxRtdTheme.Navigation.enable(true);
+        });
+    </script>
+
+</body>
+</html>

@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html class="writer-html5" lang="en" >
+<head>
+    <meta charset="utf-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><link rel="canonical" href="https://ansible.github.io/apme/docs/contributor/architecture/04-parse-and-graph/" />
+      <link rel="shortcut icon" href="../../../img/favicon.ico" />
+    <title>04 — Parse and Graph - APME — Ansible Policy & Modernization Engine</title>
+    <link rel="stylesheet" href="../../../css/theme.css" />
+    <link rel="stylesheet" href="../../../css/theme_extra.css" />
+        <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/styles/github.min.css" />
+    
+      <script>
+        // Current page data
+        var mkdocs_page_name = "04 \u2014 Parse and Graph";
+        var mkdocs_page_input_path = "contributor/architecture/04-parse-and-graph.md";
+        var mkdocs_page_url = "/apme/docs/contributor/architecture/04-parse-and-graph/";
+      </script>
+    
+    <!--[if lt IE 9]>
+      <script src="../../../js/html5shiv.min.js"></script>
+    <![endif]-->
+      <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/highlight.min.js"></script>
+      <script>hljs.highlightAll();</script> 
+</head>
+
+<body class="wy-body-for-nav" role="document">
+
+  <div class="wy-grid-for-nav">
+    <nav data-toggle="wy-nav-shift" class="wy-nav-side stickynav">
+    <div class="wy-side-scroll">
+      <div class="wy-side-nav-search">
+          <a href="../../.." class="icon icon-home"> APME — Ansible Policy & Modernization Engine
+        </a><div role="search">
+  <form id ="rtd-search-form" class="wy-form" action="../../../search.html" method="get">
+      <input type="text" name="q" placeholder="Search docs" aria-label="Search docs" title="Type search term here" />
+  </form>
+</div>
+      </div>
+
+      <div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="Navigation menu">
+              <ul>
+                <li class="toctree-l1"><a class="reference internal" href="../../..">Home</a>
+                </li>
+              </ul>
+              <p class="caption"><span class="caption-text">User</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/CLI/">CLI</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/RULE_CONFIGURATION/">Rule Configuration</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/PORTAL_DEPENDENCIES/">Portal Dependencies Tab</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/MCP_SERVER/">MCP Server</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/MOLECULE/">Molecule Validation</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/GIT_REQUIREMENTS/">Git Requirements</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/api/">Gateway API</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Rules Reference</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../../../user/rules/">Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../../user/rules/RULE_CATALOG/">Rule Catalog</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../../user/rules/LINT_RULE_MAPPING/">Lint Rule Mapping</a>
+                </li>
+    </ul>
+                  </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Admin</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../admin/">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../admin/DEPLOYMENT/">Deployment</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../admin/ABBENAY_AI/">Abbenay AI Providers</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../admin/SAFE_GIT_FETCH/">Safe Git Fetch</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../admin/PODMAN_OPA_ISSUES/">Podman/OPA Troubleshooting</a>
+                  </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Contributor</span></p>
+              <ul class="current">
+                  <li class="toctree-l1"><a class="reference internal" href="../../">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../DEVELOPMENT/">Development</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../TESTING/">Test Plan</a>
+                  </li>
+                  <li class="toctree-l1 current"><a class="reference internal current" >Architecture</a>
+    <ul class="current">
+                <li class="toctree-l2"><a class="reference internal" href="../">Pipeline Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../00-overview/">00 — Pipeline Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../01-initialization-and-ingestion/">01 — Initialization and Ingestion</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../02-session-management/">02 — Session Management</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../03-formatting/">03 — Formatting</a>
+                </li>
+                <li class="toctree-l2 current"><a class="reference internal current" href="#">04 — Parse and Graph</a>
+    <ul class="current">
+    <li class="toctree-l3"><a class="reference internal" href="#purpose">Purpose</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#sequence">Sequence</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#run_scan-the-adapter">run_scan() — The Adapter</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#ariscannerevaluate-the-ari-pipeline">ARIScanner.evaluate() — The ARI Pipeline</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#parsing">Parsing</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#contentgraph-construction">ContentGraph Construction</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#hierarchy-payload">Hierarchy Payload</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#enginediagnostics">EngineDiagnostics</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#key-source-files">Key Source Files</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#related-adrs">Related ADRs</a>
+    </li>
+    </ul>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../05-collection-resolution/">05 — Collection Resolution</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../06-validator-fanout/">06 — Validator Fan-out</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../07-tier1-remediation/">07 — Tier 1 Remediation</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../08-ai-remediation/">08 — AI-Assisted Remediation</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../09-post-ai-deterministic/">09 — Post-AI Deterministic Pass</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../10-human-approval/">10 — Human Approval Flow</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../11-result-assembly/">11 — Result Assembly</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../12-output-and-presentation/">12 — CLI Output and Presentation</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../13-gateway-and-persistence/">13 — Gateway and Persistence</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../14-ui-integration/">14 — UI Integration</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../15-concurrency-model/">15 — Concurrency Model</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../16-diagnostics/">16 — Diagnostics</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../17-scaling-and-deployment/">17 — Scaling and Deployment</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../18-shared-ui-workflow-and-hosts/">18 — Shared UI Workflow and Hosts</a>
+                </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Design</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../../design/">Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../design/DESIGN_REMEDIATION/">Remediation Engine</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../design/DESIGN_VALIDATORS/">Validators</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../design/DESIGN_AI_ESCALATION/">AI Escalation</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../design/THIRD_PARTY_EXTENSIBILITY_OPTIONS/">Third-Party Extensibility</a>
+                </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Rule Internals</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../../rules/">Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../rules/RULE_DOC_FORMAT/">Rule Doc Format</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../rules/REMEDIATION_TIER_REPORT/">Remediation Tier Report</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../rules/APME_ANSIBLE_LINT_ARI_REVIEW/">ansible-lint / ARI Review</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../rules/ANSIBLELINT_COVERAGE/">ansible-lint Coverage</a>
+                </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Reports</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../../reports/docs-accuracy-audit-2026-12-21/">Docs Accuracy Audit 2026-12-21</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../reports/docs-qa-audit-2026-06-10/">Docs QA Audit 2026-06-10</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../reports/docs-qa-audit-2026-05-21/">Docs QA Audit 2026-05-21</a>
+                </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../presentations/">Presentations</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Archive</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../../archive/">Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../archive/ANSIBLE_CORE_MIGRATION/">Ansible Core Migration</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../archive/ARCHITECTURE/">Architecture (legacy)</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../archive/DATA_FLOW/">Data Flow (legacy)</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../archive/DESIGN_DASHBOARD/">Dashboard Design (legacy)</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../archive/RESEARCH_REVIEW/">Research Review</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../archive/research/">Research</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../archive/mockups/">Mockups</a>
+                </li>
+    </ul>
+                  </li>
+              </ul>
+      </div>
+    </div>
+    </nav>
+
+    <section data-toggle="wy-nav-shift" class="wy-nav-content-wrap">
+      <nav class="wy-nav-top" role="navigation" aria-label="Mobile navigation menu">
+          <i data-toggle="wy-nav-top" class="fa fa-bars"></i>
+          <a href="../../..">APME — Ansible Policy & Modernization Engine</a>
+        
+      </nav>
+      <div class="wy-nav-content">
+        <div class="rst-content"><div role="navigation" aria-label="breadcrumbs navigation">
+  <ul class="wy-breadcrumbs">
+    <li><a href="../../.." class="icon icon-home" aria-label="Docs"></a></li>
+          <li class="breadcrumb-item">Contributor</li>
+          <li class="breadcrumb-item">Architecture</li>
+      <li class="breadcrumb-item active">04 — Parse and Graph</li>
+    <li class="wy-breadcrumbs-aside">
+          <a href="https://github.com/ansible/apme/edit/main/docs/contributor/architecture/04-parse-and-graph.md">Edit on ansible/apme</a>
+    </li>
+  </ul>
+  <hr/>
+</div>
+          <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
+            <div class="section" itemprop="articleBody">
+              
+                <h1 id="04-parse-and-graph-construction">04 — Parse and Graph Construction</h1>
+<blockquote>
+<p>Previous: <a href="../03-formatting/">03 — Formatting</a> | Next: <a href="../05-collection-resolution/">05 — Collection Resolution</a></p>
+</blockquote>
+<h2 id="purpose">Purpose</h2>
+<p>After formatting, the engine parses Ansible content into typed definitions,
+builds a <code>ContentGraph</code> representing the project structure, and produces a
+hierarchy payload for validators. This is the analytical core of the pipeline.</p>
+<h2 id="sequence">Sequence</h2>
+<pre><code class="language-mermaid">sequenceDiagram
+    participant Engine as EngineServicer
+    participant Runner as run_scan()
+    participant Scanner as ARIScanner
+    participant Parser as Parser.run()
+    participant Graph as GraphBuilder
+    participant OPA as graph_opa_payload
+
+    Engine-&gt;&gt;Runner: run_scan(temp_dir, temp_dir)
+    Runner-&gt;&gt;Scanner: ARIScanner(root_dir, rules_dir=&quot;&quot;)
+    Runner-&gt;&gt;Scanner: evaluate(type, name, path, ...)
+
+    Scanner-&gt;&gt;Parser: create_load_file() → load_data
+    Parser-&gt;&gt;Parser: load_repository/playbook/role()
+    Parser--&gt;&gt;Scanner: definitions + mappings
+
+    Scanner-&gt;&gt;Scanner: set_target_object()
+    Scanner-&gt;&gt;Graph: build_content_graph()
+    Graph-&gt;&gt;Graph: GraphBuilder(root_defs, ext_defs)
+    Graph--&gt;&gt;Scanner: ContentGraph
+
+    Scanner-&gt;&gt;OPA: build_hierarchy_payload()
+    OPA-&gt;&gt;OPA: build_hierarchy_from_graph(ContentGraph)
+    OPA--&gt;&gt;Scanner: hierarchy_payload dict
+
+    Scanner-&gt;&gt;Scanner: apply_rules() → Findings
+
+    Scanner--&gt;&gt;Runner: SingleScan
+    Runner--&gt;&gt;Engine: ScanContext
+</code></pre>
+<h2 id="run_scan-the-adapter">run_scan() — The Adapter</h2>
+<p><code>src/apme_engine/runner.py</code> — <code>run_scan()</code> is a thin adapter between the
+Engine and the vendored ARI engine:</p>
+<ol>
+<li>Creates an <code>ARIScanner</code> with <code>rules_dir=""</code> (no native rules at scan time;
+   rules live in validators).</li>
+<li>Determines <code>scan_type</code> — <code>"playbook"</code> for a single file, <code>"project"</code> for a
+   directory.</li>
+<li>Calls <code>scanner.evaluate()</code> with <code>load_all_taskfiles=True</code>,
+   <code>include_test_contents=True</code>, and <code>dependency_dir</code> from any warm session
+   venv.</li>
+<li>Extracts <code>ScanContext</code> from the scanner's <code>SingleScan</code>:</li>
+<li><code>hierarchy_payload</code> — JSON structure for OPA/Ansible validators</li>
+<li><code>scandata</code> — the <code>SingleScan</code> object for native validator</li>
+<li><code>engine_diagnostics</code> — timing data</li>
+</ol>
+<h2 id="ariscannerevaluate-the-ari-pipeline">ARIScanner.evaluate() — The ARI Pipeline</h2>
+<p><code>src/apme_engine/engine/scanner.py</code> — <code>evaluate()</code> runs the ARI pipeline:</p>
+<table>
+<thead>
+<tr>
+<th>Phase</th>
+<th>Timed As</th>
+<th>What Happens</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Metadata load</td>
+<td><code>metadata_load</code></td>
+<td>Optional RAM cache lookup for non-local targets</td>
+</tr>
+<tr>
+<td>Dependency load</td>
+<td><code>dependency_load</code></td>
+<td>Recursive <code>evaluate(..., load_only=True)</code> for dependencies</td>
+</tr>
+<tr>
+<td>Target load</td>
+<td><code>target_load</code></td>
+<td>RAM lookup when enabled and <code>load_definitions_root()</code> on cache miss</td>
+</tr>
+<tr>
+<td>Set target</td>
+<td>—</td>
+<td><code>set_target_object()</code> — pick the root <code>Object</code></td>
+</tr>
+<tr>
+<td>Graph construction</td>
+<td><code>graph_construction</code></td>
+<td><code>build_content_graph()</code> → <code>ContentGraph</code></td>
+</tr>
+<tr>
+<td>Apply rules</td>
+<td><code>apply_rules</code></td>
+<td><code>build_hierarchy_payload()</code> + create <code>Findings</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="parsing">Parsing</h2>
+<p><code>src/apme_engine/engine/parser.py</code> — <code>Parser.run()</code> dispatches by load type:</p>
+<ul>
+<li><strong>Collection</strong> → <code>load_collection()</code></li>
+<li><strong>Role</strong> → <code>load_role()</code></li>
+<li><strong>Project</strong> → <code>load_repository()</code></li>
+<li><strong>Playbook</strong> → <code>load_playbook()</code> or <code>load_repository()</code> with
+  <code>target_playbook_path</code></li>
+<li><strong>Taskfile</strong> → <code>load_taskfile()</code> or <code>load_repository()</code> with
+  <code>target_taskfile_path</code></li>
+</ul>
+<p>The parser produces a <code>definitions</code> dict mapping object types to lists of
+parsed <code>Object</code> instances (collections, roles, playbooks, plays, taskfiles,
+tasks, modules, files) and a <code>Load</code> object with path mappings.</p>
+<h2 id="contentgraph-construction">ContentGraph Construction</h2>
+<p><code>src/apme_engine/engine/scan_state.py</code> — <code>build_content_graph()</code>:</p>
+<pre><code class="language-python">builder = GraphBuilder(root_definitions, ext_definitions)
+self.content_graph = builder.build()
+</code></pre>
+<p><code>src/apme_engine/engine/content_graph.py</code> — <code>GraphBuilder</code> takes parsed
+definitions and constructs a directed acyclic graph:</p>
+<ul>
+<li><strong>Nodes</strong> — <code>ContentNode</code> objects representing plays, tasks, blocks,
+  handlers, roles, taskfiles. Each node carries:</li>
+<li><code>node_id</code> — stable YAML-path-based identity</li>
+<li><code>node_type</code> — play, task, block, handler, etc.</li>
+<li><code>file_path</code> — source file</li>
+<li><code>line_start</code> / <code>line_end</code> — line range in the source</li>
+<li><code>yaml_lines</code> — raw YAML text for this node</li>
+<li>
+<p><code>variables</code>, <code>become</code>, <code>tags</code>, <code>when_expr</code>, <code>environment</code> — inherited context</p>
+</li>
+<li>
+<p><strong>Edges</strong> — parent-child relationships (play→task, block→task, role→taskfile)</p>
+</li>
+</ul>
+<p>The graph is the authoritative data structure for remediation. Transforms
+operate on it, dirty nodes are rescanned, and <code>splice_modifications()</code> writes
+changes back to files.</p>
+<h2 id="hierarchy-payload">Hierarchy Payload</h2>
+<p><code>src/apme_engine/engine/graph_opa_payload.py</code> —
+<code>build_hierarchy_from_graph()</code> serializes the <code>ContentGraph</code> into a JSON
+structure consumed by OPA and Ansible validators:</p>
+<pre><code class="language-json">{
+  &quot;scan_id&quot;: &quot;...&quot;,
+  &quot;hierarchy&quot;: [
+    {
+      &quot;root_key&quot;: &quot;playbook|role|...&quot;,
+      &quot;root_type&quot;: &quot;playbook|role|...&quot;,
+      &quot;root_path&quot;: &quot;/path/to/root&quot;,
+      &quot;nodes&quot;: [
+        {
+          &quot;key&quot;: &quot;node_id&quot;,
+          &quot;type&quot;: &quot;taskcall|play|block|...&quot;,
+          &quot;module&quot;: &quot;ansible.builtin.copy&quot;,
+          &quot;name&quot;: &quot;Copy config file&quot;,
+          &quot;options&quot;: {...},
+          &quot;path&quot;: &quot;tasks/main.yml&quot;,
+          &quot;line&quot;: [10, 15],
+          ...
+        }
+      ]
+    }
+  ],
+  &quot;collection_set&quot;: [&quot;community.general&quot;, &quot;ansible.posix&quot;],
+  &quot;metadata&quot;: {...}
+}
+</code></pre>
+<p>This payload carries enough context for validators to evaluate rules without
+needing the full <code>ContentGraph</code> or parsed definitions.</p>
+<h2 id="enginediagnostics">EngineDiagnostics</h2>
+<p><code>runner.py</code> — <code>_extract_engine_diagnostics()</code> extracts timing data from
+the scanner's <code>time_records</code>:</p>
+<ul>
+<li><code>parse_ms</code> — sum of <code>target_load</code> + <code>metadata_load</code></li>
+<li><code>tree_build_ms</code> — <code>graph_construction</code> elapsed time</li>
+<li><code>files_scanned</code> — count of root definitions</li>
+<li><code>graph_nodes_built</code> — <code>ContentGraph.node_count()</code></li>
+</ul>
+<p>These diagnostics are embedded in <code>ScanDiagnostics</code> and exposed via <code>-v</code>/<code>-vv</code>
+output.</p>
+<h2 id="key-source-files">Key Source Files</h2>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Key types/functions</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>src/apme_engine/runner.py</code></td>
+<td><code>run_scan()</code>, <code>_extract_engine_diagnostics()</code></td>
+</tr>
+<tr>
+<td><code>src/apme_engine/engine/scanner.py</code></td>
+<td><code>ARIScanner</code>, <code>evaluate()</code></td>
+</tr>
+<tr>
+<td><code>src/apme_engine/engine/scan_state.py</code></td>
+<td><code>SingleScan</code>, <code>build_content_graph()</code>, <code>build_hierarchy_payload()</code></td>
+</tr>
+<tr>
+<td><code>src/apme_engine/engine/parser.py</code></td>
+<td><code>Parser.run()</code></td>
+</tr>
+<tr>
+<td><code>src/apme_engine/engine/content_graph.py</code></td>
+<td><code>ContentGraph</code>, <code>ContentNode</code>, <code>GraphBuilder</code></td>
+</tr>
+<tr>
+<td><code>src/apme_engine/engine/graph_opa_payload.py</code></td>
+<td><code>build_hierarchy_from_graph()</code></td>
+</tr>
+<tr>
+<td><code>src/apme_engine/validators/base.py</code></td>
+<td><code>ScanContext</code>, <code>EngineDiagnostics</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="related-adrs">Related ADRs</h2>
+<ul>
+<li><strong>ADR-003</strong> — Vendored ARI engine (not a pip dependency)</li>
+<li><strong>ADR-044</strong> — ContentGraph as the remediation working copy</li>
+</ul>
+<hr />
+<blockquote>
+<p>Next: <a href="../05-collection-resolution/">05 — Collection Resolution</a></p>
+</blockquote>
+              
+            </div>
+          </div><footer>
+    <div class="rst-footer-buttons" role="navigation" aria-label="Footer Navigation">
+        <a href="../03-formatting/" class="btn btn-neutral float-left" title="03 — Formatting"><span class="icon icon-circle-arrow-left"></span> Previous</a>
+        <a href="../05-collection-resolution/" class="btn btn-neutral float-right" title="05 — Collection Resolution">Next <span class="icon icon-circle-arrow-right"></span></a>
+    </div>
+
+  <hr/>
+
+  <div role="contentinfo">
+    <!-- Copyright etc -->
+  </div>
+
+  Built with <a href="https://www.mkdocs.org/">MkDocs</a> using a <a href="https://github.com/readthedocs/sphinx_rtd_theme">theme</a> provided by <a href="https://readthedocs.org">Read the Docs</a>.
+</footer>
+          
+        </div>
+      </div>
+
+    </section>
+
+  </div>
+
+  <div class="rst-versions" role="note" aria-label="Versions">
+  <span class="rst-current-version" data-toggle="rst-current-version">
+    
+        <span>
+          <a href="https://github.com/ansible/apme" class="fa fa-code-fork" style="color: #fcfcfc"> ansible/apme</a>
+        </span>
+    
+    
+      <span><a href="../03-formatting/" style="color: #fcfcfc">&laquo; Previous</a></span>
+    
+    
+      <span><a href="../05-collection-resolution/" style="color: #fcfcfc">Next &raquo;</a></span>
+    
+  </span>
+</div>
+    <script src="../../../js/jquery-3.6.0.min.js"></script>
+    <script>var base_url = "../../..";</script>
+    <script src="../../../js/theme_extra.js"></script>
+    <script src="../../../js/theme.js"></script>
+      <script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.3/dist/mermaid.min.js"></script>
+      <script src="../../../js/mermaid-init.js"></script>
+      <script src="../../../search/main.js"></script>
+    <script>
+        jQuery(function () {
+            SphinxRtdTheme.Navigation.enable(true);
+        });
+    </script>
+
+</body>
+</html>

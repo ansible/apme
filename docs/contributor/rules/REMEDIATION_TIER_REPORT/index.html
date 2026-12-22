@@ -1,0 +1,1609 @@
+<!DOCTYPE html>
+<html class="writer-html5" lang="en" >
+<head>
+    <meta charset="utf-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><link rel="canonical" href="https://ansible.github.io/apme/docs/contributor/rules/REMEDIATION_TIER_REPORT/" />
+      <link rel="shortcut icon" href="../../../img/favicon.ico" />
+    <title>Remediation Tier Report - APME — Ansible Policy & Modernization Engine</title>
+    <link rel="stylesheet" href="../../../css/theme.css" />
+    <link rel="stylesheet" href="../../../css/theme_extra.css" />
+        <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/styles/github.min.css" />
+    
+      <script>
+        // Current page data
+        var mkdocs_page_name = "Remediation Tier Report";
+        var mkdocs_page_input_path = "contributor/rules/REMEDIATION_TIER_REPORT.md";
+        var mkdocs_page_url = "/apme/docs/contributor/rules/REMEDIATION_TIER_REPORT/";
+      </script>
+    
+    <!--[if lt IE 9]>
+      <script src="../../../js/html5shiv.min.js"></script>
+    <![endif]-->
+      <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/highlight.min.js"></script>
+      <script>hljs.highlightAll();</script> 
+</head>
+
+<body class="wy-body-for-nav" role="document">
+
+  <div class="wy-grid-for-nav">
+    <nav data-toggle="wy-nav-shift" class="wy-nav-side stickynav">
+    <div class="wy-side-scroll">
+      <div class="wy-side-nav-search">
+          <a href="../../.." class="icon icon-home"> APME — Ansible Policy & Modernization Engine
+        </a><div role="search">
+  <form id ="rtd-search-form" class="wy-form" action="../../../search.html" method="get">
+      <input type="text" name="q" placeholder="Search docs" aria-label="Search docs" title="Type search term here" />
+  </form>
+</div>
+      </div>
+
+      <div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="Navigation menu">
+              <ul>
+                <li class="toctree-l1"><a class="reference internal" href="../../..">Home</a>
+                </li>
+              </ul>
+              <p class="caption"><span class="caption-text">User</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/CLI/">CLI</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/RULE_CONFIGURATION/">Rule Configuration</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/PORTAL_DEPENDENCIES/">Portal Dependencies Tab</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/MCP_SERVER/">MCP Server</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/MOLECULE/">Molecule Validation</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/GIT_REQUIREMENTS/">Git Requirements</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/api/">Gateway API</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Rules Reference</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../../../user/rules/">Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../../user/rules/RULE_CATALOG/">Rule Catalog</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../../user/rules/LINT_RULE_MAPPING/">Lint Rule Mapping</a>
+                </li>
+    </ul>
+                  </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Admin</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../admin/">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../admin/DEPLOYMENT/">Deployment</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../admin/ABBENAY_AI/">Abbenay AI Providers</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../admin/SAFE_GIT_FETCH/">Safe Git Fetch</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../admin/PODMAN_OPA_ISSUES/">Podman/OPA Troubleshooting</a>
+                  </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Contributor</span></p>
+              <ul class="current">
+                  <li class="toctree-l1"><a class="reference internal" href="../../">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../DEVELOPMENT/">Development</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../TESTING/">Test Plan</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Architecture</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/">Pipeline Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/00-overview/">00 — Pipeline Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/01-initialization-and-ingestion/">01 — Initialization and Ingestion</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/02-session-management/">02 — Session Management</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/03-formatting/">03 — Formatting</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/04-parse-and-graph/">04 — Parse and Graph</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/05-collection-resolution/">05 — Collection Resolution</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/06-validator-fanout/">06 — Validator Fan-out</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/07-tier1-remediation/">07 — Tier 1 Remediation</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/08-ai-remediation/">08 — AI-Assisted Remediation</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/09-post-ai-deterministic/">09 — Post-AI Deterministic Pass</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/10-human-approval/">10 — Human Approval Flow</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/11-result-assembly/">11 — Result Assembly</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/12-output-and-presentation/">12 — CLI Output and Presentation</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/13-gateway-and-persistence/">13 — Gateway and Persistence</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/14-ui-integration/">14 — UI Integration</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/15-concurrency-model/">15 — Concurrency Model</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/16-diagnostics/">16 — Diagnostics</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/17-scaling-and-deployment/">17 — Scaling and Deployment</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/18-shared-ui-workflow-and-hosts/">18 — Shared UI Workflow and Hosts</a>
+                </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Design</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../../design/">Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../design/DESIGN_REMEDIATION/">Remediation Engine</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../design/DESIGN_VALIDATORS/">Validators</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../design/DESIGN_AI_ESCALATION/">AI Escalation</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../design/THIRD_PARTY_EXTENSIBILITY_OPTIONS/">Third-Party Extensibility</a>
+                </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1 current"><a class="reference internal current" >Rule Internals</a>
+    <ul class="current">
+                <li class="toctree-l2"><a class="reference internal" href="../">Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../RULE_DOC_FORMAT/">Rule Doc Format</a>
+                </li>
+                <li class="toctree-l2 current"><a class="reference internal current" href="#">Remediation Tier Report</a>
+    <ul class="current">
+    <li class="toctree-l3"><a class="reference internal" href="#summary">Summary</a>
+        <ul>
+    <li class="toctree-l4"><a class="reference internal" href="#promotion-potential">Promotion potential</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#tier-3-breakdown">Tier 3 breakdown</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#tier-1-auto-26-rules">Tier 1 — Auto (26 rules)</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#tier-2-ai-70-rules">Tier 2 — AI (70 rules)</a>
+        <ul>
+    <li class="toctree-l4"><a class="reference internal" href="#could-move-to-tier-1-auto">Could move to Tier 1 auto</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#should-stay-ai">Should stay AI</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#tier-3-manual-71-rules">Tier 3 — Manual (71 rules)</a>
+    </li>
+    </ul>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../APME_ANSIBLE_LINT_ARI_REVIEW/">ansible-lint / ARI Review</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../ANSIBLELINT_COVERAGE/">ansible-lint Coverage</a>
+                </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Reports</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../../reports/docs-accuracy-audit-2026-12-21/">Docs Accuracy Audit 2026-12-21</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../reports/docs-qa-audit-2026-06-10/">Docs QA Audit 2026-06-10</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../reports/docs-qa-audit-2026-05-21/">Docs QA Audit 2026-05-21</a>
+                </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../presentations/">Presentations</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Archive</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../../archive/">Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../archive/ANSIBLE_CORE_MIGRATION/">Ansible Core Migration</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../archive/ARCHITECTURE/">Architecture (legacy)</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../archive/DATA_FLOW/">Data Flow (legacy)</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../archive/DESIGN_DASHBOARD/">Dashboard Design (legacy)</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../archive/RESEARCH_REVIEW/">Research Review</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../archive/research/">Research</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../archive/mockups/">Mockups</a>
+                </li>
+    </ul>
+                  </li>
+              </ul>
+      </div>
+    </div>
+    </nav>
+
+    <section data-toggle="wy-nav-shift" class="wy-nav-content-wrap">
+      <nav class="wy-nav-top" role="navigation" aria-label="Mobile navigation menu">
+          <i data-toggle="wy-nav-top" class="fa fa-bars"></i>
+          <a href="../../..">APME — Ansible Policy & Modernization Engine</a>
+        
+      </nav>
+      <div class="wy-nav-content">
+        <div class="rst-content"><div role="navigation" aria-label="breadcrumbs navigation">
+  <ul class="wy-breadcrumbs">
+    <li><a href="../../.." class="icon icon-home" aria-label="Docs"></a></li>
+          <li class="breadcrumb-item">Contributor</li>
+          <li class="breadcrumb-item">Rule Internals</li>
+      <li class="breadcrumb-item active">Remediation Tier Report</li>
+    <li class="wy-breadcrumbs-aside">
+          <a href="https://github.com/ansible/apme/edit/main/docs/contributor/rules/REMEDIATION_TIER_REPORT.md">Edit on ansible/apme</a>
+    </li>
+  </ul>
+  <hr/>
+</div>
+          <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
+            <div class="section" itemprop="articleBody">
+              
+                <h1 id="remediation-tier-report">Remediation Tier Report</h1>
+<!-- AUTO-GENERATED by tools/generate_rule_catalog.py — do not edit by hand -->
+
+<p>Analysis of default remediation routing for all rules. Regenerate with:
+<code>python tools/generate_rule_catalog.py</code></p>
+<h2 id="summary">Summary</h2>
+<table>
+<thead>
+<tr>
+<th>Tier</th>
+<th>Count</th>
+<th>% of 167</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Tier 1 — auto (has transform)</td>
+<td>26</td>
+<td>16%</td>
+</tr>
+<tr>
+<td>Tier 2 — AI (task/block, no fixer)</td>
+<td>70</td>
+<td>42%</td>
+</tr>
+<tr>
+<td>Tier 3 — manual</td>
+<td>71</td>
+<td>43%</td>
+</tr>
+</tbody>
+</table>
+<h3 id="promotion-potential">Promotion potential</h3>
+<ul>
+<li><strong>25</strong> Tier 2 rules could likely move to Tier 1 (mechanical transforms)</li>
+<li><strong>9</strong> Tier 3 rules have mechanical fixes blocked by scope</li>
+<li><strong>70 - 25 = 45</strong> Tier 2 rules should stay AI (judgment/security)</li>
+</ul>
+<h3 id="tier-3-breakdown">Tier 3 breakdown</h3>
+<table>
+<thead>
+<tr>
+<th>Reason</th>
+<th>Count</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>info severity</td>
+<td>19</td>
+</tr>
+<tr>
+<td>cross-file / data-flow context</td>
+<td>4</td>
+</tr>
+<tr>
+<td>FQCN target or semantic equivalence needs review</td>
+<td>1</td>
+</tr>
+<tr>
+<td>playbook scope</td>
+<td>11</td>
+</tr>
+<tr>
+<td>collection scope</td>
+<td>15</td>
+</tr>
+<tr>
+<td>role scope</td>
+<td>10</td>
+</tr>
+<tr>
+<td>play scope</td>
+<td>7</td>
+</tr>
+<tr>
+<td>inventory scope</td>
+<td>4</td>
+</tr>
+</tbody>
+</table>
+<h2 id="tier-1-auto-26-rules">Tier 1 — Auto (26 rules)</h2>
+<table>
+<thead>
+<tr>
+<th>Rule ID</th>
+<th>Validator</th>
+<th>Severity</th>
+<th>Scope</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>L005</td>
+<td>OPA</td>
+<td>low</td>
+<td>task</td>
+<td>Community collection module detected; use certified or validated collections.</td>
+</tr>
+<tr>
+<td>L007</td>
+<td>OPA</td>
+<td>low</td>
+<td>task</td>
+<td>Prefer command when no shell features needed.</td>
+</tr>
+<tr>
+<td>L008</td>
+<td>OPA</td>
+<td>low</td>
+<td>task</td>
+<td>Use delegate_to: localhost instead of local_action.</td>
+</tr>
+<tr>
+<td>L009</td>
+<td>OPA</td>
+<td>medium</td>
+<td>task</td>
+<td>Avoid comparison to empty string in when.</td>
+</tr>
+<tr>
+<td>L010</td>
+<td>OPA</td>
+<td>medium</td>
+<td>task</td>
+<td>Use failed_when or register instead of ignore_errors.</td>
+</tr>
+<tr>
+<td>L011</td>
+<td>OPA</td>
+<td>low</td>
+<td>task</td>
+<td>Avoid literal true/false in when.</td>
+</tr>
+<tr>
+<td>L012</td>
+<td>OPA</td>
+<td>low</td>
+<td>task</td>
+<td>Avoid state=latest; pin package versions.</td>
+</tr>
+<tr>
+<td>L013</td>
+<td>OPA</td>
+<td>medium</td>
+<td>task</td>
+<td>command/shell/raw need changed_when or creates/removes.</td>
+</tr>
+<tr>
+<td>L015</td>
+<td>OPA</td>
+<td>low</td>
+<td>task</td>
+<td>Avoid Jinja in when; use variables.</td>
+</tr>
+<tr>
+<td>L018</td>
+<td>OPA</td>
+<td>high</td>
+<td>play</td>
+<td>become_user should have corresponding become.</td>
+</tr>
+<tr>
+<td>L020</td>
+<td>OPA</td>
+<td>high</td>
+<td>task</td>
+<td>mode should be string with leading zero.</td>
+</tr>
+<tr>
+<td>L021</td>
+<td>OPA</td>
+<td>low</td>
+<td>task</td>
+<td>Set mode explicitly for file/copy/template.</td>
+</tr>
+<tr>
+<td>L022</td>
+<td>OPA</td>
+<td>low</td>
+<td>task</td>
+<td>Shell with pipe should set set -o pipefail.</td>
+</tr>
+<tr>
+<td>L025</td>
+<td>OPA</td>
+<td>low</td>
+<td>task</td>
+<td>Task/play name should start with uppercase.</td>
+</tr>
+<tr>
+<td>L026</td>
+<td>Native</td>
+<td>low</td>
+<td>task</td>
+<td>Tasks should use FQCN for modules.</td>
+</tr>
+<tr>
+<td>L043</td>
+<td>Native</td>
+<td>low</td>
+<td>task</td>
+<td>Bare variable in with_* loop directive; use {{ var }}.</td>
+</tr>
+<tr>
+<td>L046</td>
+<td>Native</td>
+<td>low</td>
+<td>task</td>
+<td>Avoid raw/command/shell without args key.</td>
+</tr>
+<tr>
+<td>L047</td>
+<td>Native</td>
+<td>high</td>
+<td>task</td>
+<td>Set no_log for password-like parameters.</td>
+</tr>
+<tr>
+<td>L084</td>
+<td>Native</td>
+<td>low</td>
+<td>task</td>
+<td>Task names in included sub-task files should use a prefix.</td>
+</tr>
+<tr>
+<td>M001</td>
+<td>Ansible</td>
+<td>high</td>
+<td>task</td>
+<td>FQCN resolution — module resolved to a different canonical name.</td>
+</tr>
+<tr>
+<td>M002</td>
+<td>Ansible</td>
+<td>high</td>
+<td>task</td>
+<td>Deprecated module — module has deprecation metadata.</td>
+</tr>
+<tr>
+<td>M003</td>
+<td>Ansible</td>
+<td>high</td>
+<td>task</td>
+<td>Module redirect — module name was redirected to a new FQCN.</td>
+</tr>
+<tr>
+<td>M004</td>
+<td>Ansible</td>
+<td>error</td>
+<td>task</td>
+<td>Removed module — tombstoned module that raises AnsiblePluginRemovedError.</td>
+</tr>
+<tr>
+<td>M006</td>
+<td>OPA</td>
+<td>high</td>
+<td>task</td>
+<td>become with ignore_errors will not catch timeout in 2.19+.</td>
+</tr>
+<tr>
+<td>M008</td>
+<td>OPA</td>
+<td>high</td>
+<td>task</td>
+<td>Bare include is removed in 2.19+; use include_tasks or import_tasks.</td>
+</tr>
+<tr>
+<td>M009</td>
+<td>OPA</td>
+<td>high</td>
+<td>task</td>
+<td>with_* loops are deprecated; use loop instead.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="tier-2-ai-70-rules">Tier 2 — AI (70 rules)</h2>
+<h3 id="could-move-to-tier-1-auto">Could move to Tier 1 auto</h3>
+<table>
+<thead>
+<tr>
+<th>Rule ID</th>
+<th>Severity</th>
+<th>Scope</th>
+<th>Proposed transform</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>L024</td>
+<td>low</td>
+<td>task</td>
+<td>Add generated task name</td>
+</tr>
+<tr>
+<td>L049</td>
+<td>low</td>
+<td>task</td>
+<td>Rename loop var to item_ prefix</td>
+</tr>
+<tr>
+<td>L050</td>
+<td>low</td>
+<td>task</td>
+<td>Rename variable to lowercase_underscore</td>
+</tr>
+<tr>
+<td>L051</td>
+<td>low</td>
+<td>task</td>
+<td>Normalize Jinja spacing</td>
+</tr>
+<tr>
+<td>L061</td>
+<td>low</td>
+<td>task</td>
+<td>Normalize yes/no/True/False to true/false</td>
+</tr>
+<tr>
+<td>L062</td>
+<td>low</td>
+<td>task</td>
+<td>Convert key=value to YAML mapping style</td>
+</tr>
+<tr>
+<td>L063</td>
+<td>low</td>
+<td>block</td>
+<td>Add block name</td>
+</tr>
+<tr>
+<td>L064</td>
+<td>low</td>
+<td>task</td>
+<td>Replace meta end_play with end_host</td>
+</tr>
+<tr>
+<td>L076</td>
+<td>low</td>
+<td>task</td>
+<td>Rewrite ansible_* to ansible_facts[]</td>
+</tr>
+<tr>
+<td>L078</td>
+<td>low</td>
+<td>task</td>
+<td>Convert dot to bracket notation in Jinja</td>
+</tr>
+<tr>
+<td>L091</td>
+<td>low</td>
+<td>task</td>
+<td>Add | bool filter to bare when vars</td>
+</tr>
+<tr>
+<td>L092</td>
+<td>low</td>
+<td>task</td>
+<td>Remove loop var from task name</td>
+</tr>
+<tr>
+<td>L110</td>
+<td>high</td>
+<td>task</td>
+<td>Add no_log to debug task</td>
+</tr>
+<tr>
+<td>M014</td>
+<td>medium</td>
+<td>task</td>
+<td>Rewrite ansible_* facts to ansible_facts bracket notation</td>
+</tr>
+<tr>
+<td>M015</td>
+<td>medium</td>
+<td>task</td>
+<td>Replace play_hosts with ansible_play_batch</td>
+</tr>
+<tr>
+<td>M016</td>
+<td>high</td>
+<td>task</td>
+<td>Remove empty when: or add explicit condition</td>
+</tr>
+<tr>
+<td>M017</td>
+<td>high</td>
+<td>task</td>
+<td>Convert action mapping to module key</td>
+</tr>
+<tr>
+<td>M018</td>
+<td>high</td>
+<td>task</td>
+<td>Replace paramiko connection with ssh</td>
+</tr>
+<tr>
+<td>M019</td>
+<td>low</td>
+<td>task</td>
+<td>Remove !!omap/!!pairs YAML tags</td>
+</tr>
+<tr>
+<td>M020</td>
+<td>low</td>
+<td>task</td>
+<td>Replace !vault-encrypted with !vault</td>
+</tr>
+<tr>
+<td>M021</td>
+<td>high</td>
+<td>task</td>
+<td>Remove empty args: key</td>
+</tr>
+<tr>
+<td>M023</td>
+<td>high</td>
+<td>task</td>
+<td>Convert yes/no strings to true/false for follow_redirects</td>
+</tr>
+<tr>
+<td>M024</td>
+<td>high</td>
+<td>task</td>
+<td>Wrap ignore_files string in list</td>
+</tr>
+<tr>
+<td>M026</td>
+<td>medium</td>
+<td>task</td>
+<td>Rename invalid inventory var names</td>
+</tr>
+<tr>
+<td>M027</td>
+<td>low</td>
+<td>task</td>
+<td>Merge inline k=v into args mapping</td>
+</tr>
+</tbody>
+</table>
+<h3 id="should-stay-ai">Should stay AI</h3>
+<table>
+<thead>
+<tr>
+<th>Rule ID</th>
+<th>Severity</th>
+<th>Scope</th>
+<th>Reason</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A001</td>
+<td>medium</td>
+<td>task</td>
+<td>Task/block scope — AI can propose fix (Tier 2)</td>
+</tr>
+<tr>
+<td>A002</td>
+<td>high</td>
+<td>task</td>
+<td>Task/block scope — AI can propose fix (Tier 2)</td>
+</tr>
+<tr>
+<td>L004</td>
+<td>high</td>
+<td>task</td>
+<td>Task/block scope — AI can propose fix (Tier 2)</td>
+</tr>
+<tr>
+<td>L014</td>
+<td>low</td>
+<td>task</td>
+<td>Task/block scope — AI can propose fix (Tier 2)</td>
+</tr>
+<tr>
+<td>L017</td>
+<td>low</td>
+<td>task</td>
+<td>Task/block scope — AI can propose fix (Tier 2)</td>
+</tr>
+<tr>
+<td>L031</td>
+<td>high</td>
+<td>task</td>
+<td>Task/block scope — AI can propose fix (Tier 2)</td>
+</tr>
+<tr>
+<td>L032</td>
+<td>low</td>
+<td>task</td>
+<td>Task/block scope — AI can propose fix (Tier 2)</td>
+</tr>
+<tr>
+<td>L033</td>
+<td>low</td>
+<td>task</td>
+<td>Task/block scope — AI can propose fix (Tier 2)</td>
+</tr>
+<tr>
+<td>L035</td>
+<td>low</td>
+<td>task</td>
+<td>Task/block scope — AI can propose fix (Tier 2)</td>
+</tr>
+<tr>
+<td>L036</td>
+<td>low</td>
+<td>task</td>
+<td>Task/block scope — AI can propose fix (Tier 2)</td>
+</tr>
+<tr>
+<td>L037</td>
+<td>medium</td>
+<td>task</td>
+<td>Task/block scope — AI can propose fix (Tier 2)</td>
+</tr>
+<tr>
+<td>L039</td>
+<td>medium</td>
+<td>task</td>
+<td>Task/block scope — AI can propose fix (Tier 2)</td>
+</tr>
+<tr>
+<td>L041</td>
+<td>low</td>
+<td>task</td>
+<td>Task/block scope — AI can propose fix (Tier 2)</td>
+</tr>
+<tr>
+<td>L044</td>
+<td>low</td>
+<td>task</td>
+<td>Task/block scope — AI can propose fix (Tier 2)</td>
+</tr>
+<tr>
+<td>L045</td>
+<td>low</td>
+<td>task</td>
+<td>Task/block scope — AI can propose fix (Tier 2)</td>
+</tr>
+<tr>
+<td>L048</td>
+<td>low</td>
+<td>task</td>
+<td>Task/block scope — AI can propose fix (Tier 2)</td>
+</tr>
+<tr>
+<td>L058</td>
+<td>error</td>
+<td>task</td>
+<td>Task/block scope — AI can propose fix (Tier 2)</td>
+</tr>
+<tr>
+<td>L059</td>
+<td>error</td>
+<td>task</td>
+<td>Task/block scope — AI can propose fix (Tier 2)</td>
+</tr>
+<tr>
+<td>L082</td>
+<td>low</td>
+<td>task</td>
+<td>Task/block scope — AI can propose fix (Tier 2)</td>
+</tr>
+<tr>
+<td>L083</td>
+<td>low</td>
+<td>task</td>
+<td>Task/block scope — AI can propose fix (Tier 2)</td>
+</tr>
+<tr>
+<td>L085</td>
+<td>low</td>
+<td>task</td>
+<td>Task/block scope — AI can propose fix (Tier 2)</td>
+</tr>
+<tr>
+<td>L093</td>
+<td>low</td>
+<td>task</td>
+<td>Task/block scope — AI can propose fix (Tier 2)</td>
+</tr>
+<tr>
+<td>L094</td>
+<td>low</td>
+<td>task</td>
+<td>Task/block scope — AI can propose fix (Tier 2)</td>
+</tr>
+<tr>
+<td>L106</td>
+<td>medium</td>
+<td>task</td>
+<td>Task/block scope — AI can propose fix (Tier 2)</td>
+</tr>
+<tr>
+<td>L112</td>
+<td>low</td>
+<td>task</td>
+<td>Task/block scope — AI can propose fix (Tier 2)</td>
+</tr>
+<tr>
+<td>M005</td>
+<td>high</td>
+<td>task</td>
+<td>Task/block scope — AI can propose fix (Tier 2)</td>
+</tr>
+<tr>
+<td>M022</td>
+<td>medium</td>
+<td>task</td>
+<td>Task/block scope — AI can propose fix (Tier 2)</td>
+</tr>
+<tr>
+<td>M028</td>
+<td>high</td>
+<td>task</td>
+<td>Task/block scope — AI can propose fix (Tier 2)</td>
+</tr>
+<tr>
+<td>M030</td>
+<td>medium</td>
+<td>task</td>
+<td>Task/block scope — AI can propose fix (Tier 2)</td>
+</tr>
+<tr>
+<td>M031</td>
+<td>medium</td>
+<td>task</td>
+<td>Task/block scope — AI can propose fix (Tier 2)</td>
+</tr>
+<tr>
+<td>P001</td>
+<td>error</td>
+<td>task</td>
+<td>Task/block scope — AI can propose fix (Tier 2)</td>
+</tr>
+<tr>
+<td>P002</td>
+<td>error</td>
+<td>task</td>
+<td>Task/block scope — AI can propose fix (Tier 2)</td>
+</tr>
+<tr>
+<td>P003</td>
+<td>error</td>
+<td>task</td>
+<td>Task/block scope — AI can propose fix (Tier 2)</td>
+</tr>
+<tr>
+<td>P004</td>
+<td>error</td>
+<td>task</td>
+<td>Task/block scope — AI can propose fix (Tier 2)</td>
+</tr>
+<tr>
+<td>R101</td>
+<td>medium</td>
+<td>task</td>
+<td>Task/block scope — AI can propose fix (Tier 2)</td>
+</tr>
+<tr>
+<td>R103</td>
+<td>medium</td>
+<td>task</td>
+<td>Task/block scope — AI can propose fix (Tier 2)</td>
+</tr>
+<tr>
+<td>R104</td>
+<td>medium</td>
+<td>task</td>
+<td>Task/block scope — AI can propose fix (Tier 2)</td>
+</tr>
+<tr>
+<td>R105</td>
+<td>medium</td>
+<td>task</td>
+<td>Task/block scope — AI can propose fix (Tier 2)</td>
+</tr>
+<tr>
+<td>R106</td>
+<td>medium</td>
+<td>task</td>
+<td>Task/block scope — AI can propose fix (Tier 2)</td>
+</tr>
+<tr>
+<td>R107</td>
+<td>medium</td>
+<td>task</td>
+<td>Task/block scope — AI can propose fix (Tier 2)</td>
+</tr>
+<tr>
+<td>R109</td>
+<td>medium</td>
+<td>task</td>
+<td>Task/block scope — AI can propose fix (Tier 2)</td>
+</tr>
+<tr>
+<td>R113</td>
+<td>medium</td>
+<td>task</td>
+<td>Task/block scope — AI can propose fix (Tier 2)</td>
+</tr>
+<tr>
+<td>R114</td>
+<td>medium</td>
+<td>task</td>
+<td>Task/block scope — AI can propose fix (Tier 2)</td>
+</tr>
+<tr>
+<td>R115</td>
+<td>medium</td>
+<td>task</td>
+<td>Task/block scope — AI can propose fix (Tier 2)</td>
+</tr>
+<tr>
+<td>SEC:*</td>
+<td>critical</td>
+<td>task</td>
+<td>Task/block scope — AI can propose fix (Tier 2)</td>
+</tr>
+</tbody>
+</table>
+<h2 id="tier-3-manual-71-rules">Tier 3 — Manual (71 rules)</h2>
+<table>
+<thead>
+<tr>
+<th>Rule ID</th>
+<th>Validator</th>
+<th>Severity</th>
+<th>Scope</th>
+<th>Auto candidate?</th>
+<th>Reason</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>L003</td>
+<td>OPA</td>
+<td>low</td>
+<td>play</td>
+<td>Add play name</td>
+<td>Scope 'play' — play/role/collection not AI-proposable</td>
+</tr>
+<tr>
+<td>L006</td>
+<td>OPA</td>
+<td>low</td>
+<td>task</td>
+<td>—</td>
+<td>Project-level context required (cross-file or data-flow consumers)</td>
+</tr>
+<tr>
+<td>L016</td>
+<td>OPA</td>
+<td>info</td>
+<td>task</td>
+<td>—</td>
+<td>Info severity — informational, no auto-fix</td>
+</tr>
+<tr>
+<td>L019</td>
+<td>OPA</td>
+<td>low</td>
+<td>playbook</td>
+<td>—</td>
+<td>Scope 'playbook' — play/role/collection not AI-proposable</td>
+</tr>
+<tr>
+<td>L023</td>
+<td>OPA</td>
+<td>info</td>
+<td>play</td>
+<td>—</td>
+<td>Info severity — informational, no auto-fix</td>
+</tr>
+<tr>
+<td>L027</td>
+<td>Native</td>
+<td>low</td>
+<td>role</td>
+<td>—</td>
+<td>Scope 'role' — play/role/collection not AI-proposable</td>
+</tr>
+<tr>
+<td>L034</td>
+<td>Native</td>
+<td>low</td>
+<td>inventory</td>
+<td>—</td>
+<td>Scope 'inventory' — play/role/collection not AI-proposable</td>
+</tr>
+<tr>
+<td>L038</td>
+<td>Native</td>
+<td>medium</td>
+<td>role</td>
+<td>—</td>
+<td>Scope 'role' — play/role/collection not AI-proposable</td>
+</tr>
+<tr>
+<td>L040</td>
+<td>Native</td>
+<td>info</td>
+<td>playbook</td>
+<td>Replace tabs with spaces</td>
+<td>Info severity — informational, no auto-fix</td>
+</tr>
+<tr>
+<td>L042</td>
+<td>Native</td>
+<td>info</td>
+<td>play</td>
+<td>—</td>
+<td>Info severity — informational, no auto-fix</td>
+</tr>
+<tr>
+<td>L052</td>
+<td>Native</td>
+<td>low</td>
+<td>role</td>
+<td>—</td>
+<td>Scope 'role' — play/role/collection not AI-proposable</td>
+</tr>
+<tr>
+<td>L053</td>
+<td>Native</td>
+<td>low</td>
+<td>role</td>
+<td>—</td>
+<td>Scope 'role' — play/role/collection not AI-proposable</td>
+</tr>
+<tr>
+<td>L054</td>
+<td>Native</td>
+<td>low</td>
+<td>role</td>
+<td>—</td>
+<td>Scope 'role' — play/role/collection not AI-proposable</td>
+</tr>
+<tr>
+<td>L055</td>
+<td>Native</td>
+<td>low</td>
+<td>role</td>
+<td>—</td>
+<td>Scope 'role' — play/role/collection not AI-proposable</td>
+</tr>
+<tr>
+<td>L056</td>
+<td>Native</td>
+<td>info</td>
+<td>playbook</td>
+<td>—</td>
+<td>Info severity — informational, no auto-fix</td>
+</tr>
+<tr>
+<td>L057</td>
+<td>Ansible</td>
+<td>error</td>
+<td>playbook</td>
+<td>—</td>
+<td>Scope 'playbook' — play/role/collection not AI-proposable</td>
+</tr>
+<tr>
+<td>L060</td>
+<td>Native</td>
+<td>info</td>
+<td>playbook</td>
+<td>Wrap long lines</td>
+<td>Info severity — informational, no auto-fix</td>
+</tr>
+<tr>
+<td>L065</td>
+<td>OPA</td>
+<td>low</td>
+<td>play</td>
+<td>Remove Jinja from play name</td>
+<td>Scope 'play' — play/role/collection not AI-proposable</td>
+</tr>
+<tr>
+<td>L066</td>
+<td>OPA</td>
+<td>low</td>
+<td>play</td>
+<td>—</td>
+<td>Scope 'play' — play/role/collection not AI-proposable</td>
+</tr>
+<tr>
+<td>L067</td>
+<td>OPA</td>
+<td>info</td>
+<td>task</td>
+<td>Add verbosity to debug task</td>
+<td>Info severity — informational, no auto-fix</td>
+</tr>
+<tr>
+<td>L068</td>
+<td>OPA</td>
+<td>info</td>
+<td>task</td>
+<td>—</td>
+<td>Info severity — informational, no auto-fix</td>
+</tr>
+<tr>
+<td>L069</td>
+<td>OPA</td>
+<td>info</td>
+<td>task</td>
+<td>—</td>
+<td>Info severity — informational, no auto-fix</td>
+</tr>
+<tr>
+<td>L070</td>
+<td>OPA</td>
+<td>info</td>
+<td>task</td>
+<td>Move Jinja to end of task name</td>
+<td>Info severity — informational, no auto-fix</td>
+</tr>
+<tr>
+<td>L071</td>
+<td>OPA</td>
+<td>info</td>
+<td>task</td>
+<td>—</td>
+<td>Info severity — informational, no auto-fix</td>
+</tr>
+<tr>
+<td>L072</td>
+<td>OPA</td>
+<td>info</td>
+<td>task</td>
+<td>Add backup: true</td>
+<td>Info severity — informational, no auto-fix</td>
+</tr>
+<tr>
+<td>L073</td>
+<td>Native</td>
+<td>low</td>
+<td>playbook</td>
+<td>Fix YAML indentation to 2 spaces</td>
+<td>Scope 'playbook' — play/role/collection not AI-proposable</td>
+</tr>
+<tr>
+<td>L074</td>
+<td>Native</td>
+<td>low</td>
+<td>role</td>
+<td>—</td>
+<td>Scope 'role' — play/role/collection not AI-proposable</td>
+</tr>
+<tr>
+<td>L077</td>
+<td>Native</td>
+<td>low</td>
+<td>role</td>
+<td>—</td>
+<td>Scope 'role' — play/role/collection not AI-proposable</td>
+</tr>
+<tr>
+<td>L079</td>
+<td>Native</td>
+<td>low</td>
+<td>role</td>
+<td>—</td>
+<td>Scope 'role' — play/role/collection not AI-proposable</td>
+</tr>
+<tr>
+<td>L080</td>
+<td>Native</td>
+<td>low</td>
+<td>task</td>
+<td>Prefix internal vars with underscore</td>
+<td>Project-level context required (cross-file or data-flow consumers)</td>
+</tr>
+<tr>
+<td>L081</td>
+<td>Native</td>
+<td>low</td>
+<td>playbook</td>
+<td>—</td>
+<td>Scope 'playbook' — play/role/collection not AI-proposable</td>
+</tr>
+<tr>
+<td>L086</td>
+<td>Native</td>
+<td>low</td>
+<td>play</td>
+<td>—</td>
+<td>Scope 'play' — play/role/collection not AI-proposable</td>
+</tr>
+<tr>
+<td>L087</td>
+<td>Native</td>
+<td>low</td>
+<td>collection</td>
+<td>—</td>
+<td>Scope 'collection' — play/role/collection not AI-proposable</td>
+</tr>
+<tr>
+<td>L088</td>
+<td>Native</td>
+<td>low</td>
+<td>collection</td>
+<td>—</td>
+<td>Scope 'collection' — play/role/collection not AI-proposable</td>
+</tr>
+<tr>
+<td>L089</td>
+<td>Native</td>
+<td>low</td>
+<td>collection</td>
+<td>—</td>
+<td>Scope 'collection' — play/role/collection not AI-proposable</td>
+</tr>
+<tr>
+<td>L090</td>
+<td>Native</td>
+<td>low</td>
+<td>collection</td>
+<td>—</td>
+<td>Scope 'collection' — play/role/collection not AI-proposable</td>
+</tr>
+<tr>
+<td>L095</td>
+<td>Native</td>
+<td>error</td>
+<td>playbook</td>
+<td>—</td>
+<td>Scope 'playbook' — play/role/collection not AI-proposable</td>
+</tr>
+<tr>
+<td>L096</td>
+<td>Native</td>
+<td>high</td>
+<td>collection</td>
+<td>—</td>
+<td>Scope 'collection' — play/role/collection not AI-proposable</td>
+</tr>
+<tr>
+<td>L097</td>
+<td>Native</td>
+<td>low</td>
+<td>playbook</td>
+<td>—</td>
+<td>Scope 'playbook' — play/role/collection not AI-proposable</td>
+</tr>
+<tr>
+<td>L098</td>
+<td>Native</td>
+<td>error</td>
+<td>playbook</td>
+<td>—</td>
+<td>Scope 'playbook' — play/role/collection not AI-proposable</td>
+</tr>
+<tr>
+<td>L099</td>
+<td>Native</td>
+<td>info</td>
+<td>playbook</td>
+<td>—</td>
+<td>Info severity — informational, no auto-fix</td>
+</tr>
+<tr>
+<td>L100</td>
+<td>Native</td>
+<td>medium</td>
+<td>playbook</td>
+<td>—</td>
+<td>Scope 'playbook' — play/role/collection not AI-proposable</td>
+</tr>
+<tr>
+<td>L101</td>
+<td>Native</td>
+<td>medium</td>
+<td>playbook</td>
+<td>—</td>
+<td>Scope 'playbook' — play/role/collection not AI-proposable</td>
+</tr>
+<tr>
+<td>L102</td>
+<td>Native</td>
+<td>medium</td>
+<td>playbook</td>
+<td>—</td>
+<td>Scope 'playbook' — play/role/collection not AI-proposable</td>
+</tr>
+<tr>
+<td>L103</td>
+<td>Native</td>
+<td>low</td>
+<td>collection</td>
+<td>—</td>
+<td>Scope 'collection' — play/role/collection not AI-proposable</td>
+</tr>
+<tr>
+<td>L104</td>
+<td>Native</td>
+<td>low</td>
+<td>collection</td>
+<td>—</td>
+<td>Scope 'collection' — play/role/collection not AI-proposable</td>
+</tr>
+<tr>
+<td>L105</td>
+<td>Native</td>
+<td>low</td>
+<td>collection</td>
+<td>—</td>
+<td>Scope 'collection' — play/role/collection not AI-proposable</td>
+</tr>
+<tr>
+<td>L111</td>
+<td>Native</td>
+<td>low</td>
+<td>inventory</td>
+<td>—</td>
+<td>Scope 'inventory' — play/role/collection not AI-proposable</td>
+</tr>
+<tr>
+<td>L113</td>
+<td>Native</td>
+<td>low</td>
+<td>role</td>
+<td>—</td>
+<td>Scope 'role' — play/role/collection not AI-proposable</td>
+</tr>
+<tr>
+<td>L114</td>
+<td>Native</td>
+<td>low</td>
+<td>collection</td>
+<td>—</td>
+<td>Scope 'collection' — play/role/collection not AI-proposable</td>
+</tr>
+<tr>
+<td>L115</td>
+<td>Native</td>
+<td>medium</td>
+<td>collection</td>
+<td>—</td>
+<td>Scope 'collection' — play/role/collection not AI-proposable</td>
+</tr>
+<tr>
+<td>L116</td>
+<td>Native</td>
+<td>medium</td>
+<td>collection</td>
+<td>—</td>
+<td>Scope 'collection' — play/role/collection not AI-proposable</td>
+</tr>
+<tr>
+<td>L117</td>
+<td>Native</td>
+<td>medium</td>
+<td>collection</td>
+<td>—</td>
+<td>Scope 'collection' — play/role/collection not AI-proposable</td>
+</tr>
+<tr>
+<td>L118</td>
+<td>Native</td>
+<td>medium</td>
+<td>collection</td>
+<td>—</td>
+<td>Scope 'collection' — play/role/collection not AI-proposable</td>
+</tr>
+<tr>
+<td>L119</td>
+<td>Native</td>
+<td>medium</td>
+<td>collection</td>
+<td>—</td>
+<td>Scope 'collection' — play/role/collection not AI-proposable</td>
+</tr>
+<tr>
+<td>M010</td>
+<td>Native</td>
+<td>high</td>
+<td>play</td>
+<td>—</td>
+<td>Scope 'play' — play/role/collection not AI-proposable</td>
+</tr>
+<tr>
+<td>M011</td>
+<td>OPA</td>
+<td>high</td>
+<td>collection</td>
+<td>—</td>
+<td>Scope 'collection' — play/role/collection not AI-proposable</td>
+</tr>
+<tr>
+<td>M025</td>
+<td>OPA</td>
+<td>high</td>
+<td>play</td>
+<td>—</td>
+<td>Scope 'play' — play/role/collection not AI-proposable</td>
+</tr>
+<tr>
+<td>M029</td>
+<td>Native</td>
+<td>medium</td>
+<td>playbook</td>
+<td>—</td>
+<td>Scope 'playbook' — play/role/collection not AI-proposable</td>
+</tr>
+<tr>
+<td>M040</td>
+<td>Native</td>
+<td>high</td>
+<td>inventory</td>
+<td>—</td>
+<td>Scope 'inventory' — play/role/collection not AI-proposable</td>
+</tr>
+<tr>
+<td>M047</td>
+<td>Native</td>
+<td>medium</td>
+<td>inventory</td>
+<td>—</td>
+<td>Scope 'inventory' — play/role/collection not AI-proposable</td>
+</tr>
+<tr>
+<td>M048</td>
+<td>Ansible</td>
+<td>low</td>
+<td>task</td>
+<td>—</td>
+<td>Resolver target or module equivalence requires human review</td>
+</tr>
+<tr>
+<td>R108</td>
+<td>Native</td>
+<td>medium</td>
+<td>play</td>
+<td>—</td>
+<td>Scope 'play' — play/role/collection not AI-proposable</td>
+</tr>
+<tr>
+<td>R111</td>
+<td>Native</td>
+<td>medium</td>
+<td>task</td>
+<td>—</td>
+<td>Project-level context required (cross-file or data-flow consumers)</td>
+</tr>
+<tr>
+<td>R112</td>
+<td>Native</td>
+<td>medium</td>
+<td>task</td>
+<td>—</td>
+<td>Project-level context required (cross-file or data-flow consumers)</td>
+</tr>
+<tr>
+<td>R117</td>
+<td>Native</td>
+<td>info</td>
+<td>role</td>
+<td>—</td>
+<td>Info severity — informational, no auto-fix</td>
+</tr>
+<tr>
+<td>R118</td>
+<td>OPA</td>
+<td>info</td>
+<td>task</td>
+<td>—</td>
+<td>Info severity — informational, no auto-fix</td>
+</tr>
+<tr>
+<td>R401</td>
+<td>Native</td>
+<td>info</td>
+<td>playbook</td>
+<td>—</td>
+<td>Info severity — informational, no auto-fix</td>
+</tr>
+<tr>
+<td>R402</td>
+<td>Native</td>
+<td>info</td>
+<td>play</td>
+<td>—</td>
+<td>Info severity — informational, no auto-fix</td>
+</tr>
+<tr>
+<td>R404</td>
+<td>Native</td>
+<td>info</td>
+<td>task</td>
+<td>—</td>
+<td>Info severity — informational, no auto-fix</td>
+</tr>
+<tr>
+<td>R501</td>
+<td>Native</td>
+<td>info</td>
+<td>collection</td>
+<td>—</td>
+<td>Info severity — informational, no auto-fix</td>
+</tr>
+</tbody>
+</table>
+              
+            </div>
+          </div><footer>
+    <div class="rst-footer-buttons" role="navigation" aria-label="Footer Navigation">
+        <a href="../RULE_DOC_FORMAT/" class="btn btn-neutral float-left" title="Rule Doc Format"><span class="icon icon-circle-arrow-left"></span> Previous</a>
+        <a href="../APME_ANSIBLE_LINT_ARI_REVIEW/" class="btn btn-neutral float-right" title="ansible-lint / ARI Review">Next <span class="icon icon-circle-arrow-right"></span></a>
+    </div>
+
+  <hr/>
+
+  <div role="contentinfo">
+    <!-- Copyright etc -->
+  </div>
+
+  Built with <a href="https://www.mkdocs.org/">MkDocs</a> using a <a href="https://github.com/readthedocs/sphinx_rtd_theme">theme</a> provided by <a href="https://readthedocs.org">Read the Docs</a>.
+</footer>
+          
+        </div>
+      </div>
+
+    </section>
+
+  </div>
+
+  <div class="rst-versions" role="note" aria-label="Versions">
+  <span class="rst-current-version" data-toggle="rst-current-version">
+    
+        <span>
+          <a href="https://github.com/ansible/apme" class="fa fa-code-fork" style="color: #fcfcfc"> ansible/apme</a>
+        </span>
+    
+    
+      <span><a href="../RULE_DOC_FORMAT/" style="color: #fcfcfc">&laquo; Previous</a></span>
+    
+    
+      <span><a href="../APME_ANSIBLE_LINT_ARI_REVIEW/" style="color: #fcfcfc">Next &raquo;</a></span>
+    
+  </span>
+</div>
+    <script src="../../../js/jquery-3.6.0.min.js"></script>
+    <script>var base_url = "../../..";</script>
+    <script src="../../../js/theme_extra.js"></script>
+    <script src="../../../js/theme.js"></script>
+      <script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.3/dist/mermaid.min.js"></script>
+      <script src="../../../js/mermaid-init.js"></script>
+      <script src="../../../search/main.js"></script>
+    <script>
+        jQuery(function () {
+            SphinxRtdTheme.Navigation.enable(true);
+        });
+    </script>
+
+</body>
+</html>

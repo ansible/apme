@@ -5,235 +5,247 @@
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/api/</loc>
+         <loc>https://ansible.github.io/apme/docs/admin/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/architecture/</loc>
+         <loc>https://ansible.github.io/apme/docs/admin/ABBENAY_AI/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/architecture/00-overview/</loc>
+         <loc>https://ansible.github.io/apme/docs/admin/DEPLOYMENT/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/architecture/01-initialization-and-ingestion/</loc>
+         <loc>https://ansible.github.io/apme/docs/admin/PODMAN_OPA_ISSUES/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/architecture/02-session-management/</loc>
+         <loc>https://ansible.github.io/apme/docs/admin/SAFE_GIT_FETCH/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/architecture/03-formatting/</loc>
+         <loc>https://ansible.github.io/apme/docs/contributor/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/architecture/04-parse-and-graph/</loc>
+         <loc>https://ansible.github.io/apme/docs/contributor/DEVELOPMENT/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/architecture/05-collection-resolution/</loc>
+         <loc>https://ansible.github.io/apme/docs/contributor/TESTING/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/architecture/06-validator-fanout/</loc>
+         <loc>https://ansible.github.io/apme/docs/contributor/architecture/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/architecture/07-tier1-remediation/</loc>
+         <loc>https://ansible.github.io/apme/docs/contributor/architecture/00-overview/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/architecture/08-ai-remediation/</loc>
+         <loc>https://ansible.github.io/apme/docs/contributor/architecture/01-initialization-and-ingestion/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/architecture/09-post-ai-deterministic/</loc>
+         <loc>https://ansible.github.io/apme/docs/contributor/architecture/02-session-management/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/architecture/10-human-approval/</loc>
+         <loc>https://ansible.github.io/apme/docs/contributor/architecture/03-formatting/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/architecture/11-result-assembly/</loc>
+         <loc>https://ansible.github.io/apme/docs/contributor/architecture/04-parse-and-graph/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/architecture/12-output-and-presentation/</loc>
+         <loc>https://ansible.github.io/apme/docs/contributor/architecture/05-collection-resolution/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/architecture/13-gateway-and-persistence/</loc>
+         <loc>https://ansible.github.io/apme/docs/contributor/architecture/06-validator-fanout/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/architecture/14-ui-integration/</loc>
+         <loc>https://ansible.github.io/apme/docs/contributor/architecture/07-tier1-remediation/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/architecture/15-concurrency-model/</loc>
+         <loc>https://ansible.github.io/apme/docs/contributor/architecture/08-ai-remediation/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/architecture/16-diagnostics/</loc>
+         <loc>https://ansible.github.io/apme/docs/contributor/architecture/09-post-ai-deterministic/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/architecture/17-scaling-and-deployment/</loc>
+         <loc>https://ansible.github.io/apme/docs/contributor/architecture/10-human-approval/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/architecture/18-shared-ui-workflow-and-hosts/</loc>
+         <loc>https://ansible.github.io/apme/docs/contributor/architecture/11-result-assembly/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/archive/</loc>
+         <loc>https://ansible.github.io/apme/docs/contributor/architecture/12-output-and-presentation/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/archive/ANSIBLE_CORE_MIGRATION/</loc>
+         <loc>https://ansible.github.io/apme/docs/contributor/architecture/13-gateway-and-persistence/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/archive/ARCHITECTURE/</loc>
+         <loc>https://ansible.github.io/apme/docs/contributor/architecture/14-ui-integration/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/archive/DATA_FLOW/</loc>
+         <loc>https://ansible.github.io/apme/docs/contributor/architecture/15-concurrency-model/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/archive/DESIGN_DASHBOARD/</loc>
+         <loc>https://ansible.github.io/apme/docs/contributor/architecture/16-diagnostics/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/archive/RESEARCH_REVIEW/</loc>
+         <loc>https://ansible.github.io/apme/docs/contributor/architecture/17-scaling-and-deployment/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/archive/research/</loc>
+         <loc>https://ansible.github.io/apme/docs/contributor/architecture/18-shared-ui-workflow-and-hosts/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/archive/mockups/</loc>
+         <loc>https://ansible.github.io/apme/docs/contributor/archive/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/design/</loc>
+         <loc>https://ansible.github.io/apme/docs/contributor/archive/ANSIBLE_CORE_MIGRATION/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/design/DESIGN_AI_ESCALATION/</loc>
+         <loc>https://ansible.github.io/apme/docs/contributor/archive/ARCHITECTURE/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/design/DESIGN_REMEDIATION/</loc>
+         <loc>https://ansible.github.io/apme/docs/contributor/archive/DATA_FLOW/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/design/DESIGN_VALIDATORS/</loc>
+         <loc>https://ansible.github.io/apme/docs/contributor/archive/DESIGN_DASHBOARD/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/design/THIRD_PARTY_EXTENSIBILITY_OPTIONS/</loc>
+         <loc>https://ansible.github.io/apme/docs/contributor/archive/RESEARCH_REVIEW/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/guides/</loc>
+         <loc>https://ansible.github.io/apme/docs/contributor/archive/research/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/guides/ABBENAY_AI/</loc>
+         <loc>https://ansible.github.io/apme/docs/contributor/archive/mockups/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/guides/CLI/</loc>
+         <loc>https://ansible.github.io/apme/docs/contributor/design/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/guides/DEPLOYMENT/</loc>
+         <loc>https://ansible.github.io/apme/docs/contributor/design/DESIGN_AI_ESCALATION/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/guides/DEVELOPMENT/</loc>
+         <loc>https://ansible.github.io/apme/docs/contributor/design/DESIGN_REMEDIATION/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/guides/GIT_REQUIREMENTS/</loc>
+         <loc>https://ansible.github.io/apme/docs/contributor/design/DESIGN_VALIDATORS/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/guides/MCP_SERVER/</loc>
+         <loc>https://ansible.github.io/apme/docs/contributor/design/THIRD_PARTY_EXTENSIBILITY_OPTIONS/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/guides/MOLECULE/</loc>
+         <loc>https://ansible.github.io/apme/docs/contributor/presentations/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/guides/PODMAN_OPA_ISSUES/</loc>
+         <loc>https://ansible.github.io/apme/docs/contributor/reports/docs-accuracy-audit-2026-12-21/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/guides/PORTAL_DEPENDENCIES/</loc>
+         <loc>https://ansible.github.io/apme/docs/contributor/reports/docs-qa-audit-2026-05-21/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/guides/RULE_CONFIGURATION/</loc>
+         <loc>https://ansible.github.io/apme/docs/contributor/reports/docs-qa-audit-2026-06-10/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/guides/SAFE_GIT_FETCH/</loc>
+         <loc>https://ansible.github.io/apme/docs/contributor/rules/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/guides/TESTING/</loc>
+         <loc>https://ansible.github.io/apme/docs/contributor/rules/ANSIBLELINT_COVERAGE/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/presentations/</loc>
+         <loc>https://ansible.github.io/apme/docs/contributor/rules/APME_ANSIBLE_LINT_ARI_REVIEW/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/reports/docs-accuracy-audit-2026-12-21/</loc>
+         <loc>https://ansible.github.io/apme/docs/contributor/rules/REMEDIATION_TIER_REPORT/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/reports/docs-qa-audit-2026-05-21/</loc>
+         <loc>https://ansible.github.io/apme/docs/contributor/rules/RULE_DOC_FORMAT/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/reports/docs-qa-audit-2026-06-10/</loc>
+         <loc>https://ansible.github.io/apme/docs/user/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/rules/</loc>
+         <loc>https://ansible.github.io/apme/docs/user/CLI/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/rules/ANSIBLELINT_COVERAGE/</loc>
+         <loc>https://ansible.github.io/apme/docs/user/GIT_REQUIREMENTS/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/rules/APME_ANSIBLE_LINT_ARI_REVIEW/</loc>
+         <loc>https://ansible.github.io/apme/docs/user/MCP_SERVER/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/rules/LINT_RULE_MAPPING/</loc>
+         <loc>https://ansible.github.io/apme/docs/user/MOLECULE/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/rules/REMEDIATION_TIER_REPORT/</loc>
+         <loc>https://ansible.github.io/apme/docs/user/PORTAL_DEPENDENCIES/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/rules/RULE_CATALOG/</loc>
+         <loc>https://ansible.github.io/apme/docs/user/RULE_CONFIGURATION/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
     <url>
-         <loc>https://ansible.github.io/apme/docs/rules/RULE_DOC_FORMAT/</loc>
+         <loc>https://ansible.github.io/apme/docs/user/api/</loc>
+         <lastmod>2026-12-22</lastmod>
+    </url>
+    <url>
+         <loc>https://ansible.github.io/apme/docs/user/rules/</loc>
+         <lastmod>2026-12-22</lastmod>
+    </url>
+    <url>
+         <loc>https://ansible.github.io/apme/docs/user/rules/LINT_RULE_MAPPING/</loc>
+         <lastmod>2026-12-22</lastmod>
+    </url>
+    <url>
+         <loc>https://ansible.github.io/apme/docs/user/rules/RULE_CATALOG/</loc>
          <lastmod>2026-12-22</lastmod>
     </url>
 </urlset>

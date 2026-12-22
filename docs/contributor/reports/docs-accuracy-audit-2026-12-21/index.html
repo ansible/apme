@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html class="writer-html5" lang="en" >
+<head>
+    <meta charset="utf-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><link rel="canonical" href="https://ansible.github.io/apme/docs/contributor/reports/docs-accuracy-audit-2026-12-21/" />
+      <link rel="shortcut icon" href="../../../img/favicon.ico" />
+    <title>Docs Accuracy Audit 2026-12-21 - APME — Ansible Policy & Modernization Engine</title>
+    <link rel="stylesheet" href="../../../css/theme.css" />
+    <link rel="stylesheet" href="../../../css/theme_extra.css" />
+        <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/styles/github.min.css" />
+    
+      <script>
+        // Current page data
+        var mkdocs_page_name = "Docs Accuracy Audit 2026-12-21";
+        var mkdocs_page_input_path = "contributor/reports/docs-accuracy-audit-2026-12-21.md";
+        var mkdocs_page_url = "/apme/docs/contributor/reports/docs-accuracy-audit-2026-12-21/";
+      </script>
+    
+    <!--[if lt IE 9]>
+      <script src="../../../js/html5shiv.min.js"></script>
+    <![endif]-->
+      <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/highlight.min.js"></script>
+      <script>hljs.highlightAll();</script> 
+</head>
+
+<body class="wy-body-for-nav" role="document">
+
+  <div class="wy-grid-for-nav">
+    <nav data-toggle="wy-nav-shift" class="wy-nav-side stickynav">
+    <div class="wy-side-scroll">
+      <div class="wy-side-nav-search">
+          <a href="../../.." class="icon icon-home"> APME — Ansible Policy & Modernization Engine
+        </a><div role="search">
+  <form id ="rtd-search-form" class="wy-form" action="../../../search.html" method="get">
+      <input type="text" name="q" placeholder="Search docs" aria-label="Search docs" title="Type search term here" />
+  </form>
+</div>
+      </div>
+
+      <div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="Navigation menu">
+              <ul>
+                <li class="toctree-l1"><a class="reference internal" href="../../..">Home</a>
+                </li>
+              </ul>
+              <p class="caption"><span class="caption-text">User</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/CLI/">CLI</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/RULE_CONFIGURATION/">Rule Configuration</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/PORTAL_DEPENDENCIES/">Portal Dependencies Tab</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/MCP_SERVER/">MCP Server</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/MOLECULE/">Molecule Validation</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/GIT_REQUIREMENTS/">Git Requirements</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/api/">Gateway API</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Rules Reference</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../../../user/rules/">Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../../user/rules/RULE_CATALOG/">Rule Catalog</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../../user/rules/LINT_RULE_MAPPING/">Lint Rule Mapping</a>
+                </li>
+    </ul>
+                  </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Admin</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../admin/">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../admin/DEPLOYMENT/">Deployment</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../admin/ABBENAY_AI/">Abbenay AI Providers</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../admin/SAFE_GIT_FETCH/">Safe Git Fetch</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../admin/PODMAN_OPA_ISSUES/">Podman/OPA Troubleshooting</a>
+                  </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Contributor</span></p>
+              <ul class="current">
+                  <li class="toctree-l1"><a class="reference internal" href="../../">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../DEVELOPMENT/">Development</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../TESTING/">Test Plan</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Architecture</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/">Pipeline Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/00-overview/">00 — Pipeline Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/01-initialization-and-ingestion/">01 — Initialization and Ingestion</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/02-session-management/">02 — Session Management</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/03-formatting/">03 — Formatting</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/04-parse-and-graph/">04 — Parse and Graph</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/05-collection-resolution/">05 — Collection Resolution</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/06-validator-fanout/">06 — Validator Fan-out</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/07-tier1-remediation/">07 — Tier 1 Remediation</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/08-ai-remediation/">08 — AI-Assisted Remediation</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/09-post-ai-deterministic/">09 — Post-AI Deterministic Pass</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/10-human-approval/">10 — Human Approval Flow</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/11-result-assembly/">11 — Result Assembly</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/12-output-and-presentation/">12 — CLI Output and Presentation</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/13-gateway-and-persistence/">13 — Gateway and Persistence</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/14-ui-integration/">14 — UI Integration</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/15-concurrency-model/">15 — Concurrency Model</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/16-diagnostics/">16 — Diagnostics</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/17-scaling-and-deployment/">17 — Scaling and Deployment</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/18-shared-ui-workflow-and-hosts/">18 — Shared UI Workflow and Hosts</a>
+                </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Design</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../../design/">Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../design/DESIGN_REMEDIATION/">Remediation Engine</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../design/DESIGN_VALIDATORS/">Validators</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../design/DESIGN_AI_ESCALATION/">AI Escalation</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../design/THIRD_PARTY_EXTENSIBILITY_OPTIONS/">Third-Party Extensibility</a>
+                </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Rule Internals</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../../rules/">Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../rules/RULE_DOC_FORMAT/">Rule Doc Format</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../rules/REMEDIATION_TIER_REPORT/">Remediation Tier Report</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../rules/APME_ANSIBLE_LINT_ARI_REVIEW/">ansible-lint / ARI Review</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../rules/ANSIBLELINT_COVERAGE/">ansible-lint Coverage</a>
+                </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1 current"><a class="reference internal current" >Reports</a>
+    <ul class="current">
+                <li class="toctree-l2 current"><a class="reference internal current" href="#">Docs Accuracy Audit 2026-12-21</a>
+    <ul class="current">
+    <li class="toctree-l3"><a class="reference internal" href="#findings-and-resolutions">Findings and resolutions</a>
+        <ul>
+    <li class="toctree-l4"><a class="reference internal" href="#readmemd">README.md</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#sopmd">SOP.md</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#docsguidestestingmd">docs/guides/TESTING.md</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#docsguidesdevelopmentmd">docs/guides/DEVELOPMENT.md</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#docsguidesrule_configurationmd">docs/guides/RULE_CONFIGURATION.md</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#docsguidesreadmemd">docs/guides/README.md</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#examplesci">examples/ci/</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#verified-as-accurate-no-changes-needed">Verified as accurate (no changes needed)</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#non-docs-finding-flagged-for-maintainers">Non-docs finding (flagged for maintainers)</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#ongoing-risks">Ongoing risks</a>
+    </li>
+    </ul>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../docs-qa-audit-2026-06-10/">Docs QA Audit 2026-06-10</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../docs-qa-audit-2026-05-21/">Docs QA Audit 2026-05-21</a>
+                </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../presentations/">Presentations</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Archive</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../../archive/">Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../archive/ANSIBLE_CORE_MIGRATION/">Ansible Core Migration</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../archive/ARCHITECTURE/">Architecture (legacy)</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../archive/DATA_FLOW/">Data Flow (legacy)</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../archive/DESIGN_DASHBOARD/">Dashboard Design (legacy)</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../archive/RESEARCH_REVIEW/">Research Review</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../archive/research/">Research</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../archive/mockups/">Mockups</a>
+                </li>
+    </ul>
+                  </li>
+              </ul>
+      </div>
+    </div>
+    </nav>
+
+    <section data-toggle="wy-nav-shift" class="wy-nav-content-wrap">
+      <nav class="wy-nav-top" role="navigation" aria-label="Mobile navigation menu">
+          <i data-toggle="wy-nav-top" class="fa fa-bars"></i>
+          <a href="../../..">APME — Ansible Policy & Modernization Engine</a>
+        
+      </nav>
+      <div class="wy-nav-content">
+        <div class="rst-content"><div role="navigation" aria-label="breadcrumbs navigation">
+  <ul class="wy-breadcrumbs">
+    <li><a href="../../.." class="icon icon-home" aria-label="Docs"></a></li>
+          <li class="breadcrumb-item">Contributor</li>
+          <li class="breadcrumb-item">Reports</li>
+      <li class="breadcrumb-item active">Docs Accuracy Audit 2026-12-21</li>
+    <li class="wy-breadcrumbs-aside">
+          <a href="https://github.com/ansible/apme/edit/main/docs/contributor/reports/docs-accuracy-audit-2026-12-21.md">Edit on ansible/apme</a>
+    </li>
+  </ul>
+  <hr/>
+</div>
+          <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
+            <div class="section" itemprop="articleBody">
+              
+                <h1 id="documentation-accuracy-audit-2026-12-21">Documentation Accuracy Audit — 2026-12-21</h1>
+<p><strong>Scope:</strong> Every user-facing document under <code>docs/</code> plus <code>README.md</code>, <code>SOP.md</code>,
+and <code>examples/ci/</code> was checked for <strong>factual accuracy</strong> against the code and
+configuration it describes (<code>src/</code>, <code>containers/podman/pod.yaml</code>, <code>tox.ini</code>,
+<code>pyproject.toml</code>, <code>action.yml</code>, <code>.github/workflows/</code>). This is a different
+lens from the two prior QA audits (<code>docs-qa-audit-2026-05-21.md</code>,
+<code>docs-qa-audit-2026-06-10.md</code>), which focused on Q&amp;A coverage and structure.</p>
+<p><strong>Method:</strong> concrete claims (commands, flags, ports, counts, image names, env
+vars, file paths, version tags) were extracted from each document and
+verified against the current implementation. Anything that could not be
+verified was either corrected or removed.</p>
+<h2 id="findings-and-resolutions">Findings and resolutions</h2>
+<h3 id="readmemd">README.md</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Stale claim</th>
+<th>Reality (verified)</th>
+<th>Fix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td><code>apme daemon start --include-optional</code> starts optional validators</td>
+<td><code>parser.py</code> / <code>daemon_cmd.py</code> define no such flag. Only the Python API <code>start_daemon(include_optional=True)</code> (<code>launcher.py</code>) supports it</td>
+<td>Replaced with pod / Python API guidance</td>
+</tr>
+<tr>
+<td>2</td>
+<td><code>pip install apme-engine@git+...@v2026.8.2</code></td>
+<td>Latest release is <code>v2026.9.4</code>; CLI.md already pinned <code>v2026.9.4</code></td>
+<td>Tag updated, "PyPI" wording dropped (package is not on PyPI — <code>pypi.org/pypi/apme-engine/json</code> → 404)</td>
+</tr>
+</tbody>
+</table>
+<h3 id="sopmd">SOP.md</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Stale claim</th>
+<th>Reality</th>
+<th>Fix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>3</td>
+<td>"full list of 14 non-negotiable invariants"</td>
+<td>AGENTS.md now defines <strong>17</strong> architectural invariants</td>
+<td>Count corrected</td>
+</tr>
+</tbody>
+</table>
+<h3 id="docsguidestestingmd">docs/guides/TESTING.md</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Stale claim</th>
+<th>Reality</th>
+<th>Fix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>4</td>
+<td><code>tox -e cli -- --version</code> smoke test; "Include the APME version (<code>apme --version</code>)"</td>
+<td>The CLI has no <code>--version</code> flag (checked <code>parser.py</code>)</td>
+<td>Replaced with <code>--help</code>; report the git/image tag instead</td>
+</tr>
+<tr>
+<td>5</td>
+<td>"Build and start the pod (9 containers)"</td>
+<td><code>containers/podman/pod.yaml</code> defines <strong>13</strong> containers (engine, native, opa, ansible, gitleaks, collection-health, dep-audit, postgres, gateway, ui, abbenay, galaxy-proxy, otel-collector)</td>
+<td>Count corrected</td>
+</tr>
+<tr>
+<td>6</td>
+<td><code>apme suppress add L026 --fingerprint …</code> / <code>apme suppress remove L026 --fingerprint …</code></td>
+<td><code>--rule-id</code> is a <strong>required option</strong>, not a positional; <code>remove</code> takes a positional <strong>fingerprint prefix</strong> (see <code>parser.py</code>, <code>suppress_cmd.py</code>, and CLI.md's correct examples)</td>
+<td>Examples rewritten to match the real syntax</td>
+</tr>
+<tr>
+<td>7</td>
+<td>GitHub Actions example <code>uses: ansible/apme@v1</code> with inputs <code>path</code> / <code>fail-on-violations</code></td>
+<td>No <code>v1</code> tag exists (repo tags are <code>v2026.x.y</code>); <code>action.yml</code> inputs are <code>engine-address</code> (required), <code>target</code>, <code>sarif</code>, <code>comment</code>, etc., and its header says to pin a commit SHA until <code>@v1</code> (issue #501)</td>
+<td>Example rewritten from <code>action.yml</code>'s real surface and <code>examples/ci/github-actions/apme-hosted.yml</code></td>
+</tr>
+<tr>
+<td>8</td>
+<td>GitLab example with <code>ghcr.io/ansible/apme-primary:latest</code> service, <code>APME_PRIMARY_HOST</code>/<code>APME_PRIMARY_PORT</code></td>
+<td>No <code>apme-primary</code> image exists (<code>containers/ci/images.txt</code> publishes <code>apme-engine</code>, <code>apme-cli</code>, …); no <code>APME_PRIMARY_*</code> env vars exist anywhere in <code>src/</code>. The engine address variable is <code>APME_ENGINE_ADDRESS</code> (<code>cli/discovery.py</code>)</td>
+<td>Example rewritten around the real CLI image + <code>APME_ENGINE_ADDRESS</code></td>
+</tr>
+<tr>
+<td>9</td>
+<td>Env-var table row <code>APME_PRIMARY_ADDRESS</code></td>
+<td>Variable is <code>APME_ENGINE_ADDRESS</code></td>
+<td>Corrected (table and troubleshooting snippet)</td>
+</tr>
+<tr>
+<td>10</td>
+<td>Fixtures table missing <code>sensitive-vars.yml</code></td>
+<td>Fixture exists and demonstrates M031 (<code>register_secret</code>)</td>
+<td>Row added</td>
+</tr>
+</tbody>
+</table>
+<h3 id="docsguidesdevelopmentmd">docs/guides/DEVELOPMENT.md</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Stale claim</th>
+<th>Reality</th>
+<th>Fix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>11</td>
+<td>Source tree lists <code>cli/_convert.py</code> ("Internal proto ↔ dict conversion")</td>
+<td>No such file; the <code>cli/</code> package contains <code>gateway_client.py</code>, <code>sarif.py</code>, <code>sbom_cmd.py</code>, <code>suppress_cmd.py</code>, <code>_exit_codes.py</code>, <code>_galaxy_config.py</code>, <code>_project_root.py</code>, <code>_rules_yml.py</code>, <code>_suppressions.py</code>, <code>_models.py</code> (proto conversion lives in <code>daemon/violation_convert.py</code>)</td>
+<td>Tree listing updated to the actual files</td>
+</tr>
+<tr>
+<td>12</td>
+<td>Entry-point table lists 6 of 11 console scripts</td>
+<td><code>pyproject.toml</code> defines 11: also <code>apme-collection-health-validator</code>, <code>apme-dep-audit-validator</code>, <code>galaxy-proxy</code>, <code>apme-gateway</code>, <code>apme-mcp</code></td>
+<td>Table completed; <code>apme</code> purpose text now lists all subcommands</td>
+</tr>
+<tr>
+<td>13</td>
+<td>Rule ID examples "L002–L119"</td>
+<td>Catalog's lowest L rule is L003</td>
+<td>Corrected</td>
+</tr>
+</tbody>
+</table>
+<h3 id="docsguidesrule_configurationmd">docs/guides/RULE_CONFIGURATION.md</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Stale claim</th>
+<th>Reality</th>
+<th>Fix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>14</td>
+<td>"OPA Custom Bundles … the primary method for adding custom rules today" (with full bundle recipe)</td>
+<td>Contradicts AGENTS.md invariant 14 / ADR-042: built-in validator bundles are <strong>closed</strong> — no volume-mounted rules or external Rego injection in shipped deployments</td>
+<td>Section reframed: sanctioned path is ADR-042 plugin services; programmatic <code>OpaValidator(bundle_path=…)</code> documented as unsupported embedding surface</td>
+</tr>
+<tr>
+<td>15</td>
+<td>Per-rule <code>severity</code> override values listed as <code>info…critical</code> (no <code>error</code>)</td>
+<td><code>cli/_rules_yml.py</code> accepts <code>unspecified, info, low, medium, high, error, critical</code></td>
+<td><code>error</code> added</td>
+</tr>
+<tr>
+<td>16</td>
+<td>Rule ID examples "L002–L119"</td>
+<td>Same as #13</td>
+<td>Corrected</td>
+</tr>
+</tbody>
+</table>
+<h3 id="docsguidesreadmemd">docs/guides/README.md</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Stale claim</th>
+<th>Reality</th>
+<th>Fix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>17</td>
+<td>Contents table lists 6 of 11 guides</td>
+<td>Directory contains 11 guides (also TESTING, MCP_SERVER, ABBENAY_AI, GIT_REQUIREMENTS, SAFE_GIT_FETCH)</td>
+<td>All rows added</td>
+</tr>
+</tbody>
+</table>
+<h3 id="examplesci">examples/ci/</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Stale claim</th>
+<th>Reality</th>
+<th>Fix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>18</td>
+<td><code>pip install apme-engine</code> / <code>uv pip install --system apme-engine</code> (README.md, pre-commit/README.md, github-actions/apme-format.yml)</td>
+<td><code>apme-engine</code> is <strong>not published to PyPI</strong> (404); README.md's own install line uses a git tag</td>
+<td>All install commands switched to the pinned git-tag form</td>
+</tr>
+<tr>
+<td>19</td>
+<td>"APME requires Python 3.10+" (README.md, github-actions/README.md)</td>
+<td><code>pyproject.toml</code> declares <code>requires-python = "&gt;=3.12"</code></td>
+<td>Corrected to 3.12+</td>
+</tr>
+</tbody>
+</table>
+<h2 id="verified-as-accurate-no-changes-needed">Verified as accurate (no changes needed)</h2>
+<ul>
+<li><strong>DEPLOYMENT.md</strong> — 13-container pod inventory, all daemon ports
+  (engine 50051, native 50055, opa 50054, ansible 50053, galaxy_proxy 8765;
+  optional gitleaks 50056, collection_health 50058, dep_audit 50059), OPA
+  base image <code>openpolicyagent/opa:1.17.1</code>, Abbenay loopback topology,
+  no-Gateway-in-<code>launcher.py</code> (ADR-049 co-location not implemented).</li>
+<li><strong>CLI.md</strong> — subcommands, flags, <code>APME_ENGINE_ADDRESS</code> discovery order,
+  suppress syntax, GitHub Actions example (pinned git-tag install +
+  <code>upload-sarif</code>), CLI-vs-deployment capability matrix.</li>
+<li><strong>MCP_SERVER.md</strong> — tool inventory and workflows match <code>src/apme_mcp/</code>;
+  <code>apme-mcp</code> entry point, <code>plugins/apme/</code> bundle, loopback-only Gateway URL
+  policy all verified.</li>
+<li><strong>ABBENAY_AI.md</strong> — Gateway admin proxy route table matches
+  <code>src/apme_gateway/api/abbenay_proxy.py</code>; <code>ABBENAY_HTTP_AUTH=0</code>, host port
+  8787, Unix-socket <code>APME_ABBENAY_ADDR</code> match <code>containers/podman/pod.yaml</code>.</li>
+<li><strong>MOLECULE.md</strong>, <strong>PODMAN_OPA_ISSUES.md</strong>, <strong>GIT_REQUIREMENTS.md</strong>,
+  <strong>SAFE_GIT_FETCH.md</strong> — spot-checked against code; no discrepancies found
+  (512 MiB / inode tmpfs quotas match <code>scm/safe_fetch.py</code>).</li>
+<li><strong>architecture/00–18</strong> — every port reference in the series matches
+  <code>containers/podman/pod.yaml</code>; stage documents are internally consistent and
+  cross-linked.</li>
+<li><strong>api/README.md</strong> — <code>tox -e openapi</code> env exists; <code>docs/api/openapi.v1.json</code>
+  present; WebSocket/SSE caveats accurate.</li>
+<li><strong>Gateway routes</strong> referenced from RULE_CONFIGURATION.md
+  (<code>PUT /api/v1/rules/{id}/config</code>, <code>GET /api/v1/stats/ai-acceptance</code>) exist
+  in <code>src/apme_gateway/api/router.py</code>; severity numeric mapping (0–6) matches
+  <code>graph/severity.py</code>.</li>
+</ul>
+<h2 id="non-docs-finding-flagged-for-maintainers">Non-docs finding (flagged for maintainers)</h2>
+<ul>
+<li><strong><code>action.yml</code> installs <code>apme-engine</code> from PyPI</strong> (<code>uv pip install --system
+  "apme-engine[==$version]"</code>), but the package is not published to PyPI. The
+  action is documented as unreleased (pin by SHA, issue #501); the install
+  step needs the git-tag form (or a PyPI publishing workflow) before <code>@v1</code>
+  can ship. Not changed in this audit — tracked here so it is not lost.</li>
+</ul>
+<h2 id="ongoing-risks">Ongoing risks</h2>
+<ul>
+<li>Pinned example versions (e.g. <code>v2026.9.4</code>) will drift as releases ship;
+  the docs-site workflow added alongside this audit rebuilds the site on
+  every release, which is a natural hook for a future "latest tag" rewrite.</li>
+<li><code>docs/rules/RULE_CATALOG.md</code> and <code>REMEDIATION_TIER_REPORT.md</code> are
+  auto-generated — never hand-edit them.</li>
+</ul>
+              
+            </div>
+          </div><footer>
+    <div class="rst-footer-buttons" role="navigation" aria-label="Footer Navigation">
+        <a href="../../rules/ANSIBLELINT_COVERAGE/" class="btn btn-neutral float-left" title="ansible-lint Coverage"><span class="icon icon-circle-arrow-left"></span> Previous</a>
+        <a href="../docs-qa-audit-2026-06-10/" class="btn btn-neutral float-right" title="Docs QA Audit 2026-06-10">Next <span class="icon icon-circle-arrow-right"></span></a>
+    </div>
+
+  <hr/>
+
+  <div role="contentinfo">
+    <!-- Copyright etc -->
+  </div>
+
+  Built with <a href="https://www.mkdocs.org/">MkDocs</a> using a <a href="https://github.com/readthedocs/sphinx_rtd_theme">theme</a> provided by <a href="https://readthedocs.org">Read the Docs</a>.
+</footer>
+          
+        </div>
+      </div>
+
+    </section>
+
+  </div>
+
+  <div class="rst-versions" role="note" aria-label="Versions">
+  <span class="rst-current-version" data-toggle="rst-current-version">
+    
+        <span>
+          <a href="https://github.com/ansible/apme" class="fa fa-code-fork" style="color: #fcfcfc"> ansible/apme</a>
+        </span>
+    
+    
+      <span><a href="../../rules/ANSIBLELINT_COVERAGE/" style="color: #fcfcfc">&laquo; Previous</a></span>
+    
+    
+      <span><a href="../docs-qa-audit-2026-06-10/" style="color: #fcfcfc">Next &raquo;</a></span>
+    
+  </span>
+</div>
+    <script src="../../../js/jquery-3.6.0.min.js"></script>
+    <script>var base_url = "../../..";</script>
+    <script src="../../../js/theme_extra.js"></script>
+    <script src="../../../js/theme.js"></script>
+      <script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.3/dist/mermaid.min.js"></script>
+      <script src="../../../js/mermaid-init.js"></script>
+      <script src="../../../search/main.js"></script>
+    <script>
+        jQuery(function () {
+            SphinxRtdTheme.Navigation.enable(true);
+        });
+    </script>
+
+</body>
+</html>

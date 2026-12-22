@@ -1,0 +1,818 @@
+<!DOCTYPE html>
+<html class="writer-html5" lang="en" >
+<head>
+    <meta charset="utf-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><link rel="canonical" href="https://ansible.github.io/apme/docs/contributor/reports/docs-qa-audit-2026-05-21/" />
+      <link rel="shortcut icon" href="../../../img/favicon.ico" />
+    <title>Docs QA Audit 2026-05-21 - APME — Ansible Policy & Modernization Engine</title>
+    <link rel="stylesheet" href="../../../css/theme.css" />
+    <link rel="stylesheet" href="../../../css/theme_extra.css" />
+        <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/styles/github.min.css" />
+    
+      <script>
+        // Current page data
+        var mkdocs_page_name = "Docs QA Audit 2026-05-21";
+        var mkdocs_page_input_path = "contributor/reports/docs-qa-audit-2026-05-21.md";
+        var mkdocs_page_url = "/apme/docs/contributor/reports/docs-qa-audit-2026-05-21/";
+      </script>
+    
+    <!--[if lt IE 9]>
+      <script src="../../../js/html5shiv.min.js"></script>
+    <![endif]-->
+      <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/highlight.min.js"></script>
+      <script>hljs.highlightAll();</script> 
+</head>
+
+<body class="wy-body-for-nav" role="document">
+
+  <div class="wy-grid-for-nav">
+    <nav data-toggle="wy-nav-shift" class="wy-nav-side stickynav">
+    <div class="wy-side-scroll">
+      <div class="wy-side-nav-search">
+          <a href="../../.." class="icon icon-home"> APME — Ansible Policy & Modernization Engine
+        </a><div role="search">
+  <form id ="rtd-search-form" class="wy-form" action="../../../search.html" method="get">
+      <input type="text" name="q" placeholder="Search docs" aria-label="Search docs" title="Type search term here" />
+  </form>
+</div>
+      </div>
+
+      <div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="Navigation menu">
+              <ul>
+                <li class="toctree-l1"><a class="reference internal" href="../../..">Home</a>
+                </li>
+              </ul>
+              <p class="caption"><span class="caption-text">User</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/CLI/">CLI</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/RULE_CONFIGURATION/">Rule Configuration</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/PORTAL_DEPENDENCIES/">Portal Dependencies Tab</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/MCP_SERVER/">MCP Server</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/MOLECULE/">Molecule Validation</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/GIT_REQUIREMENTS/">Git Requirements</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/api/">Gateway API</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Rules Reference</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../../../user/rules/">Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../../user/rules/RULE_CATALOG/">Rule Catalog</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../../user/rules/LINT_RULE_MAPPING/">Lint Rule Mapping</a>
+                </li>
+    </ul>
+                  </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Admin</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../admin/">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../admin/DEPLOYMENT/">Deployment</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../admin/ABBENAY_AI/">Abbenay AI Providers</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../admin/SAFE_GIT_FETCH/">Safe Git Fetch</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../admin/PODMAN_OPA_ISSUES/">Podman/OPA Troubleshooting</a>
+                  </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Contributor</span></p>
+              <ul class="current">
+                  <li class="toctree-l1"><a class="reference internal" href="../../">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../DEVELOPMENT/">Development</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../TESTING/">Test Plan</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Architecture</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/">Pipeline Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/00-overview/">00 — Pipeline Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/01-initialization-and-ingestion/">01 — Initialization and Ingestion</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/02-session-management/">02 — Session Management</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/03-formatting/">03 — Formatting</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/04-parse-and-graph/">04 — Parse and Graph</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/05-collection-resolution/">05 — Collection Resolution</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/06-validator-fanout/">06 — Validator Fan-out</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/07-tier1-remediation/">07 — Tier 1 Remediation</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/08-ai-remediation/">08 — AI-Assisted Remediation</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/09-post-ai-deterministic/">09 — Post-AI Deterministic Pass</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/10-human-approval/">10 — Human Approval Flow</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/11-result-assembly/">11 — Result Assembly</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/12-output-and-presentation/">12 — CLI Output and Presentation</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/13-gateway-and-persistence/">13 — Gateway and Persistence</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/14-ui-integration/">14 — UI Integration</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/15-concurrency-model/">15 — Concurrency Model</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/16-diagnostics/">16 — Diagnostics</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/17-scaling-and-deployment/">17 — Scaling and Deployment</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/18-shared-ui-workflow-and-hosts/">18 — Shared UI Workflow and Hosts</a>
+                </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Design</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../../design/">Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../design/DESIGN_REMEDIATION/">Remediation Engine</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../design/DESIGN_VALIDATORS/">Validators</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../design/DESIGN_AI_ESCALATION/">AI Escalation</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../design/THIRD_PARTY_EXTENSIBILITY_OPTIONS/">Third-Party Extensibility</a>
+                </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Rule Internals</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../../rules/">Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../rules/RULE_DOC_FORMAT/">Rule Doc Format</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../rules/REMEDIATION_TIER_REPORT/">Remediation Tier Report</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../rules/APME_ANSIBLE_LINT_ARI_REVIEW/">ansible-lint / ARI Review</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../rules/ANSIBLELINT_COVERAGE/">ansible-lint Coverage</a>
+                </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1 current"><a class="reference internal current" >Reports</a>
+    <ul class="current">
+                <li class="toctree-l2"><a class="reference internal" href="../docs-accuracy-audit-2026-12-21/">Docs Accuracy Audit 2026-12-21</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../docs-qa-audit-2026-06-10/">Docs QA Audit 2026-06-10</a>
+                </li>
+                <li class="toctree-l2 current"><a class="reference internal current" href="#">Docs QA Audit 2026-05-21</a>
+    <ul class="current">
+    <li class="toctree-l3"><a class="reference internal" href="#executive-summary">Executive Summary</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#coverage-by-category">Coverage by Category</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#coverage-matrix">Coverage Matrix</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#gap-analysis">Gap Analysis</a>
+        <ul>
+    <li class="toctree-l4"><a class="reference internal" href="#gap-1-tracking-improvement-over-time-q21">Gap 1: Tracking Improvement Over Time (Q21)</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#gap-2-github-actions-integration-q25">Gap 2: GitHub Actions Integration (Q25)</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#gap-3-gitlab-ci-integration-q26">Gap 3: GitLab CI Integration (Q26)</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#gap-4-jenkins-integration-q27">Gap 4: Jenkins Integration (Q27)</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#gap-5-azure-devops-integration-q28">Gap 5: Azure DevOps Integration (Q28)</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#gap-6-aapawx-integration-q29">Gap 6: AAP/AWX Integration (Q29)</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#gap-7-backstage-integration-q30">Gap 7: Backstage Integration (Q30)</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#gap-8-pre-commit-hooks-q31">Gap 8: Pre-commit Hooks (Q31)</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#gap-9-vs-code-integration-q34">Gap 9: VS Code Integration (Q34)</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#partial-coverage-improvements">Partial Coverage Improvements</a>
+        <ul>
+    <li class="toctree-l4"><a class="reference internal" href="#partial-1-ansible-lint-comparison-q04">Partial 1: ansible-lint Comparison (Q04)</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#partial-2-daemon-vs-pod-mode-q10">Partial 2: Daemon vs Pod Mode (Q10)</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#partial-3-enforced-rules-vs-noqa-q15">Partial 3: Enforced Rules vs noqa (Q15)</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#partial-4-custom-rules-overview-q16">Partial 4: Custom Rules Overview (Q16)</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#partial-5-rule-id-conventions-q19">Partial 5: Rule ID Conventions (Q19)</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#partial-6-custom-oparego-rules-q17">Partial 6: Custom OPA/Rego Rules (Q17)</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#partial-7-plugin-rules-q18">Partial 7: Plugin Rules (Q18)</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#partial-8-stakeholder-reports-q22">Partial 8: Stakeholder Reports (Q22)</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#partial-9-gateway-api-metrics-q24">Partial 9: Gateway API Metrics (Q24)</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#action-items">Action Items</a>
+        <ul>
+    <li class="toctree-l4"><a class="reference internal" href="#high-priority-core-user-workflows">High Priority (Core User Workflows)</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#medium-priority-value-demonstration">Medium Priority (Value Demonstration)</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#lower-priority-advancedfuture">Lower Priority (Advanced/Future)</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#next-steps">Next Steps</a>
+    </li>
+    </ul>
+                </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../presentations/">Presentations</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Archive</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../../archive/">Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../archive/ANSIBLE_CORE_MIGRATION/">Ansible Core Migration</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../archive/ARCHITECTURE/">Architecture (legacy)</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../archive/DATA_FLOW/">Data Flow (legacy)</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../archive/DESIGN_DASHBOARD/">Dashboard Design (legacy)</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../archive/RESEARCH_REVIEW/">Research Review</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../archive/research/">Research</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../archive/mockups/">Mockups</a>
+                </li>
+    </ul>
+                  </li>
+              </ul>
+      </div>
+    </div>
+    </nav>
+
+    <section data-toggle="wy-nav-shift" class="wy-nav-content-wrap">
+      <nav class="wy-nav-top" role="navigation" aria-label="Mobile navigation menu">
+          <i data-toggle="wy-nav-top" class="fa fa-bars"></i>
+          <a href="../../..">APME — Ansible Policy & Modernization Engine</a>
+        
+      </nav>
+      <div class="wy-nav-content">
+        <div class="rst-content"><div role="navigation" aria-label="breadcrumbs navigation">
+  <ul class="wy-breadcrumbs">
+    <li><a href="../../.." class="icon icon-home" aria-label="Docs"></a></li>
+          <li class="breadcrumb-item">Contributor</li>
+          <li class="breadcrumb-item">Reports</li>
+      <li class="breadcrumb-item active">Docs QA Audit 2026-05-21</li>
+    <li class="wy-breadcrumbs-aside">
+          <a href="https://github.com/ansible/apme/edit/main/docs/contributor/reports/docs-qa-audit-2026-05-21.md">Edit on ansible/apme</a>
+    </li>
+  </ul>
+  <hr/>
+</div>
+          <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
+            <div class="section" itemprop="articleBody">
+              
+                <h1 id="documentation-qa-audit-2026-05-21">Documentation Q&amp;A Audit - 2026-05-21</h1>
+<h2 id="executive-summary">Executive Summary</h2>
+<ul>
+<li><strong>Total Questions</strong>: 34</li>
+<li><strong>Covered</strong> (✓): 16 (47%)</li>
+<li><strong>Partial</strong> (⚠): 9 (26%)</li>
+<li><strong>Gaps</strong> (✗): 9 (26%)</li>
+</ul>
+<p>The documentation has solid coverage of core functionality (installation, basic scanning, container deployment, rule catalog, and rule configuration) but significant gaps remain in CI/CD integration guides, tooling ecosystem integration, and higher-level reporting workflows.</p>
+<h2 id="coverage-by-category">Coverage by Category</h2>
+<table>
+<thead>
+<tr>
+<th>Category</th>
+<th>Covered</th>
+<th>Partial</th>
+<th>Gap</th>
+<th>Score</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>What Is It / What Does It Do</td>
+<td>4/5</td>
+<td>1/5</td>
+<td>0/5</td>
+<td>90%</td>
+</tr>
+<tr>
+<td>How Can I Use It</td>
+<td>4/5</td>
+<td>1/5</td>
+<td>0/5</td>
+<td>90%</td>
+</tr>
+<tr>
+<td>Rule Configuration</td>
+<td>4/5</td>
+<td>1/5</td>
+<td>0/5</td>
+<td>90%</td>
+</tr>
+<tr>
+<td>Bring Your Own Rules</td>
+<td>0/4</td>
+<td>4/4</td>
+<td>0/4</td>
+<td>50%</td>
+</tr>
+<tr>
+<td>Demonstrating Value</td>
+<td>2/5</td>
+<td>2/5</td>
+<td>1/5</td>
+<td>60%</td>
+</tr>
+<tr>
+<td>Integration with Existing Tools</td>
+<td>2/10</td>
+<td>0/10</td>
+<td>8/10</td>
+<td>20%</td>
+</tr>
+</tbody>
+</table>
+<h2 id="coverage-matrix">Coverage Matrix</h2>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Category</th>
+<th>Question</th>
+<th>Status</th>
+<th>Source</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Q01</td>
+<td>What Is It / What Does It Do</td>
+<td>What is APME and what problem does it solve?</td>
+<td>✓</td>
+<td><a href="https://github.com/ansible/apme/blob/main/README.md#what-apme-is">README.md#what-apme-is</a></td>
+</tr>
+<tr>
+<td>Q02</td>
+<td>What Is It / What Does It Do</td>
+<td>What types of Ansible content can APME scan?</td>
+<td>✓</td>
+<td><a href="https://github.com/ansible/apme/blob/main/README.md#what-apme-is">README.md#what-apme-is</a></td>
+</tr>
+<tr>
+<td>Q03</td>
+<td>What Is It / What Does It Do</td>
+<td>What rules does APME enforce and why?</td>
+<td>✓</td>
+<td><a href="../../../user/rules/RULE_CATALOG/">RULE_CATALOG.md</a></td>
+</tr>
+<tr>
+<td>Q04</td>
+<td>What Is It / What Does It Do</td>
+<td>How does APME differ from ansible-lint?</td>
+<td>⚠</td>
+<td><a href="../../rules/ANSIBLELINT_COVERAGE/">ANSIBLELINT_COVERAGE.md</a></td>
+</tr>
+<tr>
+<td>Q05</td>
+<td>What Is It / What Does It Do</td>
+<td>What are the severity levels and what do they mean?</td>
+<td>✓</td>
+<td><a href="../../../user/rules/RULE_CATALOG/">RULE_CATALOG.md</a></td>
+</tr>
+<tr>
+<td>Q06</td>
+<td>How Can I Use It</td>
+<td>How do I install APME?</td>
+<td>✓</td>
+<td><a href="https://github.com/ansible/apme/blob/main/README.md#install">README.md#install</a></td>
+</tr>
+<tr>
+<td>Q07</td>
+<td>How Can I Use It</td>
+<td>How do I run a basic scan?</td>
+<td>✓</td>
+<td><a href="https://github.com/ansible/apme/blob/main/README.md#basic-usage">README.md#basic-usage</a></td>
+</tr>
+<tr>
+<td>Q08</td>
+<td>How Can I Use It</td>
+<td>How do I get JSON output for automation?</td>
+<td>✓</td>
+<td><a href="https://github.com/ansible/apme/blob/main/README.md#basic-usage">README.md#basic-usage</a></td>
+</tr>
+<tr>
+<td>Q09</td>
+<td>How Can I Use It</td>
+<td>How do I run APME in a container?</td>
+<td>✓</td>
+<td><a href="https://github.com/ansible/apme/blob/main/README.md">README.md</a>, <a href="../../../admin/DEPLOYMENT/">DEPLOYMENT.md</a></td>
+</tr>
+<tr>
+<td>Q10</td>
+<td>How Can I Use It</td>
+<td>How do I use daemon vs pod mode?</td>
+<td>⚠</td>
+<td><a href="../../../admin/DEPLOYMENT/#local-development-daemon-mode">DEPLOYMENT.md#local-development-daemon-mode</a></td>
+</tr>
+<tr>
+<td>Q11</td>
+<td>Rule Configuration</td>
+<td>How do I enable/disable specific rules?</td>
+<td>✓</td>
+<td><a href="../../../user/RULE_CONFIGURATION/">RULE_CONFIGURATION.md</a></td>
+</tr>
+<tr>
+<td>Q12</td>
+<td>Rule Configuration</td>
+<td>How do I change rule severity?</td>
+<td>✓</td>
+<td><a href="../../../user/RULE_CONFIGURATION/">RULE_CONFIGURATION.md</a></td>
+</tr>
+<tr>
+<td>Q13</td>
+<td>Rule Configuration</td>
+<td>How do I suppress a rule for a specific line?</td>
+<td>✓</td>
+<td><a href="../../../user/RULE_CONFIGURATION/">RULE_CONFIGURATION.md</a></td>
+</tr>
+<tr>
+<td>Q14</td>
+<td>Rule Configuration</td>
+<td>How do I configure rules per-project?</td>
+<td>✓</td>
+<td><a href="../../../user/RULE_CONFIGURATION/">RULE_CONFIGURATION.md</a></td>
+</tr>
+<tr>
+<td>Q15</td>
+<td>Rule Configuration</td>
+<td>How do I enforce rules and ignore noqa comments?</td>
+<td>⚠</td>
+<td><a href="../../../user/RULE_CONFIGURATION/">RULE_CONFIGURATION.md</a>, <a href="https://github.com/ansible/apme/blob/main/src/apme_engine/engine/graph_scanner.py">graph_scanner.py</a></td>
+</tr>
+<tr>
+<td>Q16</td>
+<td>Bring Your Own Rules</td>
+<td>Can I add custom rules?</td>
+<td>⚠</td>
+<td><a href="https://github.com/ansible/apme/blob/main/.sdlc/adrs/ADR-042-third-party-plugin-services.md">ADR-042</a></td>
+</tr>
+<tr>
+<td>Q17</td>
+<td>Bring Your Own Rules</td>
+<td>How do I write a custom OPA/Rego rule?</td>
+<td>⚠</td>
+<td><a href="../../DEVELOPMENT/">DEVELOPMENT.md</a></td>
+</tr>
+<tr>
+<td>Q18</td>
+<td>Bring Your Own Rules</td>
+<td>How do I add custom rules via plugins?</td>
+<td>⚠</td>
+<td><a href="https://github.com/ansible/apme/blob/main/.sdlc/adrs/ADR-042-third-party-plugin-services.md">ADR-042</a></td>
+</tr>
+<tr>
+<td>Q19</td>
+<td>Bring Your Own Rules</td>
+<td>What rule ID conventions should custom rules follow?</td>
+<td>⚠</td>
+<td><a href="../../../user/RULE_CONFIGURATION/">RULE_CONFIGURATION.md</a></td>
+</tr>
+<tr>
+<td>Q20</td>
+<td>Demonstrating Value</td>
+<td>How do I show before/after remediation?</td>
+<td>✓</td>
+<td><a href="https://github.com/ansible/apme/blob/main/README.md#basic-usage">README.md#basic-usage</a></td>
+</tr>
+<tr>
+<td>Q21</td>
+<td>Demonstrating Value</td>
+<td>How do I track improvement over time?</td>
+<td>✗</td>
+<td>No documentation found</td>
+</tr>
+<tr>
+<td>Q22</td>
+<td>Demonstrating Value</td>
+<td>How do I generate reports for stakeholders?</td>
+<td>⚠</td>
+<td><a href="../../architecture/13-gateway-and-persistence/">13-gateway-and-persistence.md</a></td>
+</tr>
+<tr>
+<td>Q23</td>
+<td>Demonstrating Value</td>
+<td>How do I measure AI fix acceptance rates?</td>
+<td>✓</td>
+<td><a href="../../../user/RULE_CONFIGURATION/">RULE_CONFIGURATION.md</a></td>
+</tr>
+<tr>
+<td>Q24</td>
+<td>Demonstrating Value</td>
+<td>What metrics does the Gateway API provide?</td>
+<td>⚠</td>
+<td><a href="../../architecture/13-gateway-and-persistence/">13-gateway-and-persistence.md</a></td>
+</tr>
+<tr>
+<td>Q25</td>
+<td>Integration with Existing Tools</td>
+<td>How do I integrate with GitHub Actions?</td>
+<td>✗</td>
+<td>No documentation found</td>
+</tr>
+<tr>
+<td>Q26</td>
+<td>Integration with Existing Tools</td>
+<td>How do I integrate with GitLab CI?</td>
+<td>✗</td>
+<td>No documentation found</td>
+</tr>
+<tr>
+<td>Q27</td>
+<td>Integration with Existing Tools</td>
+<td>How do I integrate with Jenkins?</td>
+<td>✗</td>
+<td>No documentation found</td>
+</tr>
+<tr>
+<td>Q28</td>
+<td>Integration with Existing Tools</td>
+<td>How do I integrate with Azure DevOps?</td>
+<td>✗</td>
+<td>No documentation found</td>
+</tr>
+<tr>
+<td>Q29</td>
+<td>Integration with Existing Tools</td>
+<td>How do I use APME with AAP/AWX?</td>
+<td>✗</td>
+<td>No documentation found</td>
+</tr>
+<tr>
+<td>Q30</td>
+<td>Integration with Existing Tools</td>
+<td>How do I use APME with Backstage?</td>
+<td>✗</td>
+<td>No documentation found</td>
+</tr>
+<tr>
+<td>Q31</td>
+<td>Integration with Existing Tools</td>
+<td>How do I integrate with pre-commit hooks?</td>
+<td>✗</td>
+<td>No documentation found</td>
+</tr>
+<tr>
+<td>Q32</td>
+<td>Integration with Existing Tools</td>
+<td>How do I migrate from ansible-lint?</td>
+<td>✓</td>
+<td><a href="../../rules/ANSIBLELINT_COVERAGE/">ANSIBLELINT_COVERAGE.md</a></td>
+</tr>
+<tr>
+<td>Q33</td>
+<td>Integration with Existing Tools</td>
+<td>How do I use APME in an air-gapped environment?</td>
+<td>✓</td>
+<td><a href="../../../admin/DEPLOYMENT/#custom-ca-certificates">DEPLOYMENT.md#custom-ca-certificates</a></td>
+</tr>
+<tr>
+<td>Q34</td>
+<td>Integration with Existing Tools</td>
+<td>How do I integrate with VS Code?</td>
+<td>✗</td>
+<td>No VS Code extension exists yet</td>
+</tr>
+</tbody>
+</table>
+<h2 id="gap-analysis">Gap Analysis</h2>
+<h3 id="gap-1-tracking-improvement-over-time-q21">Gap 1: Tracking Improvement Over Time (Q21)</h3>
+<ul>
+<li><strong>ID</strong>: Q21</li>
+<li><strong>Question</strong>: How do I track improvement over time?</li>
+<li><strong>Impact</strong>: Stakeholders want to see progress. Without guidance, users cannot demonstrate ROI.</li>
+<li><strong>Suggested Location</strong>: <code>docs/guides/REPORTING.md</code> (new file)</li>
+<li><strong>Research Notes</strong>: Gateway API has <code>GET /api/v1/projects/{id}/trend</code> endpoint and health scores per 13-gateway architecture doc, but no user guide exists.</li>
+<li><strong>Draft Answer</strong>: The Gateway REST API provides trend data via <code>GET /api/v1/projects/{id}/trend</code>. The UI dashboard shows violation trends over time. Health scores are computed per project.</li>
+</ul>
+<h3 id="gap-2-github-actions-integration-q25">Gap 2: GitHub Actions Integration (Q25)</h3>
+<ul>
+<li><strong>ID</strong>: Q25</li>
+<li><strong>Question</strong>: How do I integrate with GitHub Actions?</li>
+<li><strong>Impact</strong>: GitHub Actions is the most common CI system. Without a guide, users must figure out integration themselves.</li>
+<li><strong>Suggested Location</strong>: <code>docs/guides/CI_INTEGRATION.md</code> (new file)</li>
+<li><strong>Research Notes</strong>: The CLI supports <code>--json</code> output and exit codes suitable for CI. No example workflow exists.</li>
+<li><strong>Draft Answer</strong>: Create example workflow using <code>pip install apme-engine@git+https://github.com/ansible/apme.git@main</code> and <code>apme check --json .</code>.</li>
+</ul>
+<h3 id="gap-3-gitlab-ci-integration-q26">Gap 3: GitLab CI Integration (Q26)</h3>
+<ul>
+<li><strong>ID</strong>: Q26</li>
+<li><strong>Question</strong>: How do I integrate with GitLab CI?</li>
+<li><strong>Impact</strong>: GitLab CI is widely used. Missing documentation forces users to experiment.</li>
+<li><strong>Suggested Location</strong>: <code>docs/guides/CI_INTEGRATION.md</code> (new file)</li>
+<li><strong>Research Notes</strong>: Same CLI capabilities apply. No <code>.gitlab-ci.yml</code> example exists.</li>
+</ul>
+<h3 id="gap-4-jenkins-integration-q27">Gap 4: Jenkins Integration (Q27)</h3>
+<ul>
+<li><strong>ID</strong>: Q27</li>
+<li><strong>Question</strong>: How do I integrate with Jenkins?</li>
+<li><strong>Impact</strong>: Many enterprises use Jenkins. Integration guide needed.</li>
+<li><strong>Suggested Location</strong>: <code>docs/guides/CI_INTEGRATION.md</code> (new file)</li>
+<li><strong>Research Notes</strong>: CLI can be run in Jenkins pipelines. No example Jenkinsfile exists.</li>
+</ul>
+<h3 id="gap-5-azure-devops-integration-q28">Gap 5: Azure DevOps Integration (Q28)</h3>
+<ul>
+<li><strong>ID</strong>: Q28</li>
+<li><strong>Question</strong>: How do I integrate with Azure DevOps?</li>
+<li><strong>Impact</strong>: Azure DevOps users need guidance.</li>
+<li><strong>Suggested Location</strong>: <code>docs/guides/CI_INTEGRATION.md</code> (new file)</li>
+<li><strong>Research Notes</strong>: No Azure Pipelines example exists.</li>
+</ul>
+<h3 id="gap-6-aapawx-integration-q29">Gap 6: AAP/AWX Integration (Q29)</h3>
+<ul>
+<li><strong>ID</strong>: Q29</li>
+<li><strong>Question</strong>: How do I use APME with AAP/AWX?</li>
+<li><strong>Impact</strong>: AAP is the target platform for APME. Integration with execution environments and workflows is critical.</li>
+<li><strong>Suggested Location</strong>: <code>docs/guides/AAP_INTEGRATION.md</code> (new file)</li>
+<li><strong>Research Notes</strong>: README mentions AAP 2.5+ as the target. Roadmap mentions EE compatibility rules. No integration guide exists.</li>
+<li><strong>Draft Answer</strong>: APME scans content for AAP 2.5+ compatibility. For EE integration, use <code>--ansible-core-version</code> flag. Future: EE compatibility rules (R505-R507) planned.</li>
+</ul>
+<h3 id="gap-7-backstage-integration-q30">Gap 7: Backstage Integration (Q30)</h3>
+<ul>
+<li><strong>ID</strong>: Q30</li>
+<li><strong>Question</strong>: How do I use APME with Backstage?</li>
+<li><strong>Impact</strong>: Portal/Backstage integration is relevant for platform engineering teams.</li>
+<li><strong>Suggested Location</strong>: <code>docs/guides/BACKSTAGE_INTEGRATION.md</code> (new file)</li>
+<li><strong>Research Notes</strong>: No Backstage plugin or integration guide exists. The Gateway API could be consumed by a Backstage plugin.</li>
+</ul>
+<h3 id="gap-8-pre-commit-hooks-q31">Gap 8: Pre-commit Hooks (Q31)</h3>
+<ul>
+<li><strong>ID</strong>: Q31</li>
+<li><strong>Question</strong>: How do I use APME with pre-commit hooks?</li>
+<li><strong>Impact</strong>: Pre-commit is a popular developer workflow. Missing documentation is a usability gap.</li>
+<li><strong>Suggested Location</strong>: <code>docs/guides/CI_INTEGRATION.md</code> or README.md</li>
+<li><strong>Research Notes</strong>: No <code>.pre-commit-config.yaml</code> example exists. The CLI could be wrapped as a pre-commit hook.</li>
+<li><strong>Draft Answer</strong>: Create <code>.pre-commit-config.yaml</code> entry using <code>apme check</code> as a local hook.</li>
+</ul>
+<h3 id="gap-9-vs-code-integration-q34">Gap 9: VS Code Integration (Q34)</h3>
+<ul>
+<li><strong>ID</strong>: Q34</li>
+<li><strong>Question</strong>: How do I integrate with VS Code?</li>
+<li><strong>Impact</strong>: Editor integration is a common adoption path for local developer workflows.</li>
+<li><strong>Suggested Location</strong>: <code>docs/guides/EDITOR_INTEGRATION.md</code> or README.md</li>
+<li><strong>Research Notes</strong>: No VS Code extension or editor integration guide exists in the repo today.</li>
+<li><strong>Draft Answer</strong>: Document the current status explicitly: there is no VS Code extension yet, and users should run <code>apme check</code> from the terminal or CI until an editor integration exists.</li>
+</ul>
+<h2 id="partial-coverage-improvements">Partial Coverage Improvements</h2>
+<h3 id="partial-1-ansible-lint-comparison-q04">Partial 1: ansible-lint Comparison (Q04)</h3>
+<ul>
+<li><strong>Current Source</strong>: docs/rules/ANSIBLELINT_COVERAGE.md</li>
+<li><strong>Gap</strong>: Coverage matrix exists but lacks a prose explanation of key differences and migration path.</li>
+<li><strong>Recommendation</strong>: Add a "Why APME vs ansible-lint" section to README.md or a dedicated comparison guide.</li>
+</ul>
+<h3 id="partial-2-daemon-vs-pod-mode-q10">Partial 2: Daemon vs Pod Mode (Q10)</h3>
+<ul>
+<li><strong>Current Source</strong>: docs/guides/DEPLOYMENT.md</li>
+<li><strong>Gap</strong>: Explains both modes but lacks a decision tree for when to use each.</li>
+<li><strong>Recommendation</strong>: Add a "Which mode should I use?" section with clear guidance.</li>
+</ul>
+<h3 id="partial-3-enforced-rules-vs-noqa-q15">Partial 3: Enforced Rules vs <code>noqa</code> (Q15)</h3>
+<ul>
+<li><strong>Current Source</strong>: <code>docs/guides/RULE_CONFIGURATION.md</code>, <code>graph_scanner.py</code></li>
+<li><strong>Gap</strong>: The guide documents <code>enforced</code>, but the native graph-rule scan path parses <code># noqa</code> before violations are created. The user-facing docs should be explicit about that current limitation.</li>
+<li><strong>Recommendation</strong>: Keep the guide aligned with implementation details until the engine supports bypassing native graph-rule <code># noqa</code> suppressions.</li>
+</ul>
+<h3 id="partial-4-custom-rules-overview-q16">Partial 4: Custom Rules Overview (Q16)</h3>
+<ul>
+<li><strong>Current Source</strong>: ADR-042</li>
+<li><strong>Gap</strong>: ADR is developer-focused, not user-facing.</li>
+<li><strong>Recommendation</strong>: Create <code>docs/guides/CUSTOM_RULES.md</code> with high-level overview.</li>
+</ul>
+<h3 id="partial-5-rule-id-conventions-q19">Partial 5: Rule ID Conventions (Q19)</h3>
+<ul>
+<li><strong>Current Source</strong>: <code>docs/guides/RULE_CONFIGURATION.md</code></li>
+<li><strong>Gap</strong>: The guide mentions custom prefixes, but the custom-rule story is still spread across configuration docs, ADRs, and future plugin design. A dedicated custom-rules guide would be clearer for users.</li>
+<li><strong>Recommendation</strong>: Fold rule ID conventions into <code>docs/guides/CUSTOM_RULES.md</code> alongside plugin and extension guidance.</li>
+</ul>
+<h3 id="partial-6-custom-oparego-rules-q17">Partial 6: Custom OPA/Rego Rules (Q17)</h3>
+<ul>
+<li><strong>Current Source</strong>: docs/guides/DEVELOPMENT.md</li>
+<li><strong>Gap</strong>: Development guide shows internal rule addition, not external/user-facing custom rules.</li>
+<li><strong>Recommendation</strong>: Clarify distinction between internal development and plugin extensibility.</li>
+</ul>
+<h3 id="partial-7-plugin-rules-q18">Partial 7: Plugin Rules (Q18)</h3>
+<ul>
+<li><strong>Current Source</strong>: ADR-042</li>
+<li><strong>Gap</strong>: SDK documentation planned but not yet published.</li>
+<li><strong>Recommendation</strong>: Complete Phase 5 of ADR-042 implementation (documentation and SDK guide).</li>
+</ul>
+<h3 id="partial-8-stakeholder-reports-q22">Partial 8: Stakeholder Reports (Q22)</h3>
+<ul>
+<li><strong>Current Source</strong>: 13-gateway architecture doc</li>
+<li><strong>Gap</strong>: API endpoints are documented, but there is still no guide on generating stakeholder-facing reports or choosing between dashboard summaries, trends, and proposal statistics.</li>
+<li><strong>Recommendation</strong>: Create <code>docs/guides/REPORTING.md</code> with report examples and workflow guidance.</li>
+</ul>
+<h3 id="partial-9-gateway-api-metrics-q24">Partial 9: Gateway API Metrics (Q24)</h3>
+<ul>
+<li><strong>Current Source</strong>: <code>docs/architecture/13-gateway-and-persistence.md</code></li>
+<li><strong>Gap</strong>: The architecture doc lists the available dashboard and stats endpoints, but there is no user-facing reporting guide explaining which metrics to use for dashboards, trends, or stakeholder summaries.</li>
+<li><strong>Recommendation</strong>: Cover these endpoints in <code>docs/guides/REPORTING.md</code> with examples and usage guidance.</li>
+</ul>
+<h2 id="action-items">Action Items</h2>
+<h3 id="high-priority-core-user-workflows">High Priority (Core User Workflows)</h3>
+<ul>
+<li>[ ] Create <code>docs/guides/CI_INTEGRATION.md</code> with examples for GitHub Actions, GitLab CI, Jenkins, Azure DevOps, and pre-commit hooks</li>
+</ul>
+<h3 id="medium-priority-value-demonstration">Medium Priority (Value Demonstration)</h3>
+<ul>
+<li>[ ] Create <code>docs/guides/REPORTING.md</code> documenting Gateway API metrics, trend endpoints, AI acceptance stats, and stakeholder reporting workflows</li>
+<li>[ ] Add "Why APME vs ansible-lint" comparison section to README.md or a dedicated guide</li>
+</ul>
+<h3 id="lower-priority-advancedfuture">Lower Priority (Advanced/Future)</h3>
+<ul>
+<li>[ ] Create <code>docs/guides/CUSTOM_RULES.md</code> with rule ID conventions and plugin SDK overview</li>
+<li>[ ] Create <code>docs/guides/AAP_INTEGRATION.md</code> for AAP/EE integration guidance</li>
+<li>[ ] Document the current "no VS Code extension yet" status and any recommended editor workflow</li>
+<li>[ ] Document Backstage integration pattern when plugin is available</li>
+</ul>
+<h2 id="next-steps">Next Steps</h2>
+<ol>
+<li>Review gaps with stakeholders to prioritize based on customer frequency</li>
+<li>Create <code>CI_INTEGRATION.md</code> as the highest-impact missing guide</li>
+<li>Create <code>REPORTING.md</code> for trends, dashboard metrics, and stakeholder workflows</li>
+<li>Re-run audit after documentation updates</li>
+</ol>
+              
+            </div>
+          </div><footer>
+    <div class="rst-footer-buttons" role="navigation" aria-label="Footer Navigation">
+        <a href="../docs-qa-audit-2026-06-10/" class="btn btn-neutral float-left" title="Docs QA Audit 2026-06-10"><span class="icon icon-circle-arrow-left"></span> Previous</a>
+        <a href="../../presentations/" class="btn btn-neutral float-right" title="Presentations">Next <span class="icon icon-circle-arrow-right"></span></a>
+    </div>
+
+  <hr/>
+
+  <div role="contentinfo">
+    <!-- Copyright etc -->
+  </div>
+
+  Built with <a href="https://www.mkdocs.org/">MkDocs</a> using a <a href="https://github.com/readthedocs/sphinx_rtd_theme">theme</a> provided by <a href="https://readthedocs.org">Read the Docs</a>.
+</footer>
+          
+        </div>
+      </div>
+
+    </section>
+
+  </div>
+
+  <div class="rst-versions" role="note" aria-label="Versions">
+  <span class="rst-current-version" data-toggle="rst-current-version">
+    
+        <span>
+          <a href="https://github.com/ansible/apme" class="fa fa-code-fork" style="color: #fcfcfc"> ansible/apme</a>
+        </span>
+    
+    
+      <span><a href="../docs-qa-audit-2026-06-10/" style="color: #fcfcfc">&laquo; Previous</a></span>
+    
+    
+      <span><a href="../../presentations/" style="color: #fcfcfc">Next &raquo;</a></span>
+    
+  </span>
+</div>
+    <script src="../../../js/jquery-3.6.0.min.js"></script>
+    <script>var base_url = "../../..";</script>
+    <script src="../../../js/theme_extra.js"></script>
+    <script src="../../../js/theme.js"></script>
+      <script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.3/dist/mermaid.min.js"></script>
+      <script src="../../../js/mermaid-init.js"></script>
+      <script src="../../../search/main.js"></script>
+    <script>
+        jQuery(function () {
+            SphinxRtdTheme.Navigation.enable(true);
+        });
+    </script>
+
+</body>
+</html>

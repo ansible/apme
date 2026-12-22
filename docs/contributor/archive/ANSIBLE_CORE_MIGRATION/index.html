@@ -1,0 +1,565 @@
+<!DOCTYPE html>
+<html class="writer-html5" lang="en" >
+<head>
+    <meta charset="utf-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><link rel="canonical" href="https://ansible.github.io/apme/docs/contributor/archive/ANSIBLE_CORE_MIGRATION/" />
+      <link rel="shortcut icon" href="../../../img/favicon.ico" />
+    <title>Ansible Core Migration - APME — Ansible Policy & Modernization Engine</title>
+    <link rel="stylesheet" href="../../../css/theme.css" />
+    <link rel="stylesheet" href="../../../css/theme_extra.css" />
+        <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/styles/github.min.css" />
+    
+      <script>
+        // Current page data
+        var mkdocs_page_name = "Ansible Core Migration";
+        var mkdocs_page_input_path = "contributor/archive/ANSIBLE_CORE_MIGRATION.md";
+        var mkdocs_page_url = "/apme/docs/contributor/archive/ANSIBLE_CORE_MIGRATION/";
+      </script>
+    
+    <!--[if lt IE 9]>
+      <script src="../../../js/html5shiv.min.js"></script>
+    <![endif]-->
+      <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/highlight.min.js"></script>
+      <script>hljs.highlightAll();</script> 
+</head>
+
+<body class="wy-body-for-nav" role="document">
+
+  <div class="wy-grid-for-nav">
+    <nav data-toggle="wy-nav-shift" class="wy-nav-side stickynav">
+    <div class="wy-side-scroll">
+      <div class="wy-side-nav-search">
+          <a href="../../.." class="icon icon-home"> APME — Ansible Policy & Modernization Engine
+        </a><div role="search">
+  <form id ="rtd-search-form" class="wy-form" action="../../../search.html" method="get">
+      <input type="text" name="q" placeholder="Search docs" aria-label="Search docs" title="Type search term here" />
+  </form>
+</div>
+      </div>
+
+      <div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="Navigation menu">
+              <ul>
+                <li class="toctree-l1"><a class="reference internal" href="../../..">Home</a>
+                </li>
+              </ul>
+              <p class="caption"><span class="caption-text">User</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/CLI/">CLI</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/RULE_CONFIGURATION/">Rule Configuration</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/PORTAL_DEPENDENCIES/">Portal Dependencies Tab</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/MCP_SERVER/">MCP Server</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/MOLECULE/">Molecule Validation</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/GIT_REQUIREMENTS/">Git Requirements</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/api/">Gateway API</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Rules Reference</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../../../user/rules/">Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../../user/rules/RULE_CATALOG/">Rule Catalog</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../../user/rules/LINT_RULE_MAPPING/">Lint Rule Mapping</a>
+                </li>
+    </ul>
+                  </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Admin</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../admin/">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../admin/DEPLOYMENT/">Deployment</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../admin/ABBENAY_AI/">Abbenay AI Providers</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../admin/SAFE_GIT_FETCH/">Safe Git Fetch</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../admin/PODMAN_OPA_ISSUES/">Podman/OPA Troubleshooting</a>
+                  </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Contributor</span></p>
+              <ul class="current">
+                  <li class="toctree-l1"><a class="reference internal" href="../../">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../DEVELOPMENT/">Development</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../TESTING/">Test Plan</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Architecture</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/">Pipeline Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/00-overview/">00 — Pipeline Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/01-initialization-and-ingestion/">01 — Initialization and Ingestion</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/02-session-management/">02 — Session Management</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/03-formatting/">03 — Formatting</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/04-parse-and-graph/">04 — Parse and Graph</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/05-collection-resolution/">05 — Collection Resolution</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/06-validator-fanout/">06 — Validator Fan-out</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/07-tier1-remediation/">07 — Tier 1 Remediation</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/08-ai-remediation/">08 — AI-Assisted Remediation</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/09-post-ai-deterministic/">09 — Post-AI Deterministic Pass</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/10-human-approval/">10 — Human Approval Flow</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/11-result-assembly/">11 — Result Assembly</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/12-output-and-presentation/">12 — CLI Output and Presentation</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/13-gateway-and-persistence/">13 — Gateway and Persistence</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/14-ui-integration/">14 — UI Integration</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/15-concurrency-model/">15 — Concurrency Model</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/16-diagnostics/">16 — Diagnostics</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/17-scaling-and-deployment/">17 — Scaling and Deployment</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/18-shared-ui-workflow-and-hosts/">18 — Shared UI Workflow and Hosts</a>
+                </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Design</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../../design/">Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../design/DESIGN_REMEDIATION/">Remediation Engine</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../design/DESIGN_VALIDATORS/">Validators</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../design/DESIGN_AI_ESCALATION/">AI Escalation</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../design/THIRD_PARTY_EXTENSIBILITY_OPTIONS/">Third-Party Extensibility</a>
+                </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Rule Internals</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../../rules/">Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../rules/RULE_DOC_FORMAT/">Rule Doc Format</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../rules/REMEDIATION_TIER_REPORT/">Remediation Tier Report</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../rules/APME_ANSIBLE_LINT_ARI_REVIEW/">ansible-lint / ARI Review</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../rules/ANSIBLELINT_COVERAGE/">ansible-lint Coverage</a>
+                </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Reports</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../../reports/docs-accuracy-audit-2026-12-21/">Docs Accuracy Audit 2026-12-21</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../reports/docs-qa-audit-2026-06-10/">Docs QA Audit 2026-06-10</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../reports/docs-qa-audit-2026-05-21/">Docs QA Audit 2026-05-21</a>
+                </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../presentations/">Presentations</a>
+                  </li>
+                  <li class="toctree-l1 current"><a class="reference internal current" >Archive</a>
+    <ul class="current">
+                <li class="toctree-l2"><a class="reference internal" href="../">Overview</a>
+                </li>
+                <li class="toctree-l2 current"><a class="reference internal current" href="#">Ansible Core Migration</a>
+    <ul class="current">
+    <li class="toctree-l3"><a class="reference internal" href="#summary">Summary</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#detailed-breakdown">Detailed breakdown</a>
+        <ul>
+    <li class="toctree-l4"><a class="reference internal" href="#1-data-tagging-trust-model-inversion-critical">1. Data tagging — trust model inversion (CRITICAL)</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#2-jinja-in-conditionals-high">2. Jinja in conditionals (HIGH)</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#3-become-timeout-now-unreachable-high">3. Become timeout now unreachable (HIGH)</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#4-jinja2-filter-behavior-on-nested-vars-medium">4. Jinja2 filter behavior on nested vars (MEDIUM)</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#5-ansiblevaultencryptedunicode-removed-low">5. AnsibleVaultEncryptedUnicode removed (LOW)</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#6-bare-include-removed-high">6. Bare include: removed (HIGH)</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#7-with_-loop-deprecation-medium">7. with_* loop deprecation (MEDIUM)</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#8-python-version-requirements-medium">8. Python version requirements (MEDIUM)</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#9-network-collection-incompatibilities-medium">9. Network collection incompatibilities (MEDIUM)</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#10-error-message-string-parsing-low">10. Error message string parsing (LOW)</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#11-default_transport-smart-removed-220-low">11. DEFAULT_TRANSPORT smart removed — 2.20 (LOW)</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#12-module-string-options-accept-none-low">12. Module string options accept None (LOW)</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#implementation-approach">Implementation approach</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#source">Source</a>
+    </li>
+    </ul>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../ARCHITECTURE/">Architecture (legacy)</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../DATA_FLOW/">Data Flow (legacy)</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../DESIGN_DASHBOARD/">Dashboard Design (legacy)</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../RESEARCH_REVIEW/">Research Review</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../research/">Research</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../mockups/">Mockups</a>
+                </li>
+    </ul>
+                  </li>
+              </ul>
+      </div>
+    </div>
+    </nav>
+
+    <section data-toggle="wy-nav-shift" class="wy-nav-content-wrap">
+      <nav class="wy-nav-top" role="navigation" aria-label="Mobile navigation menu">
+          <i data-toggle="wy-nav-top" class="fa fa-bars"></i>
+          <a href="../../..">APME — Ansible Policy & Modernization Engine</a>
+        
+      </nav>
+      <div class="wy-nav-content">
+        <div class="rst-content"><div role="navigation" aria-label="breadcrumbs navigation">
+  <ul class="wy-breadcrumbs">
+    <li><a href="../../.." class="icon icon-home" aria-label="Docs"></a></li>
+          <li class="breadcrumb-item">Contributor</li>
+          <li class="breadcrumb-item">Archive</li>
+      <li class="breadcrumb-item active">Ansible Core Migration</li>
+    <li class="wy-breadcrumbs-aside">
+          <a href="https://github.com/ansible/apme/edit/main/docs/contributor/archive/ANSIBLE_CORE_MIGRATION.md">Edit on ansible/apme</a>
+    </li>
+  </ul>
+  <hr/>
+</div>
+          <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
+            <div class="section" itemprop="articleBody">
+              
+                <h1 id="ansible-core-219-220-migration-rules">ansible-core 2.19 / 2.20 migration rules</h1>
+<p>This document catalogues the breaking changes in ansible-core 2.19 and 2.20, maps each to an APME rule (existing or planned), and describes the detection approach.</p>
+<h2 id="summary">Summary</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Breaking change</th>
+<th>Severity</th>
+<th>Rule</th>
+<th>Status</th>
+<th>Fixer</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>Data tagging — trust model inversion</td>
+<td>CRITICAL</td>
+<td>M005</td>
+<td><strong>Implemented</strong> (native)</td>
+<td>Tier 2 (AI)</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Jinja in conditionals (<code>when: "{{ }}"</code>)</td>
+<td>HIGH</td>
+<td><strong>L015</strong></td>
+<td><strong>Exists</strong> (OPA)</td>
+<td><strong>Yes</strong> (L015 transform)</td>
+</tr>
+<tr>
+<td>3</td>
+<td>Become timeout now unreachable</td>
+<td>HIGH</td>
+<td>M006</td>
+<td><strong>Implemented</strong> (OPA)</td>
+<td><strong>Yes</strong> (M006 transform)</td>
+</tr>
+<tr>
+<td>4</td>
+<td>Jinja2 filter behavior on nested vars</td>
+<td>MEDIUM</td>
+<td>M007</td>
+<td>Planned (native)</td>
+<td>—</td>
+</tr>
+<tr>
+<td>5</td>
+<td><code>AnsibleVaultEncryptedUnicode</code> removed</td>
+<td>LOW</td>
+<td>—</td>
+<td>Not codifiable (plugin code)</td>
+<td>—</td>
+</tr>
+<tr>
+<td>6</td>
+<td>Bare <code>include:</code> removed</td>
+<td>HIGH</td>
+<td>M008</td>
+<td><strong>Implemented</strong> (OPA)</td>
+<td><strong>Yes</strong> (M008 transform)</td>
+</tr>
+<tr>
+<td>7</td>
+<td><code>with_*</code> loop deprecation</td>
+<td>MEDIUM</td>
+<td>M009</td>
+<td><strong>Implemented</strong> (OPA)</td>
+<td><strong>Yes</strong> (M009 transform, simple cases)</td>
+</tr>
+<tr>
+<td>8</td>
+<td>Python version requirements</td>
+<td>MEDIUM</td>
+<td>M010</td>
+<td><strong>Implemented</strong> (native)</td>
+<td>Tier 3 (manual)</td>
+</tr>
+<tr>
+<td>9</td>
+<td>Network collection incompatibilities</td>
+<td>MEDIUM</td>
+<td>M011</td>
+<td><strong>Implemented</strong> (OPA)</td>
+<td>Tier 3 (informational)</td>
+</tr>
+<tr>
+<td>10</td>
+<td>Error message string parsing</td>
+<td>LOW</td>
+<td>M012</td>
+<td>Planned (native)</td>
+<td>—</td>
+</tr>
+<tr>
+<td>11</td>
+<td><code>DEFAULT_TRANSPORT: smart</code> removed (2.20)</td>
+<td>LOW</td>
+<td>M013</td>
+<td>Planned (native)</td>
+<td>—</td>
+</tr>
+<tr>
+<td>12</td>
+<td>Module string options accept None</td>
+<td>LOW</td>
+<td>L058/L059</td>
+<td><strong>Exists</strong> (ansible)</td>
+<td>—</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="detailed-breakdown">Detailed breakdown</h2>
+<h3 id="1-data-tagging-trust-model-inversion-critical">1. Data tagging — trust model inversion (CRITICAL)</h3>
+<p><strong>Change</strong>: The trust model is inverted in 2.19. Previously all strings were implicitly trusted as Jinja2 templates unless wrapped with <code>!unsafe</code>. Now only strings from trusted sources (playbook files, role files, vars files) are eligible for template rendering. Strings from module results (registered vars), external sources, and <code>!unsafe</code>-marked strings are untrusted and will not be re-templated.</p>
+<p><strong>Impact</strong>: Any playbook that registers a variable and then uses it inside a Jinja2 template expression will behave differently. Conditionals that embed <code>{{ }}</code> blocks referencing registered variables may fail with "Conditional is marked as unsafe."</p>
+<p><strong>Detection</strong>: Native rule on scandata. The engine already tracks variable definitions (<code>register</code>, <code>set_fact</code>) and usages. Detect patterns where a registered variable is referenced inside a <code>{{ }}</code> expression in a subsequent task's template context (e.g., <code>"{{ result.stdout }}"</code> in a <code>when</code>, <code>template</code>, <code>lineinfile</code>, or <code>debug msg</code>).</p>
+<p><strong>Example violation</strong>:</p>
+<pre><code class="language-yaml">- name: Get hostname
+  ansible.builtin.command: hostname
+  register: result
+
+- name: Show hostname
+  ansible.builtin.debug:
+    msg: &quot;Hostname is {{ result.stdout }}&quot;  # 2.19: result.stdout is untrusted
+</code></pre>
+<p><strong>Rule</strong>: M005 (implemented, native). <strong>Fixer</strong>: Tier 2 — AI-proposable (requires understanding template intent).</p>
+<hr />
+<h3 id="2-jinja-in-conditionals-high">2. Jinja in conditionals (HIGH)</h3>
+<p><strong>Change</strong>: <code>when</code> and <code>until</code> should not contain embedded <code>{{ }}</code> template expressions.</p>
+<p><strong>Detection</strong>: Already covered by <strong>L015</strong> (OPA, <code>no-jinja-when</code>). Detects <code>{{ }}</code> inside <code>when</code> values.</p>
+<p><strong>Example violation</strong>:</p>
+<pre><code class="language-yaml">- name: Check result
+  ansible.builtin.debug:
+    msg: ok
+  when: &quot;{{ result.rc == 0 }}&quot;    # L015 fires
+</code></pre>
+<p><strong>Fix</strong>: <code>when: result.rc == 0</code></p>
+<p><strong>Rule</strong>: L015 (exists, OPA)</p>
+<hr />
+<h3 id="3-become-timeout-now-unreachable-high">3. Become timeout now unreachable (HIGH)</h3>
+<p><strong>Change</strong>: Timeout waiting for privilege escalation (<code>become</code>) is now an <code>UNREACHABLE</code> error, not a task error. <code>ignore_errors: true</code> will not catch it.</p>
+<p><strong>Detection</strong>: OPA rule. Check for tasks with <code>become: true</code> and <code>ignore_errors: true</code> but without <code>ignore_unreachable: true</code>.</p>
+<p><strong>Example violation</strong>:</p>
+<pre><code class="language-yaml">- name: Risky become task
+  ansible.builtin.command: whoami
+  become: true
+  ignore_errors: true           # M006: won't catch become timeout in 2.19+
+</code></pre>
+<p><strong>Fix</strong>: Add <code>ignore_unreachable: true</code> or handle the error differently.</p>
+<p><strong>Rule</strong>: M006 (implemented, OPA). <strong>Fixer</strong>: Deterministic — adds <code>ignore_unreachable: true</code>.</p>
+<hr />
+<h3 id="4-jinja2-filter-behavior-on-nested-vars-medium">4. Jinja2 filter behavior on nested vars (MEDIUM)</h3>
+<p><strong>Change</strong>: Filters <code>default</code>, <code>mandatory</code>, <code>defined</code>, <code>undefined</code> behave differently for nested non-scalars with embedded templates. Nested values are now templated on use (lazy evaluation). <code>complex_var is defined</code> passes even if <code>complex_var.nested</code> is undefined.</p>
+<p><strong>Detection</strong>: Native rule. Detect <code>is defined</code> / <code>default()</code> filter usage on variables known to be complex (registered vars, dict/list vars from set_fact). Heuristic — flags patterns likely to be affected.</p>
+<p><strong>Example violation</strong>:</p>
+<pre><code class="language-yaml">- name: Check nested
+  ansible.builtin.debug:
+    msg: &quot;{{ complex_var.nested | default('fallback') }}&quot;
+  when: complex_var is defined    # 2.19: passes even if .nested is undefined
+</code></pre>
+<p><strong>Rule</strong>: M007 (planned, native)</p>
+<hr />
+<h3 id="5-ansiblevaultencryptedunicode-removed-low">5. AnsibleVaultEncryptedUnicode removed (LOW)</h3>
+<p><strong>Change</strong>: Internal type <code>AnsibleVaultEncryptedUnicode</code> replaced by <code>EncryptedString</code>. Affects custom action plugins, filter plugins, or Python code referencing this type.</p>
+<p><strong>Detection</strong>: Not codifiable from playbook YAML. Would require inspecting custom plugin Python source code. Out of scope for playbook-level analysis.</p>
+<p><strong>Rule</strong>: None</p>
+<hr />
+<h3 id="6-bare-include-removed-high">6. Bare <code>include:</code> removed (HIGH)</h3>
+<p><strong>Change</strong>: The bare <code>include:</code> directive (deprecated since 2.4) is removed.</p>
+<p><strong>Detection</strong>: OPA rule. Check for tasks using <code>include</code> as the module name (not <code>include_tasks</code> or <code>import_tasks</code>).</p>
+<p><strong>Example violation</strong>:</p>
+<pre><code class="language-yaml">- include: tasks/setup.yml       # M008: use include_tasks or import_tasks
+</code></pre>
+<p><strong>Fix</strong>: Use <code>include_tasks:</code> (dynamic) or <code>import_tasks:</code> (static).</p>
+<p><strong>Rule</strong>: M008 (implemented, OPA). <strong>Fixer</strong>: Deterministic — rewrites to <code>ansible.builtin.include_tasks</code>.</p>
+<hr />
+<h3 id="7-with_-loop-deprecation-medium">7. <code>with_*</code> loop deprecation (MEDIUM)</h3>
+<p><strong>Change</strong>: All <code>with_*</code> style loops (<code>with_items</code>, <code>with_dict</code>, <code>with_fileglob</code>, etc.) are deprecated in favor of <code>loop:</code> + filters.</p>
+<p><strong>Detection</strong>: OPA rule. Check task <code>options</code> keys for any key starting with <code>with_</code>.</p>
+<p><strong>Example violation</strong>:</p>
+<pre><code class="language-yaml">- name: Install packages
+  ansible.builtin.yum:
+    name: &quot;{{ item }}&quot;
+    state: present
+  with_items:                     # M009: use loop: instead
+    - httpd
+    - nginx
+</code></pre>
+<p><strong>Fix</strong>: <code>loop: ["httpd", "nginx"]</code></p>
+<p><strong>Rule</strong>: M009 (implemented, OPA). <strong>Fixer</strong>: Deterministic for <code>with_items</code>/<code>with_list</code>/<code>with_flattened</code> → <code>loop:</code>. Complex <code>with_*</code> forms (with_dict, with_subelements) are Tier 2 (AI).</p>
+<hr />
+<h3 id="8-python-version-requirements-medium">8. Python version requirements (MEDIUM)</h3>
+<p><strong>Change</strong>: ansible-core 2.18+ requires Python 3.11+ on the control node and Python 3.8+ on target nodes. Python 2.7 is dropped.</p>
+<p><strong>Detection</strong>: Native rule. Check for <code>ansible_python_interpreter</code> set to a Python 2.x path (e.g., <code>/usr/bin/python2</code>, <code>/usr/bin/python2.7</code>) in variables, group_vars, host_vars, or task options.</p>
+<p><strong>Example violation</strong>:</p>
+<pre><code class="language-yaml">vars:
+  ansible_python_interpreter: /usr/bin/python2.7   # M010: Python 2 dropped
+</code></pre>
+<p><strong>Rule</strong>: M010 (implemented, native). <strong>Fixer</strong>: Tier 3 — manual (user must choose the correct Python 3 path).</p>
+<hr />
+<h3 id="9-network-collection-incompatibilities-medium">9. Network collection incompatibilities (MEDIUM)</h3>
+<p><strong>Change</strong>: <code>ansible.netcommon</code> and vendor network collections (EOS, IOS, NXOS, IOS-XR, JunOS) had compatibility issues with 2.19's data tagging.</p>
+<p><strong>Detection</strong>: OPA rule. Check for usage of known affected network modules (<code>ios_command</code>, <code>eos_config</code>, <code>nxos_*</code>, <code>junos_*</code>, etc.). Flag as informational — recommend upgrading netcommon and vendor collections alongside core.</p>
+<p><strong>Example violation</strong>:</p>
+<pre><code class="language-yaml">- name: Get config
+  cisco.ios.ios_command:          # M011: check collection version for 2.19 compat
+    commands: show running-config
+</code></pre>
+<p><strong>Rule</strong>: M011 (implemented, OPA). <strong>Fixer</strong>: Tier 3 — informational (user must upgrade collections).</p>
+<hr />
+<h3 id="10-error-message-string-parsing-low">10. Error message string parsing (LOW)</h3>
+<p><strong>Change</strong>: Error messages are more verbose and include operational context. Automation that parses or matches error message strings will break. The <code>exception</code> key in task results is renamed to <code>failed_when_suppressed_exception</code> when using <code>failed_when</code>.</p>
+<p><strong>Detection</strong>: Native rule. Detect <code>when</code> or <code>failed_when</code> conditions that do string comparison on <code>result.msg</code> or <code>result.exception</code>.</p>
+<p><strong>Example violation</strong>:</p>
+<pre><code class="language-yaml">- name: Check error
+  ansible.builtin.debug:
+    msg: ok
+  when: &quot;'Permission denied' in result.msg&quot;   # M012: error format changed in 2.19
+</code></pre>
+<p><strong>Rule</strong>: M012 (planned, native)</p>
+<hr />
+<h3 id="11-default_transport-smart-removed-220-low">11. DEFAULT_TRANSPORT smart removed — 2.20 (LOW)</h3>
+<p><strong>Change</strong>: In 2.20, <code>DEFAULT_TRANSPORT</code> no longer supports the <code>smart</code> value.</p>
+<p><strong>Detection</strong>: Native rule. Check <code>ansible.cfg</code> or task-level <code>connection: smart</code> settings.</p>
+<p><strong>Example violation</strong>:</p>
+<pre><code class="language-ini"># ansible.cfg
+[defaults]
+transport = smart    # M013: 'smart' removed in 2.20
+</code></pre>
+<p><strong>Rule</strong>: M013 (planned, native)</p>
+<hr />
+<h3 id="12-module-string-options-accept-none-low">12. Module string options accept None (LOW)</h3>
+<p><strong>Change</strong>: Since 2.19.1, module options of type <code>string</code> now accept <code>None</code> and convert to empty string. Previously <code>None</code> caused an error.</p>
+<p><strong>Detection</strong>: Already covered by argspec validation (<strong>L058/L059</strong>). These rules validate module arguments against the actual argspec, which includes type checking.</p>
+<p><strong>Rule</strong>: L058, L059 (exists, ansible validator)</p>
+<hr />
+<h2 id="implementation-approach">Implementation approach</h2>
+<p>All new M-series rules should be <strong>version-gated</strong>: they only fire when the target <code>ansible_core_version</code> is 2.19+ (or 2.20+ for M013). The version is available in the <code>ValidateRequest</code> and in <code>ScanContext</code>.</p>
+<p><strong>OPA rules</strong> (M006, M008, M009, M011): Add to the Rego bundle. The target version can be passed as <code>input.ansible_core_version</code> and checked in the rule guard.</p>
+<p><strong>Native rules</strong> (M005, M007, M010, M012, M013): Add to <code>validators/native/rules/</code>. Use <code>context.scandata</code> for variable tracking and template pattern detection.</p>
+<p>Each rule gets:
+- A colocated test (<code>*_test.py</code> or <code>*_test.rego</code>)
+- A <code>.md</code> doc with violation/pass examples (per <a href="../../rules/RULE_DOC_FORMAT/">RULE_DOC_FORMAT.md</a>)
+- An entry in <a href="../../../user/rules/LINT_RULE_MAPPING/">LINT_RULE_MAPPING.md</a></p>
+<h2 id="source">Source</h2>
+<p>This analysis is derived from the ansible-core 2.19 and 2.20 changelogs and migration guides. The original knowledge was captured in <code>2.20</code> (a Google Apps Script that used an LLM for migration analysis). This document replaces that approach with deterministic, codified rules.</p>
+              
+            </div>
+          </div><footer>
+    <div class="rst-footer-buttons" role="navigation" aria-label="Footer Navigation">
+        <a href="../" class="btn btn-neutral float-left" title="Overview"><span class="icon icon-circle-arrow-left"></span> Previous</a>
+        <a href="../ARCHITECTURE/" class="btn btn-neutral float-right" title="Architecture (legacy)">Next <span class="icon icon-circle-arrow-right"></span></a>
+    </div>
+
+  <hr/>
+
+  <div role="contentinfo">
+    <!-- Copyright etc -->
+  </div>
+
+  Built with <a href="https://www.mkdocs.org/">MkDocs</a> using a <a href="https://github.com/readthedocs/sphinx_rtd_theme">theme</a> provided by <a href="https://readthedocs.org">Read the Docs</a>.
+</footer>
+          
+        </div>
+      </div>
+
+    </section>
+
+  </div>
+
+  <div class="rst-versions" role="note" aria-label="Versions">
+  <span class="rst-current-version" data-toggle="rst-current-version">
+    
+        <span>
+          <a href="https://github.com/ansible/apme" class="fa fa-code-fork" style="color: #fcfcfc"> ansible/apme</a>
+        </span>
+    
+    
+      <span><a href="../" style="color: #fcfcfc">&laquo; Previous</a></span>
+    
+    
+      <span><a href="../ARCHITECTURE/" style="color: #fcfcfc">Next &raquo;</a></span>
+    
+  </span>
+</div>
+    <script src="../../../js/jquery-3.6.0.min.js"></script>
+    <script>var base_url = "../../..";</script>
+    <script src="../../../js/theme_extra.js"></script>
+    <script src="../../../js/theme.js"></script>
+      <script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.3/dist/mermaid.min.js"></script>
+      <script src="../../../js/mermaid-init.js"></script>
+      <script src="../../../search/main.js"></script>
+    <script>
+        jQuery(function () {
+            SphinxRtdTheme.Navigation.enable(true);
+        });
+    </script>
+
+</body>
+</html>

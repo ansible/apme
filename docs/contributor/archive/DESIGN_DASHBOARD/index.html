@@ -1,0 +1,776 @@
+<!DOCTYPE html>
+<html class="writer-html5" lang="en" >
+<head>
+    <meta charset="utf-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><link rel="canonical" href="https://ansible.github.io/apme/docs/contributor/archive/DESIGN_DASHBOARD/" />
+      <link rel="shortcut icon" href="../../../img/favicon.ico" />
+    <title>Dashboard Design (legacy) - APME — Ansible Policy & Modernization Engine</title>
+    <link rel="stylesheet" href="../../../css/theme.css" />
+    <link rel="stylesheet" href="../../../css/theme_extra.css" />
+        <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/styles/github.min.css" />
+    
+      <script>
+        // Current page data
+        var mkdocs_page_name = "Dashboard Design (legacy)";
+        var mkdocs_page_input_path = "contributor/archive/DESIGN_DASHBOARD.md";
+        var mkdocs_page_url = "/apme/docs/contributor/archive/DESIGN_DASHBOARD/";
+      </script>
+    
+    <!--[if lt IE 9]>
+      <script src="../../../js/html5shiv.min.js"></script>
+    <![endif]-->
+      <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/highlight.min.js"></script>
+      <script>hljs.highlightAll();</script> 
+</head>
+
+<body class="wy-body-for-nav" role="document">
+
+  <div class="wy-grid-for-nav">
+    <nav data-toggle="wy-nav-shift" class="wy-nav-side stickynav">
+    <div class="wy-side-scroll">
+      <div class="wy-side-nav-search">
+          <a href="../../.." class="icon icon-home"> APME — Ansible Policy & Modernization Engine
+        </a><div role="search">
+  <form id ="rtd-search-form" class="wy-form" action="../../../search.html" method="get">
+      <input type="text" name="q" placeholder="Search docs" aria-label="Search docs" title="Type search term here" />
+  </form>
+</div>
+      </div>
+
+      <div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="Navigation menu">
+              <ul>
+                <li class="toctree-l1"><a class="reference internal" href="../../..">Home</a>
+                </li>
+              </ul>
+              <p class="caption"><span class="caption-text">User</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/CLI/">CLI</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/RULE_CONFIGURATION/">Rule Configuration</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/PORTAL_DEPENDENCIES/">Portal Dependencies Tab</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/MCP_SERVER/">MCP Server</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/MOLECULE/">Molecule Validation</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/GIT_REQUIREMENTS/">Git Requirements</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/api/">Gateway API</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Rules Reference</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../../../user/rules/">Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../../user/rules/RULE_CATALOG/">Rule Catalog</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../../user/rules/LINT_RULE_MAPPING/">Lint Rule Mapping</a>
+                </li>
+    </ul>
+                  </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Admin</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../admin/">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../admin/DEPLOYMENT/">Deployment</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../admin/ABBENAY_AI/">Abbenay AI Providers</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../admin/SAFE_GIT_FETCH/">Safe Git Fetch</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../admin/PODMAN_OPA_ISSUES/">Podman/OPA Troubleshooting</a>
+                  </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Contributor</span></p>
+              <ul class="current">
+                  <li class="toctree-l1"><a class="reference internal" href="../../">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../DEVELOPMENT/">Development</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../TESTING/">Test Plan</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Architecture</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/">Pipeline Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/00-overview/">00 — Pipeline Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/01-initialization-and-ingestion/">01 — Initialization and Ingestion</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/02-session-management/">02 — Session Management</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/03-formatting/">03 — Formatting</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/04-parse-and-graph/">04 — Parse and Graph</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/05-collection-resolution/">05 — Collection Resolution</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/06-validator-fanout/">06 — Validator Fan-out</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/07-tier1-remediation/">07 — Tier 1 Remediation</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/08-ai-remediation/">08 — AI-Assisted Remediation</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/09-post-ai-deterministic/">09 — Post-AI Deterministic Pass</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/10-human-approval/">10 — Human Approval Flow</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/11-result-assembly/">11 — Result Assembly</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/12-output-and-presentation/">12 — CLI Output and Presentation</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/13-gateway-and-persistence/">13 — Gateway and Persistence</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/14-ui-integration/">14 — UI Integration</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/15-concurrency-model/">15 — Concurrency Model</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/16-diagnostics/">16 — Diagnostics</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/17-scaling-and-deployment/">17 — Scaling and Deployment</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/18-shared-ui-workflow-and-hosts/">18 — Shared UI Workflow and Hosts</a>
+                </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Design</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../../design/">Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../design/DESIGN_REMEDIATION/">Remediation Engine</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../design/DESIGN_VALIDATORS/">Validators</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../design/DESIGN_AI_ESCALATION/">AI Escalation</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../design/THIRD_PARTY_EXTENSIBILITY_OPTIONS/">Third-Party Extensibility</a>
+                </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Rule Internals</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../../rules/">Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../rules/RULE_DOC_FORMAT/">Rule Doc Format</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../rules/REMEDIATION_TIER_REPORT/">Remediation Tier Report</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../rules/APME_ANSIBLE_LINT_ARI_REVIEW/">ansible-lint / ARI Review</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../rules/ANSIBLELINT_COVERAGE/">ansible-lint Coverage</a>
+                </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Reports</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../../reports/docs-accuracy-audit-2026-12-21/">Docs Accuracy Audit 2026-12-21</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../reports/docs-qa-audit-2026-06-10/">Docs QA Audit 2026-06-10</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../reports/docs-qa-audit-2026-05-21/">Docs QA Audit 2026-05-21</a>
+                </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../presentations/">Presentations</a>
+                  </li>
+                  <li class="toctree-l1 current"><a class="reference internal current" >Archive</a>
+    <ul class="current">
+                <li class="toctree-l2"><a class="reference internal" href="../">Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../ANSIBLE_CORE_MIGRATION/">Ansible Core Migration</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../ARCHITECTURE/">Architecture (legacy)</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../DATA_FLOW/">Data Flow (legacy)</a>
+                </li>
+                <li class="toctree-l2 current"><a class="reference internal current" href="#">Dashboard Design (legacy)</a>
+    <ul class="current">
+    <li class="toctree-l3"><a class="reference internal" href="#status-proposed-phase-4">Status: proposed (Phase 4)</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#problem-statement">Problem statement</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#architecture">Architecture</a>
+        <ul>
+    <li class="toctree-l4"><a class="reference internal" href="#container-placement">Container placement</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#why-a-gateway-container-not-an-http-layer-on-engine">Why a gateway container, not an HTTP layer on Engine</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#api-design">API design</a>
+        <ul>
+    <li class="toctree-l4"><a class="reference internal" href="#endpoints">Endpoints</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#websocket-session-protocol">WebSocket Session Protocol</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#openapi">OpenAPI</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#persistence">Persistence</a>
+        <ul>
+    <li class="toctree-l4"><a class="reference internal" href="#schema-core-tables">Schema (core tables)</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#storage-backend">Storage backend</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#authentication-authorization">Authentication &amp; authorization</a>
+        <ul>
+    <li class="toctree-l4"><a class="reference internal" href="#model">Model</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#authorization">Authorization</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#frontend">Frontend</a>
+        <ul>
+    <li class="toctree-l4"><a class="reference internal" href="#technology">Technology</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#key-views">Key views</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#implementation-plan">Implementation plan</a>
+        <ul>
+    <li class="toctree-l4"><a class="reference internal" href="#phase-4a-api-gateway-activity-history">Phase 4a: API gateway + activity history</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#phase-4b-frontend-spa">Phase 4b: Frontend SPA</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#phase-4c-remediation-queue">Phase 4c: Remediation queue</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#phase-4d-auth-enterprise">Phase 4d: Auth + enterprise</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#grpc-http-translation">gRPC ↔ HTTP translation</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#diagnostics-in-the-dashboard">Diagnostics in the dashboard</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#scaling-considerations">Scaling considerations</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#open-questions">Open questions</a>
+    </li>
+    </ul>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../RESEARCH_REVIEW/">Research Review</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../research/">Research</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../mockups/">Mockups</a>
+                </li>
+    </ul>
+                  </li>
+              </ul>
+      </div>
+    </div>
+    </nav>
+
+    <section data-toggle="wy-nav-shift" class="wy-nav-content-wrap">
+      <nav class="wy-nav-top" role="navigation" aria-label="Mobile navigation menu">
+          <i data-toggle="wy-nav-top" class="fa fa-bars"></i>
+          <a href="../../..">APME — Ansible Policy & Modernization Engine</a>
+        
+      </nav>
+      <div class="wy-nav-content">
+        <div class="rst-content"><div role="navigation" aria-label="breadcrumbs navigation">
+  <ul class="wy-breadcrumbs">
+    <li><a href="../../.." class="icon icon-home" aria-label="Docs"></a></li>
+          <li class="breadcrumb-item">Contributor</li>
+          <li class="breadcrumb-item">Archive</li>
+      <li class="breadcrumb-item active">Dashboard Design (legacy)</li>
+    <li class="wy-breadcrumbs-aside">
+          <a href="https://github.com/ansible/apme/edit/main/docs/contributor/archive/DESIGN_DASHBOARD.md">Edit on ansible/apme</a>
+    </li>
+  </ul>
+  <hr/>
+</div>
+          <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
+            <div class="section" itemprop="articleBody">
+              
+                <h1 id="dashboard-presentation-layer-design">Dashboard &amp; Presentation Layer Design</h1>
+<h2 id="status-proposed-phase-4">Status: proposed (Phase 4)</h2>
+<p>This document describes the architecture for adding an HTTP/WebSocket presentation layer to APME, enabling a web dashboard for findings management, remediation tracking, and enterprise integration.</p>
+<hr />
+<h2 id="problem-statement">Problem statement</h2>
+<p>The CLI is sufficient for developer workstations and CI pipelines, but enterprise adoption requires:</p>
+<ul>
+<li>A web UI for browsing <strong>check</strong> results, filtering by rule/severity/file, and tracking remediation progress</li>
+<li>Persistent <strong>activity</strong> history (the CLI is fire-and-forget)</li>
+<li>A remediation queue for reviewing and accepting/rejecting AI-proposed fixes (Phase 3 integration)</li>
+<li>Multi-user access with authentication</li>
+<li>API access for CI/CD systems, IDE plugins, and third-party integrations</li>
+</ul>
+<hr />
+<h2 id="architecture">Architecture</h2>
+<h3 id="container-placement">Container placement</h3>
+<p>The presentation layer adds two components to the pod:</p>
+<pre><code>┌──────────────────────────── apme-pod ─────────────────────────────┐
+│                                                                    │
+│  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────┐          │
+│  │ Engine  │  │  Native  │  │   OPA    │  │ Ansible  │  ...     │
+│  │  :50051  │  │  :50055  │  │  :50054  │  │  :50053  │          │
+│  └────┬─────┘  └──────────┘  └──────────┘  └──────────┘          │
+│       │                                                           │
+│  ┌────┴──────────────────────────────────────────┐                │
+│  │            API Gateway :8080                   │                │
+│  │  FastAPI (async) — REST + WebSocket            │                │
+│  │  gRPC client → Engine.FixSession (check/remediate), Format     │                │
+│  └────┬──────────────────────────────────────────┘                │
+│       │                                                           │
+│  ┌────┴────────────┐                                              │
+│  │ PostgreSQL :5432 │  (sidecar — persistent volume)              │
+│  └──────────────────┘                                              │
+│       │                                                           │
+└───────┼───────────────────────────────────────────────────────────┘
+        │ HTTP/WS
+        ▼
+   ┌──────────┐
+   │  Browser  │  or CI/CD, IDE plugin, curl
+   │  (SPA)    │
+   └──────────┘
+</code></pre>
+<p>The <strong>API Gateway</strong> is a new container in the pod. It:</p>
+<ol>
+<li>Speaks HTTP/WebSocket externally (port 8080)</li>
+<li>Speaks gRPC internally to Engine (localhost:50051)</li>
+<li>Owns the persistence layer (activity history, user sessions, remediation queue)</li>
+<li>Serves the static SPA assets (or delegates to a CDN in production)</li>
+</ol>
+<h3 id="why-a-gateway-container-not-an-http-layer-on-engine">Why a gateway container, not an HTTP layer on Engine</h3>
+<table>
+<thead>
+<tr>
+<th>Concern</th>
+<th>Engine</th>
+<th>Gateway</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Protocol</td>
+<td>gRPC only</td>
+<td>HTTP/WS → gRPC translation</td>
+</tr>
+<tr>
+<td>State</td>
+<td>Ephemeral <code>SessionState</code> for <code>FixSession</code> (no durable DB); Gateway owns persistence</td>
+<td>Stateful (activity history, users, queue)</td>
+</tr>
+<tr>
+<td>Scaling</td>
+<td>Scale with pod</td>
+<td>Could be extracted for multi-pod</td>
+</tr>
+<tr>
+<td>Auth</td>
+<td>None (internal trust)</td>
+<td>OAuth2/OIDC, API tokens</td>
+</tr>
+<tr>
+<td>Dependencies</td>
+<td>grpcio, engine</td>
+<td>FastAPI, SQLAlchemy, auth libraries</td>
+</tr>
+</tbody>
+</table>
+<p>Engine stays pure gRPC and stateless. The gateway handles everything HTTP, auth, and persistence. This separation means Engine's contract is unchanged — the CLI, gateway, and any future consumer use the same gRPC surface via <strong><code>FixSession</code></strong> for check and remediate (ADR-039).</p>
+<hr />
+<h2 id="api-design">API design</h2>
+<h3 id="endpoints">Endpoints</h3>
+<pre><code># Health &amp; System
+GET    /api/v1/health                 Aggregate health (gateway + all backend services)
+GET    /api/v1/ai/models              List available AI models from Abbenay
+
+# Dashboard
+GET    /api/v1/dashboard/summary      Aggregate statistics (projects, scans, violations, health)
+GET    /api/v1/dashboard/rankings     Ranked project lists (by health, violations, activity)
+
+# Projects (ADR-037)
+POST   /api/v1/projects               Create a project
+GET    /api/v1/projects               List projects with summary data
+GET    /api/v1/projects/{id}          Project detail with latest scan info
+PATCH  /api/v1/projects/{id}          Update project metadata
+DELETE /api/v1/projects/{id}          Delete project and cascade activity
+GET    /api/v1/projects/{id}/activity Project activity history
+GET    /api/v1/projects/{id}/violations Violations from latest scan
+GET    /api/v1/projects/{id}/trend    Violation trend over time
+GET    /api/v1/projects/{id}/dependencies Collections and Python packages (ADR-040)
+WS     /api/v1/projects/{id}/ws/operate Check/remediate via WebSocket
+
+# Dependencies (ADR-040)
+GET    /api/v1/collections            All collections with usage counts
+GET    /api/v1/collections/{fqcn}     Collection detail with dependent projects
+GET    /api/v1/collections/{fqcn}/projects Projects using this collection
+GET    /api/v1/python-packages        All Python packages with usage counts
+GET    /api/v1/python-packages/{name} Package detail with dependent projects
+
+# Sessions &amp; Activity
+GET    /api/v1/sessions               List sessions
+GET    /api/v1/sessions/{id}          Session detail with activity
+GET    /api/v1/sessions/{id}/trend    Session violation trend
+GET    /api/v1/activity               List activity (paginated, filterable)
+GET    /api/v1/activity/{id}          Activity detail (violations, proposals, logs, patches)
+DELETE /api/v1/activity/{id}          Delete activity record
+
+# Statistics
+GET    /api/v1/violations/top         Most frequently violated rules
+GET    /api/v1/stats/remediation-rates Remediation counts by rule
+GET    /api/v1/stats/ai-acceptance    AI proposal acceptance rates by rule
+
+# Feedback (pre-production)
+GET    /api/v1/feedback/enabled       Check if feedback feature is enabled
+POST   /api/v1/feedback               Submit feedback (creates GitHub issue)
+
+# Playground
+WS     /api/v1/ws/session             Unified check + remediate session (file upload,
+                                       real-time progress, Tier 1 results,
+                                       AI proposals, approval — single connection)
+</code></pre>
+<h3 id="websocket-session-protocol">WebSocket Session Protocol</h3>
+<p>A single WebSocket connection at <code>/api/v1/ws/session</code> handles the full <strong>check</strong> and
+<strong>remediate</strong> lifecycle. The browser uploads files, receives real-time progress, reviews
+Tier 1 auto-fix results and AI proposals, and approves/rejects — all inline.</p>
+<p>Client → Server messages:</p>
+<pre><code class="language-json">{&quot;type&quot;: &quot;start&quot;, &quot;options&quot;: {&quot;ansible_version&quot;: &quot;2.16&quot;, &quot;enable_ai&quot;: true}}
+{&quot;type&quot;: &quot;file&quot;, &quot;path&quot;: &quot;playbooks/deploy.yml&quot;, &quot;content&quot;: &quot;&lt;base64&gt;&quot;}
+{&quot;type&quot;: &quot;files_done&quot;}
+{&quot;type&quot;: &quot;approve&quot;, &quot;approved_ids&quot;: [&quot;proposal-1&quot;, &quot;proposal-3&quot;]}
+{&quot;type&quot;: &quot;close&quot;}
+</code></pre>
+<p>Server → Client messages:</p>
+<pre><code class="language-json">{&quot;type&quot;: &quot;session_created&quot;, &quot;session_id&quot;: &quot;abc-123&quot;, &quot;scan_id&quot;: &quot;scan-456&quot;, &quot;ttl_seconds&quot;: 600}
+{&quot;type&quot;: &quot;progress&quot;, &quot;phase&quot;: &quot;validation&quot;, &quot;message&quot;: &quot;Running native validator...&quot;, &quot;level&quot;: 2}
+{&quot;type&quot;: &quot;tier1_complete&quot;, &quot;idempotency_ok&quot;: true, &quot;patches&quot;: [...], &quot;format_diffs&quot;: [...]}
+{&quot;type&quot;: &quot;proposals&quot;, &quot;tier&quot;: 2, &quot;status&quot;: &quot;AWAITING_APPROVAL&quot;, &quot;proposals&quot;: [{&quot;id&quot;: &quot;p1&quot;, &quot;file&quot;: &quot;playbooks/deploy.yml&quot;, &quot;rule_id&quot;: &quot;M001&quot;, &quot;confidence&quot;: 0.92, ...}]}
+{&quot;type&quot;: &quot;result&quot;, &quot;scan_id&quot;: &quot;scan-456&quot;, &quot;patches&quot;: [...], &quot;remaining_violations&quot;: [...]}
+</code></pre>
+<h3 id="openapi">OpenAPI</h3>
+<p>FastAPI auto-generates an OpenAPI 3.1 spec at <code>/api/v1/openapi.json</code> and serves Swagger UI at <code>/api/v1/docs</code>. This gives CI/CD integrations and IDE plugins a machine-readable contract.</p>
+<hr />
+<h2 id="persistence">Persistence</h2>
+<h3 id="schema-core-tables">Schema (core tables)</h3>
+<pre><code>scans
+  id              UUID (PK)
+  project_name    TEXT
+  created_at      TIMESTAMP
+  status          ENUM (running, completed, failed)
+  total_violations INT
+  diagnostics     JSONB         -- full ScanDiagnostics serialized
+  options         JSONB         -- ansible_core_version, collection_specs
+
+violations
+  id              UUID (PK)
+  scan_id         UUID (FK → scans)
+  rule_id         TEXT
+  level           TEXT
+  message         TEXT
+  file            TEXT
+  line            INT
+  path            TEXT
+
+remediation_proposals
+  id              UUID (PK)
+  scan_id         UUID (FK → scans)
+  violation_id    UUID (FK → violations)
+  tier            INT (1=deterministic, 2=AI, 3=manual)
+  status          ENUM (pending, accepted, rejected, applied)
+  diff            TEXT
+  proposed_by     TEXT          -- &quot;transform:L007&quot; or &quot;ai:openllm&quot;
+  reviewed_by     TEXT          -- username
+  reviewed_at     TIMESTAMP
+</code></pre>
+<h3 id="storage-backend">Storage backend</h3>
+<table>
+<thead>
+<tr>
+<th>Deployment</th>
+<th>Backend</th>
+<th>Rationale</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Single pod (dev/small team)</td>
+<td>PostgreSQL sidecar</td>
+<td>Dedicated <code>postgres-data</code> volume; sufficient for thousands of activity records</td>
+</tr>
+<tr>
+<td>Multi-pod / enterprise</td>
+<td>PostgreSQL</td>
+<td>Shared state across pods, concurrent writers, full-text search</td>
+</tr>
+</tbody>
+</table>
+<p>The gateway uses SQLAlchemy with asyncpg. Persistence requires <code>APME_DATABASE_URL</code> (<code>postgresql+asyncpg://...</code>).</p>
+<hr />
+<h2 id="authentication-authorization">Authentication &amp; authorization</h2>
+<h3 id="model">Model</h3>
+<table>
+<thead>
+<tr>
+<th>Mode</th>
+<th>Use case</th>
+<th>Mechanism</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>None</td>
+<td>Local dev, single-user</td>
+<td>No auth headers required</td>
+</tr>
+<tr>
+<td>API token</td>
+<td>CI/CD pipelines</td>
+<td><code>Authorization: Bearer &lt;token&gt;</code></td>
+</tr>
+<tr>
+<td>OAuth2/OIDC</td>
+<td>Enterprise SSO</td>
+<td>Redirect flow, JWT validation</td>
+</tr>
+</tbody>
+</table>
+<p>Auth is opt-in. The gateway starts in "no auth" mode by default. Enterprise deployments configure an OIDC provider via environment variables:</p>
+<pre><code>APME_AUTH_PROVIDER=oidc
+APME_OIDC_ISSUER=https://sso.example.com/realms/apme
+APME_OIDC_CLIENT_ID=apme-dashboard
+APME_OIDC_CLIENT_SECRET=...
+</code></pre>
+<p>API tokens are generated per-user and stored hashed in the database. They bypass the OIDC flow for non-interactive clients.</p>
+<h3 id="authorization">Authorization</h3>
+<p>Phase 4 starts with a single role (all authenticated users can do everything). Role-based access (viewer, operator, admin) is a follow-on.</p>
+<hr />
+<h2 id="frontend">Frontend</h2>
+<h3 id="technology">Technology</h3>
+<p><strong>Implemented: React + TypeScript</strong> with Vite for bundling.</p>
+<ul>
+<li><strong>React 18</strong> with functional components and hooks</li>
+<li><strong>PatternFly 6</strong> component library (Red Hat design system, consistent with AAP)</li>
+<li><strong>@ansible/ansible-ui-framework</strong> for navigation and page layout patterns</li>
+<li><strong>Vite</strong> for fast development and production builds</li>
+<li>Served by nginx in the UI container, proxies <code>/api/</code> to Gateway</li>
+</ul>
+<h3 id="key-views">Key views</h3>
+<table>
+<thead>
+<tr>
+<th>View</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Dashboard (home)</strong></td>
+<td>Aggregate metrics (projects, avg health, violations, remediated). Project rankings (cleanest, most violations, stale, most active).</td>
+</tr>
+<tr>
+<td><strong>Analytics</strong></td>
+<td>Top violated rules. Remediation rates by rule. AI proposal acceptance rates with confidence scores.</td>
+</tr>
+<tr>
+<td><strong>Projects list</strong></td>
+<td>Paginated table with health score, violation count, trend, last checked. Sortable columns. Create/edit/delete.</td>
+</tr>
+<tr>
+<td><strong>Project detail</strong></td>
+<td>Overview (health score, violations, severity breakdown), Activity tab (check/remediate history), Violations tab (expandable messages), Dependencies tab (ansible-core, collections, Python packages), Settings tab.</td>
+</tr>
+<tr>
+<td><strong>Collections</strong></td>
+<td>All collections seen across projects with version and usage count. Click through to collection detail showing dependent projects.</td>
+</tr>
+<tr>
+<td><strong>Python Packages</strong></td>
+<td>All Python packages seen across projects with version and usage count. Click through to package detail showing dependent projects.</td>
+</tr>
+<tr>
+<td><strong>Activity list</strong></td>
+<td>Paginated table of runs with status, violation count, date. Filter by project, date range, status.</td>
+</tr>
+<tr>
+<td><strong>Activity detail</strong></td>
+<td>Violations grouped by file or rule. Severity badges. Expandable code context (3-5 lines around the violation). Diagnostics panel (engine timing, validator breakdown).</td>
+</tr>
+<tr>
+<td><strong>Playground</strong></td>
+<td>File upload for ad-hoc check/remediate. Real-time progress. AI proposal review with diff viewer.</td>
+</tr>
+<tr>
+<td><strong>Health</strong></td>
+<td>Service status cards (Engine, Native, OPA, Ansible, Gitleaks, Galaxy Proxy, Abbenay AI) with latency.</td>
+</tr>
+<tr>
+<td><strong>Settings</strong></td>
+<td>AI model selection for remediation.</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="implementation-plan">Implementation plan</h2>
+<h3 id="phase-4a-api-gateway-activity-history">Phase 4a: API gateway + activity history</h3>
+<ol>
+<li><strong>Gateway container</strong> — FastAPI app with gRPC client + WebSocket to Engine</li>
+<li><strong><code>WS /api/v1/ws/session</code></strong> — unified check + remediate session over WebSocket</li>
+<li><strong><code>GET /api/v1/activity</code></strong> — list stored activity with pagination and filtering</li>
+<li><strong><code>GET /api/v1/activity/{id}</code></strong> — return violations + diagnostics</li>
+<li><strong>Persistence</strong> — PostgreSQL backend with SQLAlchemy async</li>
+<li><strong>Health endpoint</strong> — aggregate health from all backend services</li>
+<li><strong>Dockerfile + pod YAML update</strong> — add gateway container on port 8080</li>
+</ol>
+<h3 id="phase-4b-frontend-spa">Phase 4b: Frontend SPA</h3>
+<ol>
+<li><strong>Vue 3 scaffold</strong> — Vite project in <code>frontend/</code>, build output to <code>static/</code></li>
+<li><strong>Activity list view</strong> — table with filters, sorting, pagination</li>
+<li><strong>Activity detail view</strong> — violation list with code context, diagnostics panel</li>
+<li><strong>Rule catalog view</strong> — browsable rule list with search</li>
+<li><strong>Dashboard view</strong> — charts (violations over time, top rules)</li>
+</ol>
+<h3 id="phase-4c-remediation-queue">Phase 4c: Remediation queue</h3>
+<ol>
+<li><strong>Remediation queue API</strong> — CRUD for proposals, accept/reject</li>
+<li><strong>Queue view</strong> — diff viewer, batch accept/reject</li>
+<li><strong>WebSocket streaming</strong> — real-time check/remediate progress</li>
+</ol>
+<h3 id="phase-4d-auth-enterprise">Phase 4d: Auth + enterprise</h3>
+<ol>
+<li><strong>OAuth2/OIDC integration</strong> — login flow, JWT validation</li>
+<li><strong>API tokens</strong> — generation, hashing, validation</li>
+<li><strong>Audit log</strong> — who ran check/remediate, who accepted which fix</li>
+</ol>
+<hr />
+<h2 id="grpc-http-translation">gRPC ↔ HTTP translation</h2>
+<p>The gateway translates between HTTP and gRPC. The pattern is consistent:</p>
+<pre><code class="language-python">@router.post(&quot;/api/v1/activity&quot;)
+async def create_activity(body: ActivityCreate):
+    async with grpc.aio.insecure_channel(&quot;127.0.0.1:50051&quot;) as channel:
+        stub = engine_pb2_grpc.EngineStub(channel)
+        # Interactive UI mirrors the CLI via FixSession (ADR-039).
+        got_result = False
+        async for event in stub.FixSession(_session_commands(body)):
+            if event.HasField(&quot;result&quot;):
+                got_result = True
+                activity_record = store_activity(event.result)
+                return activity_record
+            if event.HasField(&quot;error&quot;):
+                raise HTTPException(status_code=500, detail=event.error.message)
+            if event.HasField(&quot;closed&quot;):
+                break
+        if not got_result:
+            raise HTTPException(
+                status_code=502,
+                detail=&quot;Engine closed FixSession without a result&quot;,
+            )
+</code></pre>
+<p>The gateway never runs the engine directly. It always delegates to Engine via gRPC. This means:</p>
+<ul>
+<li>The gateway has no dependency on <code>apme_engine</code> (only on <code>apme.v1</code> proto stubs)</li>
+<li>Engine's contract is the single source of truth</li>
+<li>The CLI and gateway are interchangeable consumers of the same backend</li>
+</ul>
+<hr />
+<h2 id="diagnostics-in-the-dashboard">Diagnostics in the dashboard</h2>
+<p>The <code>ScanDiagnostics</code> proto message (ADR-013) is stored as JSONB in the <code>scans</code> table and displayed in the activity detail view:</p>
+<ul>
+<li><strong>Summary card</strong>: total time, files scanned, violation count</li>
+<li><strong>Validator breakdown</strong>: bar chart showing time per validator</li>
+<li><strong>Slowest rules</strong>: ranked table of rules by elapsed time</li>
+<li><strong>Engine phases</strong>: parse / annotate / tree build timeline</li>
+</ul>
+<p>This data is already collected on every engine run (per ADR-013). The dashboard simply renders it.</p>
+<hr />
+<h2 id="scaling-considerations">Scaling considerations</h2>
+<p>For single-pod deployments, the gateway runs inside the pod alongside all other services. For enterprise multi-pod deployments:</p>
+<pre><code>                    ┌─────────────┐
+  HTTP ───────────► │   Gateway   │ ← shared PostgreSQL
+                    │  (separate  │
+                    │   deploy)   │
+                    └──┬──┬──┬────┘
+                       │  │  │  gRPC
+              ┌────────┘  │  └────────┐
+              ▼           ▼           ▼
+         ┌─────────┐ ┌─────────┐ ┌─────────┐
+         │ Pod 1   │ │ Pod 2   │ │ Pod 3   │
+         │ (full   │ │ (full   │ │ (full   │
+         │  stack) │ │  stack) │ │  stack) │
+         └─────────┘ └─────────┘ └─────────┘
+</code></pre>
+<p>The gateway is extracted from the pod and deployed separately. It load-balances gRPC calls across pods. Activity history is stored in a shared PostgreSQL instance. This is consistent with ADR-012 (scale pods, not services within a pod) — the gateway is the one component that naturally lives outside the pod because it serves external traffic and maintains shared state.</p>
+<hr />
+<h2 id="open-questions">Open questions</h2>
+<ol>
+<li>
+<p><strong>File upload vs. repo URL</strong>: Should the dashboard accept file uploads (like the CLI's chunked filesystem) or clone a Git repo? Both? The chunked FS pattern works for the API; repo cloning adds a build step but enables commit-level tracking.</p>
+</li>
+<li>
+<p><strong>Check triggers</strong>: Should the dashboard support scheduled/periodic checks (e.g., on every push to a branch), or is it strictly on-demand? Scheduled checks require a job scheduler (e.g., Celery, APScheduler, or a simple cron container).</p>
+</li>
+<li>
+<p><strong>Multi-tenancy</strong>: For enterprise deployments with multiple teams, should projects be scoped by team/org? This affects the database schema and auth model.</p>
+</li>
+<li>
+<p><strong>Notifications</strong>: Should the dashboard send notifications (Slack, email, webhook) when a check completes or a new violation is found? This is common in enterprise tools but adds integration surface.</p>
+</li>
+<li>
+<p><strong>Frontend hosting</strong>: Should the SPA be served by the gateway container (simple) or deployed to a CDN (faster, but adds deployment complexity)?</p>
+</li>
+</ol>
+              
+            </div>
+          </div><footer>
+    <div class="rst-footer-buttons" role="navigation" aria-label="Footer Navigation">
+        <a href="../DATA_FLOW/" class="btn btn-neutral float-left" title="Data Flow (legacy)"><span class="icon icon-circle-arrow-left"></span> Previous</a>
+        <a href="../RESEARCH_REVIEW/" class="btn btn-neutral float-right" title="Research Review">Next <span class="icon icon-circle-arrow-right"></span></a>
+    </div>
+
+  <hr/>
+
+  <div role="contentinfo">
+    <!-- Copyright etc -->
+  </div>
+
+  Built with <a href="https://www.mkdocs.org/">MkDocs</a> using a <a href="https://github.com/readthedocs/sphinx_rtd_theme">theme</a> provided by <a href="https://readthedocs.org">Read the Docs</a>.
+</footer>
+          
+        </div>
+      </div>
+
+    </section>
+
+  </div>
+
+  <div class="rst-versions" role="note" aria-label="Versions">
+  <span class="rst-current-version" data-toggle="rst-current-version">
+    
+        <span>
+          <a href="https://github.com/ansible/apme" class="fa fa-code-fork" style="color: #fcfcfc"> ansible/apme</a>
+        </span>
+    
+    
+      <span><a href="../DATA_FLOW/" style="color: #fcfcfc">&laquo; Previous</a></span>
+    
+    
+      <span><a href="../RESEARCH_REVIEW/" style="color: #fcfcfc">Next &raquo;</a></span>
+    
+  </span>
+</div>
+    <script src="../../../js/jquery-3.6.0.min.js"></script>
+    <script>var base_url = "../../..";</script>
+    <script src="../../../js/theme_extra.js"></script>
+    <script src="../../../js/theme.js"></script>
+      <script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.3/dist/mermaid.min.js"></script>
+      <script src="../../../js/mermaid-init.js"></script>
+      <script src="../../../search/main.js"></script>
+    <script>
+        jQuery(function () {
+            SphinxRtdTheme.Navigation.enable(true);
+        });
+    </script>
+
+</body>
+</html>

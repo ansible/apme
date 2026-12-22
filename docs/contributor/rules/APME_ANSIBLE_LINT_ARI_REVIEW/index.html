@@ -1,0 +1,893 @@
+<!DOCTYPE html>
+<html class="writer-html5" lang="en" >
+<head>
+    <meta charset="utf-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><link rel="canonical" href="https://ansible.github.io/apme/docs/contributor/rules/APME_ANSIBLE_LINT_ARI_REVIEW/" />
+      <link rel="shortcut icon" href="../../../img/favicon.ico" />
+    <title>ansible-lint / ARI Review - APME — Ansible Policy & Modernization Engine</title>
+    <link rel="stylesheet" href="../../../css/theme.css" />
+    <link rel="stylesheet" href="../../../css/theme_extra.css" />
+        <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/styles/github.min.css" />
+    
+      <script>
+        // Current page data
+        var mkdocs_page_name = "ansible-lint / ARI Review";
+        var mkdocs_page_input_path = "contributor/rules/APME_ANSIBLE_LINT_ARI_REVIEW.md";
+        var mkdocs_page_url = "/apme/docs/contributor/rules/APME_ANSIBLE_LINT_ARI_REVIEW/";
+      </script>
+    
+    <!--[if lt IE 9]>
+      <script src="../../../js/html5shiv.min.js"></script>
+    <![endif]-->
+      <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/highlight.min.js"></script>
+      <script>hljs.highlightAll();</script> 
+</head>
+
+<body class="wy-body-for-nav" role="document">
+
+  <div class="wy-grid-for-nav">
+    <nav data-toggle="wy-nav-shift" class="wy-nav-side stickynav">
+    <div class="wy-side-scroll">
+      <div class="wy-side-nav-search">
+          <a href="../../.." class="icon icon-home"> APME — Ansible Policy & Modernization Engine
+        </a><div role="search">
+  <form id ="rtd-search-form" class="wy-form" action="../../../search.html" method="get">
+      <input type="text" name="q" placeholder="Search docs" aria-label="Search docs" title="Type search term here" />
+  </form>
+</div>
+      </div>
+
+      <div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="Navigation menu">
+              <ul>
+                <li class="toctree-l1"><a class="reference internal" href="../../..">Home</a>
+                </li>
+              </ul>
+              <p class="caption"><span class="caption-text">User</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/CLI/">CLI</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/RULE_CONFIGURATION/">Rule Configuration</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/PORTAL_DEPENDENCIES/">Portal Dependencies Tab</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/MCP_SERVER/">MCP Server</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/MOLECULE/">Molecule Validation</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/GIT_REQUIREMENTS/">Git Requirements</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../user/api/">Gateway API</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Rules Reference</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../../../user/rules/">Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../../user/rules/RULE_CATALOG/">Rule Catalog</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../../user/rules/LINT_RULE_MAPPING/">Lint Rule Mapping</a>
+                </li>
+    </ul>
+                  </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Admin</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../admin/">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../admin/DEPLOYMENT/">Deployment</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../admin/ABBENAY_AI/">Abbenay AI Providers</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../admin/SAFE_GIT_FETCH/">Safe Git Fetch</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../admin/PODMAN_OPA_ISSUES/">Podman/OPA Troubleshooting</a>
+                  </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Contributor</span></p>
+              <ul class="current">
+                  <li class="toctree-l1"><a class="reference internal" href="../../">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../DEVELOPMENT/">Development</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../TESTING/">Test Plan</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Architecture</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/">Pipeline Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/00-overview/">00 — Pipeline Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/01-initialization-and-ingestion/">01 — Initialization and Ingestion</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/02-session-management/">02 — Session Management</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/03-formatting/">03 — Formatting</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/04-parse-and-graph/">04 — Parse and Graph</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/05-collection-resolution/">05 — Collection Resolution</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/06-validator-fanout/">06 — Validator Fan-out</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/07-tier1-remediation/">07 — Tier 1 Remediation</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/08-ai-remediation/">08 — AI-Assisted Remediation</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/09-post-ai-deterministic/">09 — Post-AI Deterministic Pass</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/10-human-approval/">10 — Human Approval Flow</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/11-result-assembly/">11 — Result Assembly</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/12-output-and-presentation/">12 — CLI Output and Presentation</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/13-gateway-and-persistence/">13 — Gateway and Persistence</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/14-ui-integration/">14 — UI Integration</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/15-concurrency-model/">15 — Concurrency Model</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/16-diagnostics/">16 — Diagnostics</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/17-scaling-and-deployment/">17 — Scaling and Deployment</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../architecture/18-shared-ui-workflow-and-hosts/">18 — Shared UI Workflow and Hosts</a>
+                </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Design</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../../design/">Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../design/DESIGN_REMEDIATION/">Remediation Engine</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../design/DESIGN_VALIDATORS/">Validators</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../design/DESIGN_AI_ESCALATION/">AI Escalation</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../design/THIRD_PARTY_EXTENSIBILITY_OPTIONS/">Third-Party Extensibility</a>
+                </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1 current"><a class="reference internal current" >Rule Internals</a>
+    <ul class="current">
+                <li class="toctree-l2"><a class="reference internal" href="../">Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../RULE_DOC_FORMAT/">Rule Doc Format</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../REMEDIATION_TIER_REPORT/">Remediation Tier Report</a>
+                </li>
+                <li class="toctree-l2 current"><a class="reference internal current" href="#">ansible-lint / ARI Review</a>
+    <ul class="current">
+    <li class="toctree-l3"><a class="reference internal" href="#executive-summary">Executive summary</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#scope-and-method">Scope and method</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#ansible-lint-comparison">ansible-lint comparison</a>
+        <ul>
+    <li class="toctree-l4"><a class="reference internal" href="#task-and-playbook-rules">Task and playbook rules</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#args-metadata-schema-and-yaml">Args, metadata, schema, and YAML</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#yaml-default-comparison-detail">YAML default comparison detail</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#ansible-risk-insights-comparison">Ansible Risk Insights comparison</a>
+        <ul>
+    <li class="toctree-l4"><a class="reference internal" href="#ari-policy-and-argument-validation-rules">ARI policy and argument validation rules</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#ari-module-risk-rules">ARI module-risk rules</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#ari-data-flow-resolution-and-audit-rules">ARI data-flow, resolution, and audit rules</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#documentation-issues-found">Documentation issues found</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#follow-up-status-and-remaining-work">Follow-up status and remaining work</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#upstream-references">Upstream references</a>
+    </li>
+    </ul>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../ANSIBLELINT_COVERAGE/">ansible-lint Coverage</a>
+                </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Reports</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../../reports/docs-accuracy-audit-2026-12-21/">Docs Accuracy Audit 2026-12-21</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../reports/docs-qa-audit-2026-06-10/">Docs QA Audit 2026-06-10</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../reports/docs-qa-audit-2026-05-21/">Docs QA Audit 2026-05-21</a>
+                </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../presentations/">Presentations</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" >Archive</a>
+    <ul>
+                <li class="toctree-l2"><a class="reference internal" href="../../archive/">Overview</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../archive/ANSIBLE_CORE_MIGRATION/">Ansible Core Migration</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../archive/ARCHITECTURE/">Architecture (legacy)</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../archive/DATA_FLOW/">Data Flow (legacy)</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../archive/DESIGN_DASHBOARD/">Dashboard Design (legacy)</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../archive/RESEARCH_REVIEW/">Research Review</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../archive/research/">Research</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../archive/mockups/">Mockups</a>
+                </li>
+    </ul>
+                  </li>
+              </ul>
+      </div>
+    </div>
+    </nav>
+
+    <section data-toggle="wy-nav-shift" class="wy-nav-content-wrap">
+      <nav class="wy-nav-top" role="navigation" aria-label="Mobile navigation menu">
+          <i data-toggle="wy-nav-top" class="fa fa-bars"></i>
+          <a href="../../..">APME — Ansible Policy & Modernization Engine</a>
+        
+      </nav>
+      <div class="wy-nav-content">
+        <div class="rst-content"><div role="navigation" aria-label="breadcrumbs navigation">
+  <ul class="wy-breadcrumbs">
+    <li><a href="../../.." class="icon icon-home" aria-label="Docs"></a></li>
+          <li class="breadcrumb-item">Contributor</li>
+          <li class="breadcrumb-item">Rule Internals</li>
+      <li class="breadcrumb-item active">ansible-lint / ARI Review</li>
+    <li class="wy-breadcrumbs-aside">
+          <a href="https://github.com/ansible/apme/edit/main/docs/contributor/rules/APME_ANSIBLE_LINT_ARI_REVIEW.md">Edit on ansible/apme</a>
+    </li>
+  </ul>
+  <hr/>
+</div>
+          <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
+            <div class="section" itemprop="articleBody">
+              
+                <h1 id="apme-rule-review-ansible-lint-and-ansible-risk-insights">APME rule review: ansible-lint and Ansible Risk Insights</h1>
+<h2 id="executive-summary">Executive summary</h2>
+<p>APME has broad coverage of the everyday Ansible task checks found in
+ansible-lint. Its OPA and graph rules cover common naming, module, idempotency,
+permissions, privilege, and YAML practices. It also contains substantial
+Ansible Risk Insights (ARI) rule lineage: most of the original module risk
+checks and the R201–R205 variable checks have APME implementations.</p>
+<p>This is not full rule parity. The source comparison found several operational
+gaps, and the follow-up changes in this working tree address the highest-impact
+ones. Remaining gaps include:</p>
+<ol>
+<li><strong>The old ansible-lint coverage map overstates several matches.</strong> In
+   particular, APME <code>L052</code>, <code>L054</code>, and <code>L056</code> do not implement the upstream
+   rules their old mappings imply; APME <code>L095</code> is only narrow structural
+   validation; and role argument validation checks only part of an argspec.</li>
+<li><strong>Some ansible-lint checks remain gaps:</strong> ansible-lint's
+   sanity-ignore-file policy, broad schema coverage, and much of its YAML
+   formatting set. The follow-up adds VCS revision checks, role-name format,
+   and collection-version validation under <code>L112</code>–<code>L114</code>.</li>
+<li><strong>ARI parity is approximate.</strong> APME reimplements risk checks using a
+   static module-risk map and its content graph. It does not run ARI's current
+   annotator, call-tree, and optional RAM metadata pipeline. A few migrated
+   checks therefore have materially different conditions or narrower
+   detection.</li>
+</ol>
+<h2 id="scope-and-method">Scope and method</h2>
+<p>This is a source-level comparison, not a claim that every rule was exercised
+against a representative playbook corpus. I reviewed APME's checked-in OPA
+bundle, native <code>GraphRule</code> classes, Ansible validator rules, scanner loading
+behavior, and the current rule documentation.</p>
+<p>The comparison baselines are APME commit <code>0b9ee767</code>, upstream
+<a href="https://github.com/ansible/ansible-lint/tree/v26.10.1">ansible-lint v26.10.1</a>,
+and Ansible Risk Insights (ARI) at
+<a href="https://github.com/ansible/ansible-risk-insight/tree/18cbf07185a4b9cf209b40b470a92ac2393db1b6">commit <code>18cbf071</code></a>.
+The project lockfile contains ansible-lint 26.4.0 as a development dependency;
+APME's runtime dependencies include <code>ansible-core</code>, not ansible-lint. This
+review compares source behavior and does not mean APME invokes ansible-lint.</p>
+<p>The comparison baseline contains 95 native graph-rule classes (92 enabled
+by their class defaults) and 49 OPA rule modules. This follow-up adds three
+graph rules (<code>L112</code>–<code>L114</code>) and emits <code>L037</code> through the existing Ansible
+plugin-introspection validator alongside <code>L057</code>–<code>L059</code>. The current branch
+also includes upstream <code>M031</code> work merged after the comparison baseline; that
+rule is outside this parity comparison.
+L037 resolution includes each task's in-scope <code>collections</code> search order,
+checks Ansible's module and action plugin loaders, and loads project-level
+plugin paths from the scan root. Role-specific plugin paths are not inferred
+per task.
+<code>R402</code> and <code>R404</code> remain deliberately opt-in. The old disabled graph
+heuristic for <code>L037</code> remains inactive; module resolution now uses Ansible's
+semantic plugin-loader result.</p>
+<h2 id="ansible-lint-comparison">ansible-lint comparison</h2>
+<p>Status terms:</p>
+<ul>
+<li><strong>Close</strong>: APME has a check with substantially the same target and intent.</li>
+<li><strong>Partial</strong>: APME overlaps, but scope, conditions, or validation depth differ.</li>
+<li><strong>Gap</strong>: no equivalent check was found in the current scan path.</li>
+<li><strong>N/A</strong>: ansible-lint operational diagnostics rather than a comparable
+  project rule.</li>
+</ul>
+<h3 id="task-and-playbook-rules">Task and playbook rules</h3>
+<table>
+<thead>
+<tr>
+<th>ansible-lint rule</th>
+<th>APME coverage</th>
+<th>Status and notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>avoid-implicit</code></td>
+<td><code>L044</code></td>
+<td>Close for supported implicit-state cases.</td>
+</tr>
+<tr>
+<td><code>command-instead-of-module</code></td>
+<td><code>L006</code></td>
+<td>Close in intent.</td>
+</tr>
+<tr>
+<td><code>command-instead-of-shell</code></td>
+<td><code>L007</code></td>
+<td>Close in intent; also overlaps ARI R102 lineage.</td>
+</tr>
+<tr>
+<td><code>complexity</code></td>
+<td><code>L042</code></td>
+<td>Partial: APME uses its own play/block task-count limits and scope.</td>
+</tr>
+<tr>
+<td><code>deprecated-bare-vars</code></td>
+<td><code>L043</code></td>
+<td>Close for legacy bare variables in loop syntax.</td>
+</tr>
+<tr>
+<td><code>deprecated-local-action</code></td>
+<td><code>L008</code></td>
+<td>Close.</td>
+</tr>
+<tr>
+<td><code>deprecated-module</code></td>
+<td><code>L004</code>, <code>M002</code></td>
+<td>Partial: static OPA checks plus ansible-core runtime metadata; behavior depends on what the runtime can resolve.</td>
+</tr>
+<tr>
+<td><code>empty-string-compare</code></td>
+<td><code>L009</code></td>
+<td>Close for the matched <code>when</code> forms.</td>
+</tr>
+<tr>
+<td><code>fqcn</code></td>
+<td><code>L026</code>, <code>M001</code>, <code>M003</code>, <code>M048</code></td>
+<td>Broad overlap: static non-FQCN detection, plugin-loader resolution/redirects, and builtin twins. Subrule-by-subrule parity is not established.</td>
+</tr>
+<tr>
+<td><code>ignore-errors</code></td>
+<td><code>L010</code></td>
+<td>Close for the rule's targeted task patterns.</td>
+</tr>
+<tr>
+<td><code>inline-env-var</code></td>
+<td><code>L045</code></td>
+<td>Close in intent.</td>
+</tr>
+<tr>
+<td><code>jinja</code></td>
+<td><code>L051</code></td>
+<td>Partial: APME checks a narrower whitespace/style pattern than ansible-lint's Jinja rule family.</td>
+</tr>
+<tr>
+<td><code>jinja-template-extension</code></td>
+<td><code>L082</code></td>
+<td>Close for template extension checks.</td>
+</tr>
+<tr>
+<td><code>key-order</code></td>
+<td><code>L041</code></td>
+<td>Partial: APME checks Ansible task-key order; this should not be read as general YAML mapping-order validation.</td>
+</tr>
+<tr>
+<td><code>latest</code></td>
+<td><code>L112</code></td>
+<td>Partial: flags omitted/default Git <code>version</code> and Mercurial <code>revision</code> (including <code>community.general.hg</code>); templated values are skipped. It does not prove that an explicit revision is immutable.</td>
+</tr>
+<tr>
+<td><code>package-latest</code></td>
+<td><code>L012</code></td>
+<td>Close for package modules using <code>state: latest</code>; this is not coverage of the separate <code>latest</code> rule.</td>
+</tr>
+<tr>
+<td><code>literal-compare</code></td>
+<td><code>L011</code></td>
+<td>Close for targeted literal comparisons.</td>
+</tr>
+<tr>
+<td><code>loop-var-prefix</code></td>
+<td><code>L049</code></td>
+<td>Partial: APME has its own prefix convention.</td>
+</tr>
+<tr>
+<td><code>name</code></td>
+<td><code>L003</code>, <code>L024</code>, <code>L025</code>, <code>L097</code></td>
+<td>Partial: play/task names, casing, and uniqueness are covered. The upstream name subrules for prefixes and template placement are not equivalent to these checks.</td>
+</tr>
+<tr>
+<td><code>no-changed-when</code></td>
+<td><code>L013</code></td>
+<td>Close for command-like tasks.</td>
+</tr>
+<tr>
+<td><code>no-free-form</code></td>
+<td><code>L046</code></td>
+<td>Close for targeted free-form task syntax.</td>
+</tr>
+<tr>
+<td><code>no-handler</code></td>
+<td><code>L014</code></td>
+<td>Close for recognized changed-result patterns.</td>
+</tr>
+<tr>
+<td><code>no-jinja-when</code></td>
+<td><code>L015</code></td>
+<td>Close.</td>
+</tr>
+<tr>
+<td><code>no-log-password</code></td>
+<td><code>L047</code></td>
+<td>Overlap; APME's password-like option patterns determine coverage.</td>
+</tr>
+<tr>
+<td><code>no-prompting</code></td>
+<td><code>L016</code></td>
+<td>Close for <code>pause</code> without a duration.</td>
+</tr>
+<tr>
+<td><code>no-relative-paths</code></td>
+<td><code>L017</code></td>
+<td>Close for the targeted relative <code>src</code> fields.</td>
+</tr>
+<tr>
+<td><code>no-same-owner</code></td>
+<td><code>L048</code></td>
+<td>Partial: limited to the rule's <code>copy</code>/<code>remote_src</code> case.</td>
+</tr>
+<tr>
+<td><code>no-tabs</code></td>
+<td><code>L040</code></td>
+<td>Close.</td>
+</tr>
+<tr>
+<td><code>only-builtins</code></td>
+<td><code>L005</code>, <code>M048</code></td>
+<td>Broad overlap, but the OPA rule's allowed namespaces and runtime builtin-twin detection differ from ansible-lint's exact implementation.</td>
+</tr>
+<tr>
+<td><code>partial-become</code></td>
+<td><code>L018</code></td>
+<td>Close.</td>
+</tr>
+<tr>
+<td><code>playbook-extension</code></td>
+<td><code>L019</code></td>
+<td>Close for recognized playbook files.</td>
+</tr>
+<tr>
+<td><code>risky-file-permissions</code></td>
+<td><code>L021</code>, <code>L031</code></td>
+<td>Broad overlap across OPA and graph checks.</td>
+</tr>
+<tr>
+<td><code>risky-octal</code></td>
+<td><code>L020</code></td>
+<td>Partial: APME focuses on Ansible <code>mode</code> values, not every YAML octal value.</td>
+</tr>
+<tr>
+<td><code>risky-shell-pipe</code></td>
+<td><code>L022</code></td>
+<td>Close for recognized shell-pipe forms.</td>
+</tr>
+<tr>
+<td><code>role-name</code></td>
+<td><code>L074</code>, <code>L085</code>, <code>L113</code></td>
+<td>Partial: L113 checks owned role directories (using <code>galaxy_info.role_name</code> when set); playbook role references are not independently checked. L074 and L085 cover related hyphen/import cases.</td>
+</tr>
+<tr>
+<td><code>run-once</code></td>
+<td><code>L023</code></td>
+<td>Close in intent.</td>
+</tr>
+<tr>
+<td><code>syntax-check</code></td>
+<td><code>L057</code></td>
+<td>Partial: APME runs <code>ansible-playbook --syntax-check</code>, but discovers candidate files by searching for literal <code>hosts:</code> or <code>tasks:</code> text. That is narrower than linting all discovered playbook inputs.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="args-metadata-schema-and-yaml">Args, metadata, schema, and YAML</h3>
+<table>
+<thead>
+<tr>
+<th>ansible-lint rule or family</th>
+<th>APME coverage</th>
+<th>Status and notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>args</code></td>
+<td><code>L058</code>, <code>L059</code></td>
+<td>Partial. Both check unknown keys, required arguments, and choices, including inherited <code>module_defaults</code> and action groups; L059 also enforces mutually-exclusive and required-together groups. Unknown defaults context produces an explicit coverage notice. Dynamic values skip choice checks; templated task-level argument mappings and short names without defaults in custom collection contexts remain skipped. Neither checks argument types, <code>required_if</code>, or <code>required_one_of</code>.</td>
+</tr>
+<tr>
+<td><code>galaxy</code></td>
+<td><code>L027</code>, <code>L052</code>–<code>L055</code>, <code>L087</code>–<code>L088</code>, <code>L095</code>, <code>L103</code>–<code>L105</code>, <code>L114</code></td>
+<td>Partial collection/role metadata coverage, not the upstream rule as a whole. See the corrections below.</td>
+</tr>
+<tr>
+<td><code>galaxy-version-incorrect</code></td>
+<td><code>L052</code>, <code>L114</code></td>
+<td>Partial: L114 checks collection <code>galaxy.yml</code> semantic versions and requires at least 1.0.0. L052 separately checks a role's <code>meta/main.yml</code> <code>galaxy_info.version</code> format.</td>
+</tr>
+<tr>
+<td><code>meta-incorrect</code></td>
+<td><code>L053</code></td>
+<td>Different but related metadata check: APME validates selected field types and shape. Upstream flags placeholder defaults such as <code>your name</code>, <code>your description</code>, and <code>your company</code>; APME does not check those placeholders.</td>
+</tr>
+<tr>
+<td><code>meta-no-tags</code></td>
+<td><code>L054</code></td>
+<td>Partial: APME only reports when both <code>galaxy_tags</code> and <code>categories</code> are absent/empty. Upstream validates list/type/string/tag format and flags use of <code>categories</code>; APME currently accepts non-empty <code>categories</code> as satisfying the check.</td>
+</tr>
+<tr>
+<td><code>meta-runtime</code></td>
+<td><code>L096</code>, <code>L104</code></td>
+<td>Partial: APME checks <code>requires_ansible</code> presence and runtime-file presence. It does not validate the version expression or supported-version semantics.</td>
+</tr>
+<tr>
+<td><code>meta-video-links</code></td>
+<td><code>L055</code></td>
+<td>Partial: APME accepts a list of HTTP(S) strings. Upstream expects mapping entries with only <code>url</code> and <code>title</code>, and a shared URL from YouTube, Vimeo, or Google Drive.</td>
+</tr>
+<tr>
+<td><code>role-argument-spec</code></td>
+<td><code>L077</code></td>
+<td>Partial: APME checks that an argument-spec file/section exists. It does not validate the full role argument-spec schema. Upstream's rule is opt-in.</td>
+</tr>
+<tr>
+<td><code>sanity</code></td>
+<td><code>L056</code></td>
+<td><strong>Gap:</strong> not equivalent. Upstream checks entries in <code>tests/sanity/ignore*.txt</code> against an allowlist. APME <code>L056</code> flags nodes located in common ignored/generated paths such as <code>.git</code>, <code>.ansible</code>, <code>.pyc</code>, and <code>__pycache__</code>.</td>
+</tr>
+<tr>
+<td><code>schema</code></td>
+<td><code>L095</code></td>
+<td><strong>Major partial:</strong> APME checks unknown play-level keys against a fixed list and required collection <code>galaxy.yml</code> keys <code>namespace</code>, <code>name</code>, and <code>version</code>. It does not implement ansible-lint's schemas for roles, argspecs, inventories, requirements, execution environments, vars, playbooks, tasks, rulebooks, and related config files.</td>
+</tr>
+<tr>
+<td><code>var-naming</code></td>
+<td><code>L050</code>, <code>L079</code>–<code>L081</code>, <code>L100</code>–<code>L102</code></td>
+<td>Partial: APME has several fixed naming checks, but does not provide all configurable regex, Jinja, and context semantics of ansible-lint's rule.</td>
+</tr>
+<tr>
+<td><code>yaml</code></td>
+<td><code>L020</code>, <code>L040</code>, <code>L060</code>, <code>L061</code>, <code>L073</code>, <code>L098</code>, <code>L099</code></td>
+<td>Partial. APME covers tabs, 160-character lines, indentation, duplicate keys, selected truthy values, quoting, and Ansible mode octal formatting. It does not cover many default yamllint checks, including anchors, punctuation spacing, comments, document end, empty lines/values, floats, hyphen spacing, final newline, trailing spaces, and general YAML key ordering. <code>document-start</code> is disabled in ansible-lint's shipped yamllint config, and its quoted-string config is commented out; neither should be counted as a default parity gap.</td>
+</tr>
+</tbody>
+</table>
+<p>APME's collection-oriented rules are useful checks, but several have narrower
+meaning than their old ansible-lint mapping. For example, <code>L087</code> checks for a
+root license file, while ansible-lint's Galaxy license check concerns metadata;
+<code>L088</code> checks that a root README exists; and <code>L103</code>–<code>L105</code> check individual
+changelog/runtime/repository conditions rather than implementing the complete
+<code>galaxy</code> and <code>schema</code> rule families.</p>
+<p><code>internal-error</code>, <code>parser-error</code>, <code>load-failure</code>, and <code>warning</code> are primarily
+ansible-lint execution/load diagnostics. APME has its own parser and engine
+error handling, but these are not one-for-one lint rules (<strong>N/A</strong>, rather than
+ordinary missing policy checks).</p>
+<h3 id="yaml-default-comparison-detail">YAML default comparison detail</h3>
+<p>The ansible-lint v26.10.1 yamllint config sets a 160-character line limit,
+disables <code>document-start</code>, disables <code>comments-indentation</code>, and leaves its
+<code>quoted-strings</code> override commented out. APME <code>L060</code> therefore has a close
+default line-length match; <code>L099</code> is an optional APME convention rather than
+coverage of an enabled ansible-lint default. APME's <code>L041</code> is an Ansible task
+key-order check, not yamllint's general mapping key ordering check. The main
+default YAML gaps are the formatting and scalar checks listed in the table.</p>
+<h2 id="ansible-risk-insights-comparison">Ansible Risk Insights comparison</h2>
+<p>APME's risk rules are related to ARI but no longer execute as ARI rules. APME's
+architecture records that it uses an integrated graph implementation rather
+than depending on the ARI package. Its task-risk checks use the local static
+profiles in
+<a href="https://github.com/ansible/apme/blob/main/src/apme_engine/graph/rules/_module_risk_mapping.py"><code>_module_risk_mapping.py</code></a>
+and inspect graph nodes directly. ARI's documented model is a static call tree
+with rules and risk annotations, optionally enriched by external collection
+metadata sources. This difference matters for collection modules, annotation
+semantics, and cross-task data flow.</p>
+<h3 id="ari-policy-and-argument-validation-rules">ARI policy and argument validation rules</h3>
+<table>
+<thead>
+<tr>
+<th>ARI rule</th>
+<th>APME counterpart</th>
+<th>Status and notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>P001</code> module-name validation</td>
+<td><code>L037</code>, <code>M001</code></td>
+<td>Partial. L037 now reports names the Ansible plugin loader cannot resolve; M001 reports resolvable names whose canonical FQCN differs. Task collection order, project-level plugin paths, and installed runtime affect resolution; role-specific plugin paths are not inferred per task.</td>
+</tr>
+<tr>
+<td><code>P002</code> argument-key validation</td>
+<td><code>L058</code>, <code>L059</code></td>
+<td>Partial. Unknown/required keys and choices are checked when a module spec is found, including when all arguments are omitted; templated tasks are skipped, and module defaults/action groups are not merged.</td>
+</tr>
+<tr>
+<td><code>P003</code> argument-value validation</td>
+<td><code>L058</code>, <code>L059</code></td>
+<td>Partial. Choice values and selected groups are checked, but types, <code>required_if</code>, and <code>required_one_of</code> are not enforced.</td>
+</tr>
+<tr>
+<td><code>P004</code> variable validation</td>
+<td><code>L039</code></td>
+<td>Partial. APME has a broad undefined-variable heuristic using provenance and magic-variable exemptions; it is not equivalent to ARI's argument-context resolution and annotation behavior.</td>
+</tr>
+</tbody>
+</table>
+<p>The <code>P001</code>–<code>P004</code> Markdown files are delegated policy descriptions rather than
+native graph rules. Their pages now distinguish module resolution, argspec
+key/choice/group checks, and L039's approximate variable analysis. L058/L059
+do not validate general argument types or conditional requirements.</p>
+<h3 id="ari-module-risk-rules">ARI module-risk rules</h3>
+<p>Most ARI module-risk rule families have APME counterparts. The mapping below
+describes lineage and broad intent, not identical results:</p>
+<table>
+<thead>
+<tr>
+<th>ARI rule family</th>
+<th>APME counterpart</th>
+<th>Parity note</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Parameterized command execution (<code>R101</code>)</td>
+<td><code>R101</code></td>
+<td>APME flags a command field containing Jinja. ARI asks whether its annotation marks the command mutable. The predicates can produce different findings.</td>
+</tr>
+<tr>
+<td>Command instead of shell (<code>R102</code>)</td>
+<td><code>L007</code></td>
+<td>Related best-practice finding, but linting preference is not a substitute for ARI risk context.</td>
+</tr>
+<tr>
+<td>Download then execute (<code>R103</code>)</td>
+<td><code>R103</code></td>
+<td>Approximate. APME searches preceding tasks in an enclosing play and checks whether the download destination string occurs in a command. ARI uses annotated executable files and location containment. APME's path/data-flow analysis is simpler.</td>
+</tr>
+<tr>
+<td>Unauthorized download source (<code>R104</code>)</td>
+<td><code>R104</code></td>
+<td>Corresponding check exists; source authorization context and matching behavior should be treated as APME-specific.</td>
+</tr>
+<tr>
+<td>Outbound/inbound transfer (<code>R105</code>/<code>R106</code>)</td>
+<td><code>R105</code>/<code>R106</code></td>
+<td>Corresponding checks exist. APME's inbound check specifically requires a templated source; it is not a report of every inbound transfer.</td>
+</tr>
+<tr>
+<td>Insecure package option (<code>R107</code>)</td>
+<td><code>R107</code></td>
+<td>Corresponding check exists for mapped package modules/options.</td>
+</tr>
+<tr>
+<td>Privilege escalation / key config (<code>R108</code>/<code>R109</code>)</td>
+<td><code>R108</code>/<code>R109</code></td>
+<td>Corresponding graph checks exist; their rule predicates are local implementations.</td>
+</tr>
+<tr>
+<td>Non-builtin module (<code>R110</code>)</td>
+<td><code>L005</code>, <code>M048</code></td>
+<td>Related checks exist under lint/modernize IDs. Not necessarily identical to ARI's module classification.</td>
+</tr>
+<tr>
+<td>Parameterized role/task imports (<code>R111</code>/<code>R112</code>)</td>
+<td><code>R111</code>/<code>R112</code></td>
+<td>Corresponding graph checks exist.</td>
+</tr>
+<tr>
+<td>Parameterized package install (<code>R113</code>)</td>
+<td><code>R113</code></td>
+<td>Corresponding graph check exists for mapped package modules.</td>
+</tr>
+<tr>
+<td>File change/delete (<code>R114</code>/<code>R115</code>)</td>
+<td><code>R114</code>/<code>R115</code></td>
+<td>Corresponding graph checks exist for mapped modules.</td>
+</tr>
+<tr>
+<td>Insecure file permissions (<code>R116</code>)</td>
+<td><code>L021</code>, <code>L031</code></td>
+<td>Related coverage exists under lint IDs; module and permission cases may differ.</td>
+</tr>
+<tr>
+<td>External role (<code>R117</code>)</td>
+<td><code>R117</code></td>
+<td>Corresponding graph check exists.</td>
+</tr>
+</tbody>
+</table>
+<p>APME's static profile map covers the currently enumerated built-in risk module
+families, but it is not an ARI risk annotator registry. Newly added or
+third-party collection actions are not automatically covered merely because
+ARI or a collection metadata source can describe them. Short module names use
+the built-in aliases in APME's map; if a collection shadows one of those names,
+the risk profile can differ from the plugin Ansible resolves. Explicit FQCNs
+avoid that ambiguity, but do not add coverage for unmapped third-party modules.</p>
+<h3 id="ari-data-flow-resolution-and-audit-rules">ARI data-flow, resolution, and audit rules</h3>
+<table>
+<thead>
+<tr>
+<th>ARI rule family</th>
+<th>APME counterpart</th>
+<th>Status and notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Changed data dependence, unconditional override, unused override, unnecessary <code>set_fact</code>, unnecessary <code>include_vars</code> (<code>R201</code>–<code>R205</code>)</td>
+<td><code>L032</code>–<code>L036</code></td>
+<td>Direct lineage counterparts are present. They are APME graph analyses and should not be assumed byte-for-byte equivalent to ARI's run-context traversal.</td>
+</tr>
+<tr>
+<td>Non-FQCN, role without metadata, task without name, unresolved module, unresolved role, undefined variable (<code>R301</code>–<code>R306</code>)</td>
+<td><code>L026</code>, <code>L027</code>, <code>L024</code>, <code>L037</code>, <code>L038</code>, <code>L039</code></td>
+<td>Counterparts are present. L037 now uses ansible-core's plugin loader; L039 remains a static approximation of ARI variable resolution.</td>
+</tr>
+<tr>
+<td>List inbound sources (<code>R401</code>)</td>
+<td><code>R401</code></td>
+<td>Present as an informational report using APME's module-risk profiles.</td>
+</tr>
+<tr>
+<td>List used variables / show task variables (<code>R402</code>, <code>R404</code>)</td>
+<td><code>R402</code>, <code>R404</code></td>
+<td>Present but intentionally disabled by default; both IDs are in the supported opt-in set.</td>
+</tr>
+<tr>
+<td>Dependency suggestion (<code>R501</code>)</td>
+<td>Documentation only</td>
+<td><strong>Not implemented:</strong> APME marks it planned and has no graph-rule class.</td>
+</tr>
+</tbody>
+</table>
+<h4 id="r118-pipeline-behavior">R118 pipeline behavior</h4>
+<p>APME OPA rule <code>R118</code> expects a <code>risk_annotation</code> with
+<code>risk_type: inbound_transfer</code>. The payload serializer now derives this
+annotation from APME's local inbound module profiles for remote or templated
+<code>get_url</code>, <code>git</code>, <code>subversion</code>, and <code>unarchive</code> sources. For <code>unarchive</code>, it
+requires <code>remote_src: true</code>; templated sources are treated as potentially
+remote. Local paths and <code>file://</code> sources are skipped. This makes R118
+reachable in normal scans for those mapped
+built-in modules; it does not add ARI's live annotator registry or cover
+third-party collection modules automatically.</p>
+<p>This is not fully replaced by <code>R106</code>: APME <code>R106</code> only reports inbound
+transfers whose <code>src</code> is templated, while R118's stated purpose is to report
+any annotated inbound transfer.</p>
+<h2 id="documentation-issues-found">Documentation issues found</h2>
+<p>The previous
+<a href="../ANSIBLELINT_COVERAGE/"><code>ANSIBLELINT_COVERAGE.md</code></a> counts and classifications
+are stale. Specific corrections:</p>
+<ul>
+<li>It calls <code>L095</code>/schema validation uncovered, though L095 now exists; the
+  accurate status is <strong>narrow partial coverage</strong>.</li>
+<li>It calls role argument-spec validation uncovered, though <code>L077</code> checks
+  presence; it does not validate full content.</li>
+<li>It maps <code>L052</code> to collection Galaxy version validation, but APME checks role
+  metadata while upstream checks collection <code>galaxy.yml</code>.</li>
+<li>It maps <code>L054</code> too broadly: APME only checks tag presence, while upstream
+  validates tag structure and format.</li>
+<li>It maps <code>L056</code> to ansible-lint <code>sanity</code>, though the checks have different
+  purposes and inputs.</li>
+<li>It describes <code>R101</code>–<code>R117</code> as annotation-based and says R118 fires on ARI
+  annotations. Native rules use a local risk map; R118 now receives a
+  serialized annotation synthesized from that map.</li>
+<li>It groups <code>latest</code> and <code>package-latest</code> under <code>L012</code>; only the package state
+  check is covered.</li>
+<li>It calls <code>L047</code> and <code>L048</code> opt-in and disabled by default, while both graph
+  rule classes currently default to <code>enabled=True</code>.</li>
+</ul>
+<p>The rule catalog describes the R namespace as risk/security and advisory
+rules. The affected rule descriptions now identify local module-profile or
+graph behavior instead of implying that native checks consume ARI annotations.</p>
+<p>Relevant APME implementations: <a href="https://github.com/ansible/apme/blob/main/src/apme_engine/graph/rules/L052_galaxy_version_incorrect_graph.py">L052</a>,
+<a href="https://github.com/ansible/apme/blob/main/src/apme_engine/graph/rules/L054_meta_no_tags_graph.py">L054</a>,
+<a href="https://github.com/ansible/apme/blob/main/src/apme_engine/graph/rules/L056_sanity_graph.py">L056</a>,
+<a href="https://github.com/ansible/apme/blob/main/src/apme_engine/graph/rules/L095_schema_validation_graph.py">L095</a>,
+<a href="https://github.com/ansible/apme/blob/main/src/apme_engine/validators/ansible/rules/L058_argspec_doc.py">L058</a>, and
+<a href="https://github.com/ansible/apme/blob/main/src/apme_engine/validators/ansible/rules/L059_argspec_mock.py">L059</a>.</p>
+<h2 id="follow-up-status-and-remaining-work">Follow-up status and remaining work</h2>
+<ul>
+<li><strong>Implemented in this working tree:</strong> semantic L037 resolution, R118 risk
+  annotations from APME's inbound profiles, corrected P001–P004/L059/L088
+  documentation, and selected lint rules L112–L114 for VCS defaults, role
+  names, and collection versions.</li>
+<li><strong>Deferred:</strong> ansible-lint sanity-ignore-file validation, broad schema and
+  YAML formatting parity, and deeper galaxy metadata checks for tags,
+  licenses, dependencies, and placeholder values.</li>
+<li><strong>Remaining ARI difference:</strong> APME still uses a static module profile map;
+  it does not reproduce ARI's annotation registry, full path-containment
+  behavior for R103, or optional RAM metadata. R402/R404 remain opt-in.</li>
+</ul>
+<h2 id="upstream-references">Upstream references</h2>
+<ul>
+<li><a href="https://docs.ansible.com/projects/lint/rules/">ansible-lint rule documentation</a></li>
+<li><a href="https://github.com/ansible/ansible-lint/tree/v26.10.1/src/ansiblelint/rules">ansible-lint v26.10.1 rule source</a></li>
+<li><a href="https://github.com/ansible/ansible-risk-insight/blob/main/README.md">Ansible Risk Insights README and model</a></li>
+<li><a href="https://github.com/ansible/ansible-risk-insight/tree/18cbf07185a4b9cf209b40b470a92ac2393db1b6/ansible_risk_insight/rules">Ansible Risk Insights rules</a></li>
+<li><a href="https://github.com/ansible/ansible-risk-insight/tree/18cbf07185a4b9cf209b40b470a92ac2393db1b6/ansible_risk_insight/annotators">Ansible Risk Insights annotators</a></li>
+</ul>
+              
+            </div>
+          </div><footer>
+    <div class="rst-footer-buttons" role="navigation" aria-label="Footer Navigation">
+        <a href="../REMEDIATION_TIER_REPORT/" class="btn btn-neutral float-left" title="Remediation Tier Report"><span class="icon icon-circle-arrow-left"></span> Previous</a>
+        <a href="../ANSIBLELINT_COVERAGE/" class="btn btn-neutral float-right" title="ansible-lint Coverage">Next <span class="icon icon-circle-arrow-right"></span></a>
+    </div>
+
+  <hr/>
+
+  <div role="contentinfo">
+    <!-- Copyright etc -->
+  </div>
+
+  Built with <a href="https://www.mkdocs.org/">MkDocs</a> using a <a href="https://github.com/readthedocs/sphinx_rtd_theme">theme</a> provided by <a href="https://readthedocs.org">Read the Docs</a>.
+</footer>
+          
+        </div>
+      </div>
+
+    </section>
+
+  </div>
+
+  <div class="rst-versions" role="note" aria-label="Versions">
+  <span class="rst-current-version" data-toggle="rst-current-version">
+    
+        <span>
+          <a href="https://github.com/ansible/apme" class="fa fa-code-fork" style="color: #fcfcfc"> ansible/apme</a>
+        </span>
+    
+    
+      <span><a href="../REMEDIATION_TIER_REPORT/" style="color: #fcfcfc">&laquo; Previous</a></span>
+    
+    
+      <span><a href="../ANSIBLELINT_COVERAGE/" style="color: #fcfcfc">Next &raquo;</a></span>
+    
+  </span>
+</div>
+    <script src="../../../js/jquery-3.6.0.min.js"></script>
+    <script>var base_url = "../../..";</script>
+    <script src="../../../js/theme_extra.js"></script>
+    <script src="../../../js/theme.js"></script>
+      <script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.3/dist/mermaid.min.js"></script>
+      <script src="../../../js/mermaid-init.js"></script>
+      <script src="../../../search/main.js"></script>
+    <script>
+        jQuery(function () {
+            SphinxRtdTheme.Navigation.enable(true);
+        });
+    </script>
+
+</body>
+</html>
