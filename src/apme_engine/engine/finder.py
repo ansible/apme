@@ -13,6 +13,8 @@ from typing import cast
 
 import yaml
 
+from apme_engine.graph.module_options import local_action_options
+
 from .models import YAMLDict, YAMLValue
 from .yaml_utils import FormattedYAML
 
@@ -212,16 +214,8 @@ def find_module_name(data_block: YAMLDict) -> str:
             continue
         if module_name_re.match(k):
             return k
-    if "local_action" in keys:
-        local_action_value = data_block["local_action"]
-        module_name = ""
-        if isinstance(local_action_value, str):
-            module_name = local_action_value.split(" ")[0]
-        elif isinstance(local_action_value, dict):
-            module_name = str(local_action_value.get("module", "") or "")
-        if module_name:
-            return module_name
-    return ""
+    local_action = local_action_options(data_block.get("local_action"))
+    return local_action[0] if local_action is not None else ""
 
 
 def get_task_blocks(

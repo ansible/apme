@@ -7,6 +7,7 @@ from apme.v1 import common_pb2
 from apme.v1.common_pb2 import LineRange, Violation
 from apme_engine.engine.models import RemediationClass, RemediationResolution, RuleScope, ViolationDict
 from apme_engine.graph.audit_metadata import (
+    AI_TRIAGE_SKIPPED,
     AUDIT_JSON_METADATA_KEYS,
     serialize_audit_metadata_value,
 )
@@ -37,6 +38,7 @@ _METADATA_KEYS = frozenset(
         "dep_fix_versions",
         "ai_reason",
         "ai_suggestion",
+        AI_TRIAGE_SKIPPED,
         "ansible_core_version",
         "variables_used",
         "variable_set",

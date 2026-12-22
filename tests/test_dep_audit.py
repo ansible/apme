@@ -19,6 +19,7 @@ from apme_engine.validators.dep_audit.auditor import (
     pip_audit_available,
     run_pip_audit,
 )
+from apme_engine.violation_identity import deduplicate_violations
 
 _HAS_UV = shutil.which("uv") is not None
 
@@ -113,6 +114,9 @@ class TestConvertFindings:
         violations = _convert_findings(data)
         assert len(violations) == 2
         assert all(v["rule_id"] == RULE_ID_CVE for v in violations)
+        first, second = violations
+        another_package = {**first, "dep_package": "other-package"}
+        assert deduplicate_violations([first, second, another_package, first]) == [first, second, another_package]
 
 
 class TestPipAuditAvailable:
@@ -137,6 +141,40 @@ class TestPipAuditAvailable:
 class TestRunPipAudit:
     """Tests for the pip-audit subprocess runner."""
 
+    def test_excludes_only_galaxy_proxy_wheel_wrappers(self, tmp_path: Path) -> None:
+        """A strict Python audit excludes confirmed Galaxy wrappers.
+
+        Args:
+            tmp_path: Pytest temporary directory fixture.
+        """
+        site_packages = tmp_path / "lib" / "python3.12" / "site-packages"
+        entries = {
+            "ansible_collection_test_demo-1.0.dist-info": "ansible-collection-proxy",
+            "ansible_collection_other_package-1.0.dist-info": "wheel",
+            "regular_package-1.0.dist-info": "ansible-collection-proxy",
+        }
+        for name, generator in entries.items():
+            metadata = site_packages / name
+            metadata.mkdir(parents=True)
+            (metadata / "WHEEL").write_text(f"Generator: {generator}\n", encoding="utf-8")
+
+        def audit(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+            assert "--strict" in cmd
+            audit_path = Path(cmd[cmd.index("--path") + 1])
+            assert {entry.name for entry in audit_path.iterdir()} == set(entries) - {
+                "ansible_collection_test_demo-1.0.dist-info"
+            }
+            assert (audit_path / "regular_package-1.0.dist-info").resolve() == (
+                site_packages / "regular_package-1.0.dist-info"
+            )
+            return subprocess.CompletedProcess(cmd, 0, '{"dependencies": []}', "")
+
+        with patch("apme_engine.validators.dep_audit.auditor.subprocess.run", side_effect=audit) as runner:
+            assert run_pip_audit(tmp_path) == []
+        audit_path = Path(runner.call_args.args[0][-1])
+        assert not audit_path.exists()
+        assert {entry.name for entry in site_packages.iterdir()} == set(entries)
+
     def test_no_site_packages(self, tmp_path: Path) -> None:
         """Missing site-packages is surfaced as a scanner failure.
 
@@ -144,6 +182,19 @@ class TestRunPipAudit:
             tmp_path: Pytest temporary directory fixture.
         """
         with pytest.raises(DepAuditScannerError, match="site-packages"):
+            run_pip_audit(tmp_path)
+
+    def test_unavailable_audit_view_reports_preparation_error(self, tmp_path: Path) -> None:
+        """A missing setup path has a different diagnostic from a missing binary.
+
+        Args:
+            tmp_path: Pytest temporary directory fixture.
+        """
+        (tmp_path / "lib" / "python3.12" / "site-packages").mkdir(parents=True)
+        with (
+            patch("apme_engine.validators.dep_audit.auditor._python_audit_path", side_effect=FileNotFoundError),
+            pytest.raises(DepAuditScannerError, match="could not prepare installed packages"),
+        ):
             run_pip_audit(tmp_path)
 
     def test_subprocess_not_found(self, tmp_path: Path) -> None:

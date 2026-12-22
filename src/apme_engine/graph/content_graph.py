@@ -25,6 +25,8 @@ from typing import TYPE_CHECKING, ClassVar, Protocol, cast
 
 import networkx as nx  # type: ignore[import-untyped]
 
+from apme_engine.graph.audit_metadata import AI_TRIAGE_SKIPPED
+from apme_engine.graph.module_options import local_action_options, parse_file_module_options
 from apme_engine.graph.types import RemediationResolution, ViolationDict, YAMLDict, YAMLValue
 from apme_engine.rule_ids import normalize_rule_id
 from apme_engine.violation_identity import diagnostic_discriminator
@@ -276,6 +278,7 @@ class ViolationRecord:
         discovered_in_pass: Convergence pass that first detected it.
         ai_reason: Why the AI could not fix this violation (``ai_abstained`` only).
         ai_suggestion: Manual remediation guidance from the AI (``ai_abstained`` only).
+        ai_triage_skipped: Whether the user excluded the finding from AI triage.
     """
 
     key: ViolationKey
@@ -286,6 +289,7 @@ class ViolationRecord:
     discovered_in_pass: int = 0
     ai_reason: str | None = None
     ai_suggestion: str | None = None
+    ai_triage_skipped: bool = False
 
 
 def _violation_key(v: ViolationDict) -> ViolationKey:
@@ -1582,11 +1586,14 @@ class ContentGraph:
             elif existing.status == "ai_abstained":
                 # Keep abstention; refresh payload only.
                 existing.violation = v
-            elif existing.status == "declined":
+            elif existing.status == "declined" or existing.ai_triage_skipped:
                 # Gate 1/2 user rejection is sticky for the session (ADR-062).
-                # Do not reopen on rescan or declined Tier 1 is auto-reapplied
-                # when the AI gate continues with interactive=False.
+                # A triage skip can be fixed by another patch. If the finding
+                # reappears, keep it excluded from AI execution.
+                existing.status = "declined"
                 existing.violation = v
+                existing.fixed_by = None
+                existing.fixed_in_pass = None
             elif existing.status in ("fixed", "pending_review", "proposed"):
                 existing.status = "open"
                 existing.violation = v
@@ -1612,7 +1619,8 @@ class ContentGraph:
         For the given node, any open ledger entry whose rule_id is
         **not** in ``remaining_rule_ids`` transitions to *status*. When rescan
         payloads are supplied, distinct argspec diagnostics resolve separately.
-        Rules with incomplete assessment retain their open ledger entries.
+        Rules with incomplete assessment retain their ledger entries. A patch
+        can also resolve a skipped triage finding on the node it changes.
 
         Use ``status="fixed"`` for deterministic transforms (auto-approved),
         ``status="pending_review"`` for deterministic transforms awaiting
@@ -1641,9 +1649,13 @@ class ContentGraph:
         if node is None:
             return 0
         remaining_keys = {_violation_key(v) for v in remaining_violations} if remaining_violations is not None else None
+        has_pending_patch = any(
+            not step.approved and step.source in {"ai", "deterministic"} for step in node.progression
+        )
         count = 0
         for record in node.violation_ledger.values():
-            if record.status != "open":
+            skipped_with_patch = record.status == "declined" and record.ai_triage_skipped and has_pending_patch
+            if record.status != "open" and not skipped_with_patch:
                 continue
             record_source = str(record.violation.get("source") or "")
             if deferred_sources and ("*" in deferred_sources or record_source in deferred_sources):
@@ -1817,6 +1829,7 @@ class ContentGraph:
                 record.status = "declined"
                 record.fixed_by = None
                 record.fixed_in_pass = None
+                record.ai_triage_skipped = True
                 count += 1
         return count
 
@@ -1866,6 +1879,8 @@ class ContentGraph:
                     vdict["ai_reason"] = record.ai_reason
                 if record.ai_suggestion:
                     vdict["ai_suggestion"] = record.ai_suggestion
+                if record.status == "declined" and record.ai_triage_skipped:
+                    vdict[AI_TRIAGE_SKIPPED] = "true"
                 result.append(vdict)
         return result
 
@@ -2390,9 +2405,15 @@ class ContentGraph:
         for node_id, (accepted_any, rejected_any) in node_group_outcomes.items():
             if node_id in normalized:
                 continue
-            if accepted_any:
+            if accepted_any and not rejected_any:
                 approved_nodes.add(node_id)
             elif rejected_any:
+                # Shared non-owner node touched by both an accepted and a
+                # rejected group: the ledger cannot attribute each ``proposed``
+                # record to the patch that resolved it.  A co-fix counts only
+                # when its resolving group is approved, so keep any skipped
+                # triage finding out of ``fixed`` and decline the node's
+                # proposed records instead.
                 rejected_nodes.add(node_id)
 
         for node_id in normalized:
@@ -3885,6 +3906,8 @@ def _violation_record_to_dict(rec: ViolationRecord) -> dict[str, object]:
         d["ai_reason"] = rec.ai_reason
     if rec.ai_suggestion is not None:
         d["ai_suggestion"] = rec.ai_suggestion
+    if rec.ai_triage_skipped:
+        d["ai_triage_skipped"] = True
     return d
 
 
@@ -3921,6 +3944,7 @@ def _violation_record_from_dict(d: dict[str, object]) -> ViolationRecord:
         discovered_in_pass=int(cast(int, d.get("discovered_in_pass", 0))),
         ai_reason=str(d["ai_reason"]) if "ai_reason" in d else None,
         ai_suggestion=str(d["ai_suggestion"]) if "ai_suggestion" in d else None,
+        ai_triage_skipped=d.get("ai_triage_skipped") is True,
     )
 
 
@@ -5350,20 +5374,26 @@ def _apply_parsed_fields(node: ContentNode, parsed: dict[str, object]) -> None:
         parsed: Parsed YAML dict (single task/handler mapping).
     """
     module_key = None
+    raw_opts = None
     for key in parsed:
         if key not in _TASK_META_KEYS:
             module_key = str(key)
+            raw_opts = parsed[key]
             break
+    if module_key is None:
+        local_action = local_action_options(cast(YAMLValue, parsed.get("local_action")))
+        if local_action is not None:
+            module_key, raw_opts = local_action
 
     if module_key is not None:
         previous_module = node.module
         previous_module_options = node.module_options
         node.module = module_key
-        raw_opts = parsed.get(module_key)
         if isinstance(raw_opts, dict):
             node.module_options = cast(YAMLDict, raw_opts)
         elif raw_opts is not None:
-            node.module_options = cast(YAMLDict, {"_raw": raw_opts})
+            parsed_options = parse_file_module_options(module_key, cast(YAMLValue, raw_opts))
+            node.module_options = parsed_options or cast(YAMLDict, {"_raw": raw_opts})
         else:
             node.module_options = {}
         if node.module != previous_module or node.module_options != previous_module_options:

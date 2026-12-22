@@ -16,6 +16,7 @@ from apme_engine.graph.sensitivity import (
 logger = logging.getLogger(__name__)
 
 AUDIT_JSON_METADATA_KEYS: frozenset[str] = frozenset({"variables_used", "variable_set", "inbound_src"})
+AI_TRIAGE_SKIPPED = "ai_triage_skipped"
 
 
 def _sanitize_scalar(key: str, value: object) -> object:
@@ -160,6 +161,8 @@ def build_audit_metadata_blob(metadata: dict[str, str]) -> str:
             continue
         decoded = decode_audit_payload_entry(metadata[key])
         audit_payload[key] = sanitize_audit_metadata_value(key, decoded)
+    if metadata.get(AI_TRIAGE_SKIPPED) == "true":
+        audit_payload[AI_TRIAGE_SKIPPED] = True
     if not audit_payload:
         return ""
     try:

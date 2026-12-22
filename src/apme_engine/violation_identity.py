@@ -8,6 +8,8 @@ import re
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
+from packaging.utils import canonicalize_name
+
 from apme_engine.rule_ids import normalize_rule_id
 
 if TYPE_CHECKING:
@@ -32,14 +34,15 @@ def diagnostic_discriminator(violation: Mapping[str, object]) -> str:
     changes during FQCN remediation do not change the diagnostic's identity.
     Molecule L115-L119 findings distinguish YAML paths and diagnostic messages,
     including separate keys in one flow mapping. M040 distinguishes multiple
-    keyword positions on a single source line. Other rules retain their
+    keyword positions on a single source line. R200 distinguishes Python
+    package advisories without a source line. Other rules retain their
     existing per-node, per-rule identity.
 
     Args:
         violation: Finding whose rule and diagnostic identify its kind.
 
     Returns:
-        Stable diagnostic digest, or an empty legacy discriminator.
+        Stable diagnostic discriminator, or an empty legacy discriminator.
     """
     rule_id = normalize_rule_id(str(violation.get("rule_id", "")))
     if rule_id in {"R901", "R902"}:
@@ -47,6 +50,11 @@ def diagnostic_discriminator(violation: Mapping[str, object]) -> str:
         message = str(violation.get("message") or "")
         infra_identity = json.dumps([source, message], ensure_ascii=False)
         return hashlib.sha256(infra_identity.encode("utf-8")).hexdigest()
+    if rule_id == "R200":
+        package = canonicalize_name(str(violation.get("dep_package") or ""))
+        version = str(violation.get("dep_installed_version") or "")
+        advisory = str(violation.get("cve_id") or violation.get("message") or "")
+        return json.dumps([package, version, advisory], ensure_ascii=False)
     if rule_id == "M040":
         return str(violation.get("path") or "")
     if rule_id in {"L115", "L116", "L117", "L118", "L119"}:
@@ -60,7 +68,7 @@ def diagnostic_discriminator(violation: Mapping[str, object]) -> str:
 
 
 def deduplicate_violations(violations: list[ViolationDict]) -> list[ViolationDict]:
-    """Remove source duplicates while preserving distinct argspec diagnostics.
+    """Remove duplicate findings while preserving distinct diagnostics.
 
     Args:
         violations: List of violation dicts (may contain duplicates).

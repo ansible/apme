@@ -13,6 +13,7 @@ from apme_gateway.db import get_session
 from apme_gateway.db import queries as q
 from apme_gateway.db.models import Notification, Project, Scan, ScanGraph, Session
 from apme_gateway.grpc_reporting.servicer import ReportingServicer, drain_notification_tasks
+from apme_gateway.proposals.grouping import group_violations
 
 
 def _mock_context() -> MagicMock:
@@ -89,6 +90,43 @@ async def test_report_fix_with_violations() -> None:
     assert scan is not None
     assert len(scan.violations) == 1
     assert scan.violations[0].rule_id == "L001"
+
+
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
+async def test_report_fix_persists_skipped_ai_review_on_the_exact_finding() -> None:
+    """Another occurrence of the same rule retains its own review state."""
+    findings = [
+        common_pb2.Violation(
+            rule_id="L050",
+            file="a.yml",
+            path=f"a.yml/plays[0]/tasks[{index}]",
+            metadata=metadata,
+        )
+        for index, metadata in enumerate(({"ai_triage_skipped": "true"}, {}))
+    ]
+    findings[0].remediation_resolution = common_pb2.REMEDIATION_RESOLUTION_USER_REJECTED  # type: ignore[attr-defined]
+    findings[0].remediation_class = common_pb2.REMEDIATION_CLASS_MANUAL_REVIEW  # type: ignore[attr-defined]
+    findings[1].remediation_class = common_pb2.REMEDIATION_CLASS_AUTO_FIXABLE  # type: ignore[attr-defined]
+    findings[1].fixed_yaml = "- name: Fixed task"
+    outcome = reporting_pb2.ProposalOutcome(rule_id="L050", file="a.yml", tier=2, status="approved")
+    event = reporting_pb2.FixCompletedEvent(
+        scan_id="ai-triage",
+        session_id="sess-1",
+        remaining_violations=[findings[0]],
+        fixed_violations=[findings[1]],
+        proposals=[outcome],
+    )
+    await ReportingServicer().ReportFixCompleted(event, _mock_context())
+
+    async with get_session() as db:
+        scan = await q.get_scan(db, "ai-triage")
+    assert scan is not None
+    assert {v.path: v.review_status for v in scan.violations} == {
+        findings[0].path: "ai_declined",
+        findings[1].path: "ai_approved",
+    }
+    assert [(p.path, p.status, p.source) for p in scan.proposals] == [(findings[1].path, "approved", "ai")]
+    assert [p.path for p in group_violations(scan.violations)] == [findings[1].path]
 
 
 @pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]

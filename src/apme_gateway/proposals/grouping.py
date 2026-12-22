@@ -15,6 +15,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from apme_engine.graph.audit_metadata import AI_TRIAGE_SKIPPED, decode_audit_payload_entry
+
 logger = logging.getLogger(__name__)
 
 # Proto RemediationClass numeric values (apme.v1.common).
@@ -290,6 +292,7 @@ def _as_mapping(v: object) -> Mapping[str, Any]:
         "fixed_yaml": getattr(v, "fixed_yaml", "") or "",
         "node_type": getattr(v, "node_type", "") or "",
         "review_status": getattr(v, "review_status", None),
+        "audit_metadata": getattr(v, "audit_metadata", None),
     }
 
 
@@ -430,6 +433,10 @@ def group_violations(
     buckets: dict[str, _Bucket] = {}
     for idx, raw in enumerate(violations):
         item = _as_mapping(raw)
+        if item.get("review_status") == REVIEW_AI_DECLINED:
+            metadata = decode_audit_payload_entry(item.get("audit_metadata"))
+            if isinstance(metadata, dict) and metadata.get(AI_TRIAGE_SKIPPED) is True:
+                continue
         key = _group_key(item, idx)
         bucket = buckets.get(key)
         if bucket is None:

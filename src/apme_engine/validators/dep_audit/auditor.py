@@ -10,7 +10,9 @@ from __future__ import annotations
 import json
 import logging
 import subprocess
+from contextlib import ExitStack
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from apme_engine.engine.models import ViolationDict
 
@@ -66,6 +68,32 @@ def _find_site_packages(venv_dir: Path) -> Path | None:
     return None
 
 
+def _python_audit_path(site_packages: Path, stack: ExitStack) -> Path:
+    """Keep Galaxy collection wrappers out of the Python dependency audit.
+
+    Args:
+        site_packages: Read-only installation directory for the session.
+        stack: Owns the temporary directory until pip-audit finishes.
+
+    Returns:
+        Original directory or a temporary view without Galaxy wrappers.
+    """
+    wrappers: set[Path] = set()
+    for metadata in site_packages.glob("ansible_collection_*.dist-info/WHEEL"):
+        if b"Generator: ansible-collection-proxy" in metadata.read_bytes().splitlines():
+            wrappers.add(metadata.parent)
+    if not wrappers:
+        return site_packages
+
+    # The collection-health validator covers these distributions separately.
+    # Preserve the installed metadata for every other package and keep --strict.
+    audit_path = Path(stack.enter_context(TemporaryDirectory(prefix="apme-pip-audit-")))
+    for entry in site_packages.iterdir():
+        if entry not in wrappers:
+            (audit_path / entry.name).symlink_to(entry.absolute())
+    return audit_path
+
+
 def run_pip_audit(
     venv_dir: Path,
     *,
@@ -81,8 +109,8 @@ def run_pip_audit(
         List of ViolationDicts, one per vulnerability found.
 
     Raises:
-        DepAuditScannerError: If the binary is missing, times out, exits
-            unexpectedly, or emits invalid JSON.
+        DepAuditScannerError: If audit preparation fails or the binary is
+            missing, times out, exits unexpectedly, or emits invalid JSON.
     """
     site_packages = _find_site_packages(venv_dir)
     if site_packages is None:
@@ -90,26 +118,25 @@ def run_pip_audit(
         logger.warning("%s", message)
         raise DepAuditScannerError(message)
 
-    cmd = [
-        PIP_AUDIT_BIN,
-        "-f",
-        "json",
-        "--strict",
-        "--progress-spinner=off",
-        "--path",
-        str(site_packages),
-    ]
+    with ExitStack() as stack:
+        try:
+            audit_path = _python_audit_path(site_packages, stack)
+        except OSError as exc:
+            message = "could not prepare installed packages for pip-audit"
+            logger.warning("%s: %s", message, type(exc).__name__)
+            raise DepAuditScannerError(message) from exc
 
-    try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
-    except FileNotFoundError as exc:
-        message = "pip-audit binary not found"
-        logger.warning("%s", message)
-        raise DepAuditScannerError(message) from exc
-    except subprocess.TimeoutExpired as exc:
-        message = f"pip-audit timed out after {timeout}s"
-        logger.warning("%s", message)
-        raise DepAuditScannerError(message) from exc
+        cmd = [PIP_AUDIT_BIN, "-f", "json", "--strict", "--progress-spinner=off", "--path", str(audit_path)]
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        except FileNotFoundError as exc:
+            message = "pip-audit binary not found"
+            logger.warning("%s", message)
+            raise DepAuditScannerError(message) from exc
+        except subprocess.TimeoutExpired as exc:
+            message = f"pip-audit timed out after {timeout}s"
+            logger.warning("%s", message)
+            raise DepAuditScannerError(message) from exc
 
     if proc.returncode not in (0, 1):
         message = f"pip-audit exited {proc.returncode}"

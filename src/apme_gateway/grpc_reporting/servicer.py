@@ -21,8 +21,8 @@ from sqlalchemy import delete as sa_delete
 from sqlalchemy import select as sa_select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from apme.v1 import reporting_pb2, reporting_pb2_grpc
-from apme_engine.graph.audit_metadata import build_audit_metadata_blob
+from apme.v1 import common_pb2, reporting_pb2, reporting_pb2_grpc
+from apme_engine.graph.audit_metadata import AI_TRIAGE_SKIPPED, build_audit_metadata_blob
 from apme_engine.graph.severity import severity_from_proto, severity_to_label
 from apme_gateway.db import get_session
 from apme_gateway.db.models import (
@@ -40,6 +40,7 @@ from apme_gateway.db.models import (
 )
 from apme_gateway.proposals.flush import replace_scan_proposals
 from apme_gateway.proposals.grouping import (
+    REVIEW_AI_DECLINED,
     group_violations,
     merge_outcomes,
     review_status_for_proposal,
@@ -517,7 +518,12 @@ def _add_violations(db: AsyncSession, scan_id: str, violations: Sequence[object]
                 node_type=getattr(v, "node_type", "") or "",
                 ai_reason=v.metadata.get("ai_reason", ""),  # type: ignore[attr-defined]
                 ai_suggestion=v.metadata.get("ai_suggestion", ""),  # type: ignore[attr-defined]
-                review_status=None,
+                review_status=(
+                    REVIEW_AI_DECLINED
+                    if v.metadata.get(AI_TRIAGE_SKIPPED) == "true"  # type: ignore[attr-defined]
+                    and v.remediation_resolution == common_pb2.REMEDIATION_RESOLUTION_USER_REJECTED  # type: ignore[attr-defined]
+                    else None
+                ),
                 audit_metadata=audit_blob,
             )
         )
