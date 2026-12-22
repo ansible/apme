@@ -6,6 +6,17 @@ from dataclasses import dataclass
 from typing import Protocol
 from urllib.parse import urlparse
 
+# Fixed commit identity for APME-pushed commits (ADR-056: ``git blame`` must
+# attribute remediation commits to APME, not to the token owner). Providers
+# that lack an author/committer override (Bitbucket Server/DC browse API)
+# fall back to the token owner; GitHub, GitLab and Bitbucket Cloud all
+# accept an author override we set explicitly.
+APME_AUTHOR_NAME = "APME"
+APME_AUTHOR_EMAIL = "apme@redhat.com"
+APME_AUTHOR_RAW = f"{APME_AUTHOR_NAME} <{APME_AUTHOR_EMAIL}>"
+APME_COMMIT_AUTHOR = {"name": APME_AUTHOR_NAME, "email": APME_AUTHOR_EMAIL}
+APME_COMMIT_COMMITTER = {"name": APME_AUTHOR_NAME, "email": APME_AUTHOR_EMAIL}
+
 
 @dataclass(frozen=True)
 class PullRequestResult:

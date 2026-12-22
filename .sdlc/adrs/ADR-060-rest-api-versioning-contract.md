@@ -2,7 +2,7 @@
 
 ## Status
 
-Partially Implemented (deprecation middleware and break-diff CI pending)
+Implemented
 
 ## Date
 
@@ -75,9 +75,10 @@ Specifically:
    field or endpoint will be removed in a future version, the Gateway
    must signal deprecation using standard HTTP headers:
    - [`Deprecation`](https://www.rfc-editor.org/rfc/rfc9745.html)
-     (RFC 9745): set to `@<unix-timestamp>` (an SF-Integer per the
-     Structured Fields syntax) or `?1` (boolean true) indicating the
-     endpoint is deprecated.
+     (RFC 9745): set to `@<unix-timestamp>` (an SF Date per the
+     Structured Fields syntax) indicating the endpoint is deprecated.
+     The header is omitted when no deprecation date is known; RFC 9745
+     defines no boolean placeholder, so none is ever sent.
    - [`Sunset`](https://www.rfc-editor.org/rfc/rfc8594.html)
      (RFC 8594): set to an HTTP-date indicating when the endpoint will
      be removed.
@@ -157,20 +158,30 @@ incrementally.
 ## Implementation Notes
 
 - Add as architectural invariant 17 in `AGENTS.md`
-- **RFC 9745/8594 middleware**: implement as FastAPI middleware that
-  reads a deprecation registry (endpoint → deprecation date, sunset
-  date, migration link) and injects `Deprecation`, `Sunset`, and
-  `Link` headers into responses for registered endpoints
+- **RFC 9745/8594 middleware (shipped 2026-12-22):** FastAPI/ASGI
+  middleware at `apme_gateway.api.deprecation.DeprecationHeaderMiddleware`
+  reads the `DEPRECATED_ENDPOINTS` registry (endpoint → sunset date,
+  deprecation date, migration link) and injects `Deprecation`,
+  `Sunset`, and `Link` headers into matching responses. The registry
+  is empty until a real endpoint is deprecated; registering an entry is
+  the deprecation announcement. See `tests/test_deprecation_headers.py`.
 - **OpenAPI baseline (implemented):** FastAPI-generated schema is
   checked in at [`docs/user/api/openapi.v1.json`](../../docs/user/api/openapi.v1.json).
   Regenerate with `tox -e openapi`. CI/prek enforce **freshness**
   (committed file == current `create_app().openapi()`), not semantic
   breaking-change detection — additive `/api/v1` discipline remains a
-  human/ADR-060 review gate. See [`docs/api/README.md`](../../docs/api/README.md)
-  for consumer caveats (WebSockets omitted; some streaming responses
-  under-specified by FastAPI export).
-- **Future work:** OpenAPI breaking-change diff policy in CI (beyond
-  byte-equality freshness).
+  human/ADR-060 review gate for semantics the guard cannot see. See
+  [`docs/api/README.md`](../../docs/api/README.md) for consumer caveats
+  (WebSockets omitted; some streaming responses under-specified by
+  FastAPI export).
+- **OpenAPI break-diff CI (shipped 2026-12-22):** the `prek` workflow
+  compares `docs/api/openapi.v1.json` against the base branch with
+  [`scripts/check_openapi_breaks.py`](../../scripts/check_openapi_breaks.py)
+  (smoke-level: removed endpoints / response fields, changed field
+  types, removed status codes, newly required request parameters or
+  body properties, removed enum values). `tests/test_openapi_breaks.py`
+  covers the guard. Failing the gate requires explicit human approval
+  plus an `/api/v2` version-bump ADR to land the change (invariant 17).
 - The Backstage plugin team should consume the committed OpenAPI
   artifact together with this ADR as the stability guarantee
 
@@ -208,3 +219,5 @@ incrementally.
 | 2026-07-21 | Brad Thornton | OpenAPI baseline + freshness check; break-diff still future work |
 | 2026-09-22 | Agent | Status clarified — `/api/v1` contract, checked-in OpenAPI, and `tox -e openapi` shipped; RFC 9745 middleware and break-diff CI remain |
 | 2026-09-22 | Agent | Status → Partially Implemented — OpenAPI baseline and versioning contract shipped |
+| 2026-12-22 | Agent | RFC 9745/8594 deprecation middleware + registry shipped (`apme_gateway.api.deprecation`); OpenAPI break-diff CI guard shipped (`scripts/check_openapi_breaks.py`); status → Implemented |
+| 2026-12-22 | Agent | RFC 9745 correction from review: no boolean placeholder is sent — the `Deprecation` header is omitted when no deprecation date is known; ADR text, README, gateway module and tests updated |

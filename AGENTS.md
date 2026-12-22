@@ -159,6 +159,14 @@ one needs to change, write an ADR first.
     modify existing endpoint response schemas, URL paths, or query
     parameter semantics without explicit human approval.
 
+18. **No raw file bodies cross the Gateway REST API boundary** (ADR-056).
+    The Gateway never serves complete file content as downloadable blobs or
+    bundles. API responses contain structured results: violation lists,
+    unified diffs, summaries, and PR URLs. Raw file content stays within the
+    APME system boundary. There is no endpoint that enables consumers to
+    reconstruct a committable file tree, enforcing APME's exclusive ownership
+    of SCM commit/push.
+
 ## Agent Roles
 
 ### 1. Spec Writer Agent

@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed
+Implemented
 
 ## Date
 
@@ -209,3 +209,11 @@ Pages).**
 Either way, give `helm repo` consumers a deprecation window first (a note
 in the chart `README.md` and one final `index.yaml` release) — that is a
 chart-maintainer action, not something this repository's automation does.
+
+---
+
+## Revision History
+
+| Date | Author | Change |
+|------|--------|--------|
+| 2026-12-21 | Agent | Status → Implemented — `tox -e docs` strict build verified locally (66 pages); `.github/workflows/docs-site.yml` publishes to `gh-pages/docs` on release published, preserving the chart at the branch root; branch protection (force-push/deletion blocked) in place |

@@ -13,7 +13,7 @@ from urllib.parse import quote, urlparse
 import httpx
 
 from apme_gateway.scm._http import async_client
-from apme_gateway.scm.base import PullRequestResult
+from apme_gateway.scm.base import APME_AUTHOR_RAW, PullRequestResult
 from apme_gateway.scm.urls import (
     DEFAULT_BITBUCKET_CLOUD_API_URL,
     is_bitbucket_cloud_api,
@@ -252,6 +252,10 @@ class BitbucketCloudProvider:
         multipart: list[tuple[str, tuple[None, str] | tuple[str, bytes]]] = [
             ("message", (None, commit_message)),
             ("branch", (None, branch)),
+            # ADR-056: remediation commits are authored by APME, not the
+            # token owner. Committer remains the authenticated user —
+            # Bitbucket Cloud has no committer override.
+            ("author", (None, APME_AUTHOR_RAW)),
         ]
         if parent:
             multipart.append(("parents", (None, parent)))

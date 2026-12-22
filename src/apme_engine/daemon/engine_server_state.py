@@ -68,6 +68,7 @@ class EngineServicerState:
         rule_configs: list[object] | None = None,
         rule_configs_complete: bool = False,
         skip_validators: frozenset[str] = frozenset(),
+        rescan_deps: bool = False,
     ) -> ScanOutcome:
         """Run the scan pipeline.
 
@@ -86,6 +87,7 @@ class EngineServicerState:
             rule_configs: Per-rule overrides.
             rule_configs_complete: Whether overrides cover the full catalog.
             skip_validators: Validators to skip.
+            rescan_deps: Bust the collection health findings cache (ADR-051).
 
         Returns:
             Typed scan outcome.

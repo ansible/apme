@@ -80,8 +80,9 @@ class CollectionHealthValidatorServicer(validate_pb2_grpc.ValidatorServicer):
                     return ValidateResponse(violations=[], request_id=req_id, logs=sink.entries)
 
                 logger.info(
-                    "Collection health: validate start (venv=%s, req=%s)",
+                    "Collection health: validate start (venv=%s, rescan_deps=%s, req=%s)",
                     venv_path,
+                    request.rescan_deps,
                     req_id,
                 )
 
@@ -91,7 +92,7 @@ class CollectionHealthValidatorServicer(validate_pb2_grpc.ValidatorServicer):
                     ctx.run,
                     _run_scan,
                     venv_path,
-                    False,
+                    request.rescan_deps,
                 )
 
                 total_ms = (time.monotonic() - t0) * 1000

@@ -575,6 +575,7 @@ def build_scan_bundle(
     rule_configs: Iterable[RuleConfig] | None = None,
     skip_collection_health: bool = False,
     skip_dep_audit: bool = False,
+    rescan_deps: bool = False,
     exclude_patterns: Sequence[str] | None = None,
 ) -> _ScanBundle:
     """Walk target_path (file, directory, or list of files/directories) and collect files.
@@ -593,6 +594,7 @@ def build_scan_bundle(
         rule_configs: Optional per-rule overrides (ADR-041), e.g. from ``.apme/rules.yml``.
         skip_collection_health: Disable collection health validator (ADR-051).
         skip_dep_audit: Disable Python CVE audit validator (ADR-051).
+        rescan_deps: Bust the collection health findings cache (ADR-051, ``--rescan-deps``).
         exclude_patterns: Optional CLI ``--exclude`` glob patterns (merged with .apmeignore).
 
     Returns:
@@ -692,6 +694,8 @@ def build_scan_bundle(
         options.skip_collection_health = True
     if skip_dep_audit:
         options.skip_dep_audit = True
+    if rescan_deps:
+        options.rescan_deps = True
 
     resolved_scan_id = scan_id or str(uuid.uuid4())
 
@@ -716,6 +720,7 @@ def yield_scan_chunks(
     rule_configs: Iterable[RuleConfig] | None = None,
     skip_collection_health: bool = False,
     skip_dep_audit: bool = False,
+    rescan_deps: bool = False,
     exclude_patterns: Sequence[str] | None = None,
 ) -> Iterator[ScanChunk]:
     """Yield ScanChunk messages for FixSession/FormatStream so the total request stays under gRPC message limits.
@@ -735,6 +740,7 @@ def yield_scan_chunks(
         rule_configs: Optional per-rule overrides (ADR-041).
         skip_collection_health: Disable collection health validator (ADR-051).
         skip_dep_audit: Disable Python CVE audit validator (ADR-051).
+        rescan_deps: Bust the collection health findings cache (ADR-051, ``--rescan-deps``).
         exclude_patterns: Optional CLI ``--exclude`` glob patterns.
 
     Yields:
@@ -751,6 +757,7 @@ def yield_scan_chunks(
         rule_configs=rule_configs,
         skip_collection_health=skip_collection_health,
         skip_dep_audit=skip_dep_audit,
+        rescan_deps=rescan_deps,
         exclude_patterns=exclude_patterns,
     )
     files: list[File] = list(req.files)

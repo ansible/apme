@@ -191,6 +191,11 @@ disallow_any_explicit = false
 disallow_untyped_decorators = false
 ignore_missing_imports = true
 
+# OpenAPI break-diff tests mutate untyped JSON spec fixtures.
+[[tool.mypy.overrides]]
+module = ["tests.test_openapi_breaks"]
+disallow_any_explicit = false
+
 # OTel instrument handles are SDK objects without usable public stubs.
 [[tool.mypy.overrides]]
 module = ["apme_engine.observability", "apme_engine.observability.*"]

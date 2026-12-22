@@ -22,6 +22,7 @@ class ValidateRequest:
     dirty_node_ids: list[str]
     graph_rule_opt_in: list[str]
     enforced_rule_ids: list[str]
+    rescan_deps: bool
     def __init__(
         self,
         *,
@@ -31,6 +32,7 @@ class ValidateRequest:
         dirty_node_ids: Iterable[str] | None = ...,
         graph_rule_opt_in: Iterable[str] | None = ...,
         enforced_rule_ids: Iterable[str] | None = ...,
+        rescan_deps: bool = ...,
         **kwargs: object,
     ) -> None: ...
     def HasField(self, field_name: str) -> bool: ...

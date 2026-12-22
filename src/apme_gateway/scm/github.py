@@ -19,7 +19,7 @@ from urllib.parse import quote, urlparse
 import httpx
 
 from apme_gateway.scm._http import async_client, custom_ca_bundle, http_verify
-from apme_gateway.scm.base import PullRequestResult
+from apme_gateway.scm.base import APME_COMMIT_AUTHOR, APME_COMMIT_COMMITTER, PullRequestResult
 from apme_gateway.scm.text import is_text_blob
 
 logger = logging.getLogger(__name__)
@@ -303,6 +303,10 @@ class GitHubProvider:
                         headers=headers,
                         json={
                             "message": commit_message,
+                            # ADR-056: remediation commits are authored/
+                            # committed by APME regardless of the token owner.
+                            "author": APME_COMMIT_AUTHOR,
+                            "committer": APME_COMMIT_COMMITTER,
                             "tree": tree_sha,
                             "parents": [commit_sha_head],
                         },

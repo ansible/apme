@@ -25,7 +25,7 @@ _sym_db = _symbol_database.Default()
 from apme.v1 import common_pb2 as apme_dot_v1_dot_common__pb2
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x16\x61pme/v1/validate.proto\x12\x07\x61pme.v1\x1a\x14\x61pme/v1/common.proto\"8\n\x14ValidateRequestChunk\x12 \n\x18serialized_request_chunk\x18\x01 \x01(\x0c\"\xcf\x02\n\x0fValidateRequest\x12\x14\n\x0cproject_root\x18\x01 \x01(\t\x12\x1c\n\x05\x66iles\x18\x02 \x03(\x0b\x32\r.apme.v1.File\x12\x19\n\x11hierarchy_payload\x18\x03 \x01(\x0c\x12\x10\n\x08scandata\x18\x04 \x01(\x0c\x12\x1c\n\x14\x61nsible_core_version\x18\x05 \x01(\t\x12\x18\n\x10\x63ollection_specs\x18\x06 \x03(\t\x12\x12\n\nrequest_id\x18\x07 \x01(\t\x12\x12\n\nsession_id\x18\x08 \x01(\t\x12\x11\n\tvenv_path\x18\t \x01(\t\x12\x1a\n\x12\x63ontent_graph_data\x18\n \x01(\x0c\x12\x16\n\x0e\x64irty_node_ids\x18\x0b \x03(\t\x12\x19\n\x11graph_rule_opt_in\x18\x0c \x03(\t\x12\x19\n\x11\x65nforced_rule_ids\x18\r \x03(\t\"\xa9\x01\n\x10ValidateResponse\x12&\n\nviolations\x18\x01 \x03(\x0b\x32\x12.apme.v1.Violation\x12\x12\n\nrequest_id\x18\x02 \x01(\t\x12\x32\n\x0b\x64iagnostics\x18\x03 \x01(\x0b\x32\x1d.apme.v1.ValidatorDiagnostics\x12%\n\x04logs\x18\x04 \x03(\x0b\x32\x17.apme.v1.ProgressUpdate2\xd5\x01\n\tValidator\x12?\n\x08Validate\x12\x18.apme.v1.ValidateRequest\x1a\x19.apme.v1.ValidateResponse\x12L\n\x0eValidateStream\x12\x1d.apme.v1.ValidateRequestChunk\x1a\x19.apme.v1.ValidateResponse(\x01\x12\x39\n\x06Health\x12\x16.apme.v1.HealthRequest\x1a\x17.apme.v1.HealthResponseb\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x16\x61pme/v1/validate.proto\x12\x07\x61pme.v1\x1a\x14\x61pme/v1/common.proto\"8\n\x14ValidateRequestChunk\x12 \n\x18serialized_request_chunk\x18\x01 \x01(\x0c\"\xe4\x02\n\x0fValidateRequest\x12\x14\n\x0cproject_root\x18\x01 \x01(\t\x12\x1c\n\x05\x66iles\x18\x02 \x03(\x0b\x32\r.apme.v1.File\x12\x19\n\x11hierarchy_payload\x18\x03 \x01(\x0c\x12\x10\n\x08scandata\x18\x04 \x01(\x0c\x12\x1c\n\x14\x61nsible_core_version\x18\x05 \x01(\t\x12\x18\n\x10\x63ollection_specs\x18\x06 \x03(\t\x12\x12\n\nrequest_id\x18\x07 \x01(\t\x12\x12\n\nsession_id\x18\x08 \x01(\t\x12\x11\n\tvenv_path\x18\t \x01(\t\x12\x1a\n\x12\x63ontent_graph_data\x18\n \x01(\x0c\x12\x16\n\x0e\x64irty_node_ids\x18\x0b \x03(\t\x12\x19\n\x11graph_rule_opt_in\x18\x0c \x03(\t\x12\x19\n\x11\x65nforced_rule_ids\x18\r \x03(\t\x12\x13\n\x0brescan_deps\x18\x0e \x01(\x08\"\xa9\x01\n\x10ValidateResponse\x12&\n\nviolations\x18\x01 \x03(\x0b\x32\x12.apme.v1.Violation\x12\x12\n\nrequest_id\x18\x02 \x01(\t\x12\x32\n\x0b\x64iagnostics\x18\x03 \x01(\x0b\x32\x1d.apme.v1.ValidatorDiagnostics\x12%\n\x04logs\x18\x04 \x03(\x0b\x32\x17.apme.v1.ProgressUpdate2\xd5\x01\n\tValidator\x12?\n\x08Validate\x12\x18.apme.v1.ValidateRequest\x1a\x19.apme.v1.ValidateResponse\x12L\n\x0eValidateStream\x12\x1d.apme.v1.ValidateRequestChunk\x1a\x19.apme.v1.ValidateResponse(\x01\x12\x39\n\x06Health\x12\x16.apme.v1.HealthRequest\x1a\x17.apme.v1.HealthResponseb\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -35,9 +35,9 @@ if not _descriptor._USE_C_DESCRIPTORS:
   _globals['_VALIDATEREQUESTCHUNK']._serialized_start=57
   _globals['_VALIDATEREQUESTCHUNK']._serialized_end=113
   _globals['_VALIDATEREQUEST']._serialized_start=116
-  _globals['_VALIDATEREQUEST']._serialized_end=451
-  _globals['_VALIDATERESPONSE']._serialized_start=454
-  _globals['_VALIDATERESPONSE']._serialized_end=623
-  _globals['_VALIDATOR']._serialized_start=626
-  _globals['_VALIDATOR']._serialized_end=839
+  _globals['_VALIDATEREQUEST']._serialized_end=472
+  _globals['_VALIDATERESPONSE']._serialized_start=475
+  _globals['_VALIDATERESPONSE']._serialized_end=644
+  _globals['_VALIDATOR']._serialized_start=647
+  _globals['_VALIDATOR']._serialized_end=860
 # @@protoc_insertion_point(module_scope)

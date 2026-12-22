@@ -683,6 +683,8 @@ async def handle_session(
             # skip_gitleaks/skip_validators fields. Defaults preserved when absent.
             skip_collection_health: bool = coerce_option_bool(options.get("skip_collection_health", False))
             skip_dep_audit: bool = coerce_option_bool(options.get("skip_dep_audit", False))
+            # ADR-051: request-scoped collection-health cache bust.
+            rescan_deps: bool = coerce_option_bool(options.get("rescan_deps", False))
             for _opt_key in options:
                 if _opt_key.startswith("skip_") and _opt_key not in (
                     "skip_collection_health",
@@ -728,6 +730,7 @@ async def handle_session(
                         galaxy_servers=galaxy_servers or None,
                         skip_collection_health=skip_collection_health,
                         skip_dep_audit=skip_dep_audit,
+                        rescan_deps=rescan_deps,
                     )
                     first_chunk = next(chunk_iter, None)
                     if first_chunk is None:

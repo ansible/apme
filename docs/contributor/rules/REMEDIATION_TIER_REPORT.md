@@ -219,4 +219,4 @@ Analysis of default remediation routing for all rules. Regenerate with:
 | R401 | Native | info | playbook | — | Info severity — informational, no auto-fix |
 | R402 | Native | info | play | — | Info severity — informational, no auto-fix |
 | R404 | Native | info | task | — | Info severity — informational, no auto-fix |
-| R501 | Native | info | collection | — | Info severity — informational, no auto-fix |
+| R501 | Native | info | playbook | — | Info severity — informational, no auto-fix |

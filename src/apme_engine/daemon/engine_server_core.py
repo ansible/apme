@@ -126,6 +126,7 @@ class EngineCoreMixin(EngineServicerState):
         rule_configs: list[object] | None = None,
         rule_configs_complete: bool = False,
         skip_validators: frozenset[str] = frozenset(),
+        rescan_deps: bool = False,
     ) -> ScanOutcome:
         """Core scan pipeline: engine → collection discovery → venv → validators.
 
@@ -169,6 +170,8 @@ class EngineCoreMixin(EngineServicerState):
             skip_validators: Validator names to exclude from fan-out
                 (e.g. ``{"collection_health", "dep_audit"}``).  Allows
                 request-scoped control over optional validators (ADR-051).
+            rescan_deps: Bust the collection health findings cache instead of
+                serving cached results (ADR-051, ``--rescan-deps``).
 
         Raises:
             Exception: Pipeline failures (including ``ValueError`` from
@@ -199,6 +202,7 @@ class EngineCoreMixin(EngineServicerState):
                 rule_configs=rule_configs,
                 rule_configs_complete=rule_configs_complete,
                 skip_validators=skip_validators,
+                rescan_deps=rescan_deps,
             )
         except Exception:
             try:

@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed
+Implemented
 
 ## Date
 
@@ -148,12 +148,48 @@ R501 is an **advisory/suggestion** rule (severity INFO, consistent with other re
 
 ## Implementation Notes
 
-1. **Phase 1**: Create `tools/generate_module_map.py` and generate initial mapping from top ~50 collections
-2. **Phase 2**: Implement R501 GraphRule consuming the static mapping
-3. **Phase 3**: Add mapping regeneration to the container build pipeline
-4. **Curated collection list**: Start with collections in the `ansible` meta-package, `community.general`, `community.network`, `ansible.posix`, `ansible.windows`, and major cloud providers (`amazon.aws`, `google.cloud`, `azure.azcollection`)
-5. **L037 integration**: The old graph heuristic remains disabled; L037 is now emitted by the Ansible validator using ansible-core's module and action plugin loaders with task collection context. R501 should use the same resolution context before suggesting a collection, while remaining independently reportable.
-6. **Severity catalog alignment**: Update `severity_defaults.py` and `RULE_CATALOG.md` from medium to INFO when R501 is implemented (ADR-043 central table pattern).
+1. **Phase 1 (shipped 2026-12-22):** `tools/generate_module_map.py` installs a
+   curated set of 19 collections (`ansible.*` meta-package, `community.*`,
+   major cloud providers) into a temp directory with `ansible-galaxy`, enumerates
+   `plugins/modules/*.py`, merges `meta/runtime.yml` `plugin_routing` redirect
+   aliases, drops `ansible-core` builtin short names, and disambiguates
+   collisions with a deterministic total order (`ansible.*` < `community.*` <
+   alphabetical). It wrote 2,870 entries to
+   `src/apme_engine/graph/rules/module_collection_map.json` (checked in and
+   shipped via `apme_engine.graph.rules` package-data, so all service images
+   bundle it without network access at build time).
+2. **Phase 2 (shipped 2026-12-22):** GraphRule `R501` in
+   `src/apme_engine/graph/rules/R501_dependency_suggestion_graph.py`
+   (`DependencySuggestionGraphRule`) implements the decision: fires once per
+   PLAYBOOK node, walks task/handler descendants, skips FQCNs, include/import
+   actions, and modules already covered by the play's `collections:` keyword
+   (`collections_in_play`), looks up the static map via
+   `apme_engine.graph.rules._module_collection_map.module_collection_map()`
+   (lazy, fail-closed empty map), and emits one INFO finding with
+   `message`, per-module `suggestions` (module/collection/file/line), and a
+   `collections` summary. FQCN matches of the play's collections suppress the
+   suggestion — the same semantic resolution context L037 uses, without
+   requiring a separate L037 finding. See `tests/test_r501_dependency_suggestion.py`.
+3. **Phase 3 (superseded):** The map is a checked-in, package-data artifact
+   regenerated on demand with `python tools/generate_module_map.py` (documented
+   in the script header and below). Container builds stay hermetic — no Galaxy
+   access at image build time; bump the map in the same change that curates new
+   collections. If a freshness/enforcement gate is desired later, add a prek
+   step that diffs a regenerated map against the committed one (network required).
+4. **Severity catalog alignment (done):** R501 was already registered INFO in
+   `severity_defaults.py`; `docs/user/rules/RULE_CATALOG.md` regenerated — R501 now
+   shows Implemented, scope playbook, Test Yes.
+5. **Edge semantics:** `meta/runtime.yml` redirect aliases are recorded as
+   `alias -> routing collection`. Modules reachable only through routing with no
+   direct listing inherit their redirect target collection (the collection named in the
+   `redirect` FQCN, which provides the implementation). Modules shipped by
+   `ansible.builtin` are excluded at generation time, so the rule never
+   suggests builtin-provided modules.
+6. **Curated set** (19): ansible.posix, ansible.windows, ansible.utils,
+   ansible.netcommon, ansible.security, community.general, community.network,
+   community.docker, community.crypto, community.postgresql, community.mysql,
+   community.libvirt, community.vmware, community.aws, amazon.aws,
+   google.cloud, azure.azcollection, kubernetes.core, openstack.cloud.
 
 ## Related Decisions
 
@@ -166,7 +202,7 @@ R501 is an **advisory/suggestion** rule (severity INFO, consistent with other re
 ## References
 
 - [Issue #247](https://github.com/ansible/apme/issues/247): Doc-only rules requiring implementation
-- [Rule R501 doc](../../src/apme_engine/graph/rules/R501_dependency_suggestion.md): Current stub documentation
+- [Rule R501 doc](../../src/apme_engine/graph/rules/R501_dependency_suggestion.md): Rule documentation (implemented)
 
 ---
 
@@ -177,3 +213,4 @@ R501 is an **advisory/suggestion** rule (severity INFO, consistent with other re
 | 2026-06-23 | AI-assisted | Initial proposal |
 | 2026-07-07 | Review | Renumbered ADR-056 → ADR-058 (ADR-056/057 taken upstream); clarified scope, severity, collisions, and L037 relationship |
 | 2026-11-05 | Codex | Updated the L037 relationship after semantic resolution moved to the Ansible validator |
+| 2026-12-22 | Agent | Shipped R501: generator + bundled map (2,870 entries, 19 curated collections), GraphRule, tests, catalog regenerated |

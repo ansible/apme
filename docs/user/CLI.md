@@ -93,6 +93,7 @@ apme check --ansible-version 2.17 .       # target a specific ansible-core versi
 apme check --skip-dep-scan .              # skip collection health + Python CVE
 apme check --skip-collection-scan .       # skip only collection health scanning
 apme check --skip-python-audit .          # skip only Python CVE audit
+apme check --rescan-deps .                # force re-scanning installed dependencies (ignore collection health cache)
 ```
 
 ### `apme remediate` — fix violations automatically
