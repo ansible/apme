@@ -37,7 +37,7 @@ Full pod inventory (including optional validators and observability): see
 | Developer laptop / Linux server (no K8s) | Podman pod (`tox -e up`) | [ADR-004](/.sdlc/adrs/ADR-004-podman-pod-deployment.md) |
 | **Kubernetes / OpenShift** | **APME Operator** | [ADR-054](/.sdlc/adrs/ADR-054-production-deployment.md), [apme-operator](https://github.com/ansible/apme-operator) |
 | Production single-node VM | bootc image | [ADR-054](/.sdlc/adrs/ADR-054-production-deployment.md) |
-| Quick evaluation / CI | CLI daemon (`apme daemon start`) | [CLI Guide](/docs/guides/CLI.md) |
+| Quick evaluation / CI | CLI daemon (`apme daemon start`) | [CLI Guide](/docs/user/CLI.md) |
 
 > **Never use Podman on Kubernetes or OpenShift.** Always use the [APME Operator](https://github.com/ansible/apme-operator).
 

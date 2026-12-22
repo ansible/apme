@@ -1,5 +1,11 @@
 # Rule Documentation Format
 
+> **Status: superseded.** This design predates the current rule-documentation
+> system. The authoritative format and file locations are defined in
+> [RULE_DOC_FORMAT.md](../../docs/contributor/rules/RULE_DOC_FORMAT.md) — rule
+> docs live next to their validators under `src/`, not under `docs/`.
+> Read the rest of this document as historical design context.
+
 This document defines the standardized Markdown format for rule documentation in APME. Rule documents serve two purposes:
 
 1. **Human-readable documentation**: Describes what the rule detects, why it matters, and how to fix it

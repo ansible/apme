@@ -34,7 +34,7 @@ inbound risk annotations from the active OPA payload path.
 | `src/apme_engine/validators/ansible/rules/M001_M004_introspect.py` | Modify | Emit semantic L037 results |
 | `src/apme_engine/engine/graph_opa_payload.py` | Modify | Populate inbound risk annotations for OPA |
 | `src/apme_engine/validators/ansible/rules/L037.md` | Add | Document the authoritative runtime implementation |
-| `docs/rules/APME_ANSIBLE_LINT_ARI_REVIEW.md` | Modify | Update findings after repair |
+| `docs/contributor/rules/APME_ANSIBLE_LINT_ARI_REVIEW.md` | Modify | Update findings after repair |
 
 ## Verification
 

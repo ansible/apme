@@ -1,6 +1,6 @@
 # Deployment
 
-> **Canonical user-facing guide:** [docs/guides/DEPLOYMENT.md](/docs/guides/DEPLOYMENT.md)
+> **Canonical user-facing guide:** [docs/admin/DEPLOYMENT.md](/docs/admin/DEPLOYMENT.md)
 >
 > This file provides AI-agent context. For the most complete and current
 > deployment instructions (including bootc VM and Kubernetes operator), see the
@@ -16,7 +16,7 @@
 | Developer laptop / workstation | Podman pod | `tox -e up` | [Below](#podman-pod) |
 | Linux server **without** Kubernetes | Podman pod or bootc VM | `tox -e up` or bootc | [Below](#podman-pod), [deploy/bootc/README.md](/deploy/bootc/README.md) |
 | **Kubernetes / OpenShift** | **APME Operator** | Operator install + CR | [apme-operator](https://github.com/ansible/apme-operator) |
-| Quick evaluation / CI | CLI daemon | `apme daemon start` | [CLI Guide](/docs/guides/CLI.md) |
+| Quick evaluation / CI | CLI daemon | `apme daemon start` | [CLI Guide](/docs/user/CLI.md) |
 
 **Key rule:** If the target has `kubectl` / `oc` access to a cluster, **always
 use the [APME Operator](https://github.com/ansible/apme-operator)** in the
@@ -305,7 +305,7 @@ tox -e wipe                             # stop + wipe apme-postgres-data/session
 
 ## Related Documents
 
-- [Architecture series](/docs/architecture/) — Container topology and service contracts
+- [Architecture series](/docs/contributor/architecture/) — Container topology and service contracts
 - [APME Operator](https://github.com/ansible/apme-operator) — Kubernetes/OpenShift deployment
 - [ADR-004](/.sdlc/adrs/ADR-004-podman-pod-deployment.md) — Podman pod decision
 - [ADR-006](/.sdlc/adrs/ADR-006-ephemeral-venvs.md) — Ephemeral venvs for Ansible (superseded by ADR-022/ADR-031)

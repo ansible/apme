@@ -44,7 +44,7 @@ APME and these tools are complementary. APME runs in seconds without infrastruct
 
 APME's current focus is the **hosted service** experience and getting **rules, remediation, and AI escalation** right — not becoming a substitute for ansible-lint. Deeper GitHub Actions and IDE integration may come later; treat that as aspirational, not a commitment.
 
-The first wave of APME's lint-style rules was informed by a close look at ansible-lint's rule set. APME reimplements those checks itself (it does not run ansible-lint as a subprocess). See [rule coverage vs ansible-lint](docs/rules/ANSIBLELINT_COVERAGE.md) for the matrix.
+The first wave of APME's lint-style rules was informed by a close look at ansible-lint's rule set. APME reimplements those checks itself (it does not run ansible-lint as a subprocess). See [rule coverage vs ansible-lint](docs/contributor/rules/APME_ANSIBLE_LINT_ARI_REVIEW.md) for the matrix.
 
 If you already run ansible-lint, keep it. Evaluate APME for modernization, organizational policy, secrets, dependency health, remediation, and the service path — and revisit whether anything can consolidate later, when the product and integrations warrant it.
 
@@ -92,14 +92,14 @@ For organizations managing hundreds of roles and collections across ansible-core
                             └───────────┘
 ```
 
-Validator fan-out uses gRPC; Galaxy Proxy is HTTP (PEP 503). The engine parses content once, then validators consume the hierarchy independently and in parallel. See the [architecture series](docs/architecture/) for the full pipeline walkthrough.
+Validator fan-out uses gRPC; Galaxy Proxy is HTTP (PEP 503). The engine parses content once, then validators consume the hierarchy independently and in parallel. See the [architecture series](docs/contributor/architecture/) for the full pipeline walkthrough.
 
 ## Getting started
 
 | Method | Best for | Guide |
 |--------|----------|-------|
-| **CLI** (`pip install`) | Quick evaluation, CI pipelines, single-user | [CLI Guide](docs/guides/CLI.md) |
-| **Podman pod** | Development, full feature set (UI, AI, persistence) | [Deployment Guide](docs/guides/DEPLOYMENT.md) |
+| **CLI** (`pip install`) | Quick evaluation, CI pipelines, single-user | [CLI Guide](docs/user/CLI.md) |
+| **Podman pod** | Development, full feature set (UI, AI, persistence) | [Deployment Guide](docs/admin/DEPLOYMENT.md) |
 | **bootc VM** | Production single-node, atomic upgrades, systemd lifecycle | [bootc Guide](deploy/bootc/README.md) |
 | **APME Operator** | Kubernetes / OpenShift production | [apme-operator](https://github.com/ansible/apme-operator) |
 
@@ -116,9 +116,9 @@ environment. Kubernetes deployments use the [APME Operator](https://github.com/a
 
 The CLI automatically starts a local daemon with core validators (Native, OPA, Ansible) and Galaxy Proxy — no full pod required. The OPA validator gRPC server is always started; policy evaluation uses Podman by default (`OPA_USE_PODMAN=1`) or a local `opa` binary when `OPA_USE_PODMAN=0`. Optional validators (Gitleaks, Collection Health, Dep Audit) are not started by
 the CLI daemon — run the full pod (see the
-[Deployment Guide](docs/guides/DEPLOYMENT.md)) or call
+[Deployment Guide](docs/admin/DEPLOYMENT.md)) or call
 `start_daemon(include_optional=True)` from the Python API to include them.
-See the [CLI Guide](docs/guides/CLI.md) for full usage, CI integration, and
+See the [CLI Guide](docs/user/CLI.md) for full usage, CI integration, and
 limitations compared to deployment methods.
 
 ### Remediation
@@ -148,21 +148,21 @@ src/galaxy_proxy/       Galaxy → PEP 503 wheel proxy
 frontend/               Backstage/RHDH host, shared packages, and Portal adapters
 deploy/                 bootc VM image definitions
 containers/             Containerfiles + Podman pod config
-docs/                   Architecture, design, guides, rule reference
+docs/                   Documentation by audience: user/, admin/, contributor/
 ```
 
 ## Documentation
 
 | Document | Description |
 |----------|-------------|
-| [CLI Guide](docs/guides/CLI.md) | Installation, commands, daemon mode, CI usage, limitations |
-| [Deployment Guide](docs/guides/DEPLOYMENT.md) | Podman, bootc, operator, and CLI daemon deployment |
+| [CLI Guide](docs/user/CLI.md) | Installation, commands, daemon mode, CI usage, limitations |
+| [Deployment Guide](docs/admin/DEPLOYMENT.md) | Podman, bootc, operator, and CLI daemon deployment |
 | [bootc Deployment](deploy/bootc/README.md) | Atomic VM image with systemd quadlets |
 | [APME Operator](https://github.com/ansible/apme-operator) | Kubernetes/OpenShift deployment |
-| [Architecture series](docs/architecture/) | Pipeline walkthrough, container topology, gRPC contracts, scaling |
-| [Design docs](docs/design/) | Remediation engine, AI escalation, validator abstraction |
-| [Rule reference](docs/rules/) | Rule catalog, ID mapping, ansible-lint coverage |
-| [Development guide](docs/guides/DEVELOPMENT.md) | Local setup, tox environments, testing |
+| [Architecture series](docs/contributor/architecture/) | Pipeline walkthrough, container topology, gRPC contracts, scaling |
+| [Design docs](docs/contributor/design/) | Remediation engine, AI escalation, validator abstraction |
+| [Rule reference](docs/user/rules/) | Rule catalog, ID mapping |
+| [Development guide](docs/contributor/DEVELOPMENT.md) | Local setup, tox environments, testing |
 | [ADRs](.sdlc/adrs/) | Architecture Decision Records |
 
 ## Contributing

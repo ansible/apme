@@ -47,70 +47,75 @@ validation:
 extra_javascript:
   - https://cdn.jsdelivr.net/npm/mermaid@10.9.3/dist/mermaid.min.js
   - js/mermaid-init.js
-
 nav:
   - Home: index.md
-  - Guides:
-      - Overview: guides/README.md
-      - CLI: guides/CLI.md
-      - Deployment: guides/DEPLOYMENT.md
-      - Development: guides/DEVELOPMENT.md
-      - Testing: guides/TESTING.md
-      - Rule Configuration: guides/RULE_CONFIGURATION.md
-      - Portal Dependencies Tab: guides/PORTAL_DEPENDENCIES.md
-      - MCP Server: guides/MCP_SERVER.md
-      - Abbenay AI Providers: guides/ABBENAY_AI.md
-      - Git Requirements: guides/GIT_REQUIREMENTS.md
-      - Safe Git Fetch: guides/SAFE_GIT_FETCH.md
-      - Molecule Validation: guides/MOLECULE.md
-      - Podman/OPA Troubleshooting: guides/PODMAN_OPA_ISSUES.md
-  - Architecture:
-      - Pipeline Overview: architecture/README.md
-      - "00 — Pipeline Overview": architecture/00-overview.md
-      - "01 — Initialization and Ingestion": architecture/01-initialization-and-ingestion.md
-      - "02 — Session Management": architecture/02-session-management.md
-      - "03 — Formatting": architecture/03-formatting.md
-      - "04 — Parse and Graph": architecture/04-parse-and-graph.md
-      - "05 — Collection Resolution": architecture/05-collection-resolution.md
-      - "06 — Validator Fan-out": architecture/06-validator-fanout.md
-      - "07 — Tier 1 Remediation": architecture/07-tier1-remediation.md
-      - "08 — AI-Assisted Remediation": architecture/08-ai-remediation.md
-      - "09 — Post-AI Deterministic Pass": architecture/09-post-ai-deterministic.md
-      - "10 — Human Approval Flow": architecture/10-human-approval.md
-      - "11 — Result Assembly": architecture/11-result-assembly.md
-      - "12 — CLI Output and Presentation": architecture/12-output-and-presentation.md
-      - "13 — Gateway and Persistence": architecture/13-gateway-and-persistence.md
-      - "14 — UI Integration": architecture/14-ui-integration.md
-      - "15 — Concurrency Model": architecture/15-concurrency-model.md
-      - "16 — Diagnostics": architecture/16-diagnostics.md
-      - "17 — Scaling and Deployment": architecture/17-scaling-and-deployment.md
-      - "18 — Shared UI Workflow and Hosts": architecture/18-shared-ui-workflow-and-hosts.md
-  - Rules Reference:
-      - Overview: rules/README.md
-      - Rule Catalog: rules/RULE_CATALOG.md
-      - Lint Rule Mapping: rules/LINT_RULE_MAPPING.md
-      - Rule Doc Format: rules/RULE_DOC_FORMAT.md
-      - Remediation Tier Report: rules/REMEDIATION_TIER_REPORT.md
-      - ansible-lint / ARI Review: rules/APME_ANSIBLE_LINT_ARI_REVIEW.md
-      - ansible-lint Coverage: rules/ANSIBLELINT_COVERAGE.md
-  - Design:
-      - Overview: design/README.md
-      - Remediation Engine: design/DESIGN_REMEDIATION.md
-      - Validators: design/DESIGN_VALIDATORS.md
-      - AI Escalation: design/DESIGN_AI_ESCALATION.md
-      - Third-Party Extensibility: design/THIRD_PARTY_EXTENSIBILITY_OPTIONS.md
-  - Gateway API: api/README.md
-  - Reports:
-      - Docs Accuracy Audit 2026-12-21: reports/docs-accuracy-audit-2026-12-21.md
-      - Docs QA Audit 2026-06-10: reports/docs-qa-audit-2026-06-10.md
-      - Docs QA Audit 2026-05-21: reports/docs-qa-audit-2026-05-21.md
-  - Presentations: presentations/README.md
-  - Archive:
-      - Overview: archive/README.md
-      - Ansible Core Migration: archive/ANSIBLE_CORE_MIGRATION.md
-      - Architecture (legacy): archive/ARCHITECTURE.md
-      - Data Flow (legacy): archive/DATA_FLOW.md
-      - Dashboard Design (legacy): archive/DESIGN_DASHBOARD.md
-      - Research Review: archive/RESEARCH_REVIEW.md
-      - Research: archive/research.md
-      - Mockups: archive/mockups/README.md
+  - User:
+      - Overview: user/README.md
+      - CLI: user/CLI.md
+      - Rule Configuration: user/RULE_CONFIGURATION.md
+      - Portal Dependencies Tab: user/PORTAL_DEPENDENCIES.md
+      - MCP Server: user/MCP_SERVER.md
+      - Molecule Validation: user/MOLECULE.md
+      - Git Requirements: user/GIT_REQUIREMENTS.md
+      - Gateway API: user/api/README.md
+      - Rules Reference:
+          - Overview: user/rules/README.md
+          - Rule Catalog: user/rules/RULE_CATALOG.md
+          - Lint Rule Mapping: user/rules/LINT_RULE_MAPPING.md
+  - Admin:
+      - Overview: admin/README.md
+      - Deployment: admin/DEPLOYMENT.md
+      - Abbenay AI Providers: admin/ABBENAY_AI.md
+      - Safe Git Fetch: admin/SAFE_GIT_FETCH.md
+      - Podman/OPA Troubleshooting: admin/PODMAN_OPA_ISSUES.md
+  - Contributor:
+      - Overview: contributor/README.md
+      - Development: contributor/DEVELOPMENT.md
+      - Test Plan: contributor/TESTING.md
+      - Architecture:
+          - Pipeline Overview: contributor/architecture/README.md
+          - "00 — Pipeline Overview": contributor/architecture/00-overview.md
+          - "01 — Initialization and Ingestion": contributor/architecture/01-initialization-and-ingestion.md
+          - "02 — Session Management": contributor/architecture/02-session-management.md
+          - "03 — Formatting": contributor/architecture/03-formatting.md
+          - "04 — Parse and Graph": contributor/architecture/04-parse-and-graph.md
+          - "05 — Collection Resolution": contributor/architecture/05-collection-resolution.md
+          - "06 — Validator Fan-out": contributor/architecture/06-validator-fanout.md
+          - "07 — Tier 1 Remediation": contributor/architecture/07-tier1-remediation.md
+          - "08 — AI-Assisted Remediation": contributor/architecture/08-ai-remediation.md
+          - "09 — Post-AI Deterministic Pass": contributor/architecture/09-post-ai-deterministic.md
+          - "10 — Human Approval Flow": contributor/architecture/10-human-approval.md
+          - "11 — Result Assembly": contributor/architecture/11-result-assembly.md
+          - "12 — CLI Output and Presentation": contributor/architecture/12-output-and-presentation.md
+          - "13 — Gateway and Persistence": contributor/architecture/13-gateway-and-persistence.md
+          - "14 — UI Integration": contributor/architecture/14-ui-integration.md
+          - "15 — Concurrency Model": contributor/architecture/15-concurrency-model.md
+          - "16 — Diagnostics": contributor/architecture/16-diagnostics.md
+          - "17 — Scaling and Deployment": contributor/architecture/17-scaling-and-deployment.md
+          - "18 — Shared UI Workflow and Hosts": contributor/architecture/18-shared-ui-workflow-and-hosts.md
+      - Design:
+          - Overview: contributor/design/README.md
+          - Remediation Engine: contributor/design/DESIGN_REMEDIATION.md
+          - Validators: contributor/design/DESIGN_VALIDATORS.md
+          - AI Escalation: contributor/design/DESIGN_AI_ESCALATION.md
+          - Third-Party Extensibility: contributor/design/THIRD_PARTY_EXTENSIBILITY_OPTIONS.md
+      - Rule Internals:
+          - Overview: contributor/rules/README.md
+          - Rule Doc Format: contributor/rules/RULE_DOC_FORMAT.md
+          - Remediation Tier Report: contributor/rules/REMEDIATION_TIER_REPORT.md
+          - ansible-lint / ARI Review: contributor/rules/APME_ANSIBLE_LINT_ARI_REVIEW.md
+          - ansible-lint Coverage: contributor/rules/ANSIBLELINT_COVERAGE.md
+      - Reports:
+          - Docs Accuracy Audit 2026-12-21: contributor/reports/docs-accuracy-audit-2026-12-21.md
+          - Docs QA Audit 2026-06-10: contributor/reports/docs-qa-audit-2026-06-10.md
+          - Docs QA Audit 2026-05-21: contributor/reports/docs-qa-audit-2026-05-21.md
+      - Presentations: contributor/presentations/README.md
+      - Archive:
+          - Overview: contributor/archive/README.md
+          - Ansible Core Migration: contributor/archive/ANSIBLE_CORE_MIGRATION.md
+          - Architecture (legacy): contributor/archive/ARCHITECTURE.md
+          - Data Flow (legacy): contributor/archive/DATA_FLOW.md
+          - Dashboard Design (legacy): contributor/archive/DESIGN_DASHBOARD.md
+          - Research Review: contributor/archive/RESEARCH_REVIEW.md
+          - Research: contributor/archive/research.md
+          - Mockups: contributor/archive/mockups/README.md

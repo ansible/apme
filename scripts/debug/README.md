@@ -2,7 +2,7 @@
 
 Ad-hoc scripts for local troubleshooting. Not invoked by tox or CI.
 
-See [DEVELOPMENT.md](../../docs/guides/DEVELOPMENT.md#debug-utilities) for usage examples.
+See [DEVELOPMENT.md](../../docs/contributor/DEVELOPMENT.md#debug-utilities) for usage examples.
 
 | Script | Purpose |
 |--------|---------|

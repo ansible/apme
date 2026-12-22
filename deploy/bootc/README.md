@@ -166,8 +166,8 @@ uses a private address, set `APME_GIT_PRIVATE_CIDRS` in
 `/etc/apme/env/apme.env` to the exact allowed CIDRs (for example
 `10.20.30.40/32,fd00:1234::10/128`). Loopback, link-local, multicast,
 unspecified, NAT64, 6to4, and Teredo destinations remain prohibited. See
-[Gateway Git fetch safeguards](../../docs/guides/SAFE_GIT_FETCH.md) and
-[Git requirements](../../docs/guides/GIT_REQUIREMENTS.md).
+[Gateway Git fetch safeguards](../../docs/admin/SAFE_GIT_FETCH.md) and
+[Git requirements](../../docs/user/GIT_REQUIREMENTS.md).
 
 ### Optional AI remediation
 
@@ -182,7 +182,7 @@ same environment file to the token configured for the Engine in Abbenay's
 `consumers` section. Token-authenticated gRPC requires a Unix socket or TLS.
 For a Unix endpoint, mount its socket directory into the Engine container.
 
-The [Abbenay guide](../../docs/guides/ABBENAY_AI.md) shows the shared Unix
+The [Abbenay guide](../../docs/admin/ABBENAY_AI.md) shows the shared Unix
 socket and separate Gateway HTTP admin configuration used by the reference
 Podman deployment.
 

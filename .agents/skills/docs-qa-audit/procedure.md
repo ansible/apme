@@ -141,18 +141,18 @@ For each question, search these locations in order:
 
 1. **Primary user docs** (highest weight):
    ```
-   docs/guides/*.md
+   docs/user/*.md
    README.md
-   docs/rules/RULE_CATALOG.md
+   docs/user/rules/RULE_CATALOG.md
    ```
 
 2. **Secondary docs** (partial coverage):
    ```
-   docs/architecture/*.md
-   docs/design/*.md
+   docs/contributor/architecture/*.md
+   docs/contributor/design/*.md
    .sdlc/adrs/*.md
    .sdlc/specs/*.md
-   docs/reports/*.md (exclude docs-qa-audit-*.md to avoid self-matching)
+   docs/contributor/reports/*.md (exclude docs-qa-audit-*.md to avoid self-matching)
    ```
 
 3. **Code as documentation** (lowest weight):
@@ -170,7 +170,7 @@ For each question, determine status:
 
 | Status | Criteria |
 |--------|----------|
-| ✓ Covered | Clear, user-facing answer in `docs/guides/`, `README.md`, or equivalent end-user docs |
+| ✓ Covered | Clear, user-facing answer in `docs/user/`, `README.md`, or equivalent end-user docs |
 | ⚠ Partial | Answer exists but is incomplete, only in architecture/design/ADRs, or buried in code |
 | ✗ Gap | No answer found, or only implementation exists |
 
@@ -182,7 +182,7 @@ Record:
 
 ## Step 4: Generate Coverage Matrix
 
-Create markdown table. **Important:** Since reports live in `docs/reports/`, use `../../` prefix for repo-root links.
+Create markdown table. **Important:** Since reports live in `docs/contributor/reports/`, use `../../../` prefix for repo-root links.
 
 ```markdown
 ## Coverage Matrix
@@ -217,7 +217,7 @@ Create draft in `docs/drafts/` or suggest PR content.
 
 ## Step 6: Generate Report
 
-Write the report to `docs/reports/docs-qa-audit-YYYY-MM-DD.md` by default. If
+Write the report to `docs/contributor/reports/docs-qa-audit-YYYY-MM-DD.md` by default. If
 the user invoked the skill with `--output path/to/report.md`, write the report
 to that explicit path instead:
 
@@ -254,7 +254,7 @@ to that explicit path instead:
 - **ID**: Q##
 - **Question**: Full question text
 - **Impact**: Why this matters to users
-- **Suggested Location**: `docs/guides/FOO.md`
+- **Suggested Location**: `docs/user/FOO.md`
 - **Research Notes**: What we found in code/ADRs
 - **DR**: [DR-0XX](../../.sdlc/decisions/open/DR-0XX.md) (if created)
 
@@ -263,13 +263,13 @@ to that explicit path instead:
 ### Partial 1: <Question>
 - **Current Source**: ADR-0XX
 - **Gap**: Not user-facing / incomplete
-- **Recommendation**: Add section to `docs/guides/FOO.md`
+- **Recommendation**: Add section to `docs/user/FOO.md`
 
 ## Action Items
 
 - [ ] DR-0XX: <gap summary>
-- [ ] Update `docs/guides/FOO.md` with <topic>
-- [ ] Create `docs/guides/BAR.md` for <new guide>
+- [ ] Update `docs/user/FOO.md` with <topic>
+- [ ] Create `docs/user/BAR.md` for <new guide>
 
 ## Next Steps
 

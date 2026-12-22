@@ -301,4 +301,4 @@ APME does not bundle Grype/Trivy (ADR-072).
 
 ## OpenAPI
 
-Update `docs/api/openapi.v1.json` via `tox -e openapi` when endpoints ship.
+Update `docs/user/api/openapi.v1.json` via `tox -e openapi` when endpoints ship.

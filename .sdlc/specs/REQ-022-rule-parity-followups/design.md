@@ -30,7 +30,7 @@ Implement selected straightforward parity rules in the graph rule layer.
 - `src/apme_engine/graph/rules/`
 - `src/apme_engine/validators/ansible/rules/`
 - `src/apme_engine/validators/opa/bundle/R118.rego`
-- `docs/rules/`
+- `docs/user/rules/`, `docs/contributor/rules/`
 
 ## Risks
 

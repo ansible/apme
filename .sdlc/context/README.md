@@ -36,7 +36,7 @@ Context documents answer "How does our system work?" They provide:
 ### Rules & Validation
 | File | Description |
 |------|-------------|
-| `rule-catalog.md` | Superseded pointer to the generated rule catalog in `docs/rules/RULE_CATALOG.md` |
+| `rule-catalog.md` | Superseded pointer to the generated rule catalog in `docs/user/rules/RULE_CATALOG.md` |
 | `rule-doc-format.md` | Standard format for rule documentation |
 | `lint-rule-mapping.md` | Rule ID cross-mapping and migration guide |
 | `ansiblelint-coverage.md` | Superseded pointer to the current ansible-lint and ARI review |

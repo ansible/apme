@@ -7,7 +7,7 @@ the shared Molecule static analysis lives in the neutral
 
 File checks run even when no Ansible graph is available. They use the existing
 Native Validate RPC and executor, and report ordinary L-series findings.
-See [Molecule validation](../../../../docs/guides/MOLECULE.md) and ADR-076.
+See [Molecule validation](../../../../docs/user/MOLECULE.md) and ADR-076.
 
 ## Tests
 
