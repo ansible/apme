@@ -23,7 +23,7 @@ IMAGES_FILE = REPO_ROOT / "containers" / "ci" / "images.txt"
 
 def test_backstage_docs_cover_operator_contract_and_security() -> None:
     """Deployment docs describe the Backstage operator contract and security caveat."""
-    guide = (REPO_ROOT / "docs" / "guides" / "DEPLOYMENT.md").read_text(encoding="utf-8")
+    guide = (REPO_ROOT / "docs" / "admin" / "DEPLOYMENT.md").read_text(encoding="utf-8")
     adr = (REPO_ROOT / ".sdlc" / "adrs" / "ADR-073-ui-host-composition.md").read_text(encoding="utf-8")
     assert "spec.exposure.uiBaseURL" in guide
     assert "spec.exposure.apiBaseURL" in guide

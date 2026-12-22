@@ -142,6 +142,7 @@ For each question, search these locations in order:
 1. **Primary user docs** (highest weight):
    ```
    docs/user/*.md
+   docs/admin/*.md
    README.md
    docs/user/rules/RULE_CATALOG.md
    ```
@@ -189,7 +190,7 @@ Create markdown table. **Important:** Since reports live in `docs/contributor/re
 
 | ID | Category | Question | Status | Source |
 |----|----------|----------|--------|--------|
-| Q01 | What Is It / What Does It Do | What is APME and what problem does it solve? | ✓ | [README.md#overview](../../README.md#overview) |
+| Q01 | What Is It / What Does It Do | What is APME and what problem does it solve? | ✓ | [README.md#overview](../../../README.md#overview) |
 ```
 
 ## Step 5: Handle Gaps
@@ -256,7 +257,7 @@ to that explicit path instead:
 - **Impact**: Why this matters to users
 - **Suggested Location**: `docs/user/FOO.md`
 - **Research Notes**: What we found in code/ADRs
-- **DR**: [DR-0XX](../../.sdlc/decisions/open/DR-0XX.md) (if created)
+- **DR**: [DR-0XX](../../../.sdlc/decisions/open/DR-0XX.md) (if created)
 
 ## Partial Coverage Improvements
 

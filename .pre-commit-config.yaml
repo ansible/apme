@@ -81,5 +81,5 @@ repos:
         name: openapi-check (Gateway OpenAPI v1)
         language: system
         entry: bash -c 'uvx --with-requirements ci/tox-requirements.txt tox -e openapi -- --check'
-        files: ^(src/apme_gateway/(api/|app\.py$)|docs/user/api/openapi\.v1\.json\$|scripts/export_openapi\.py$|pyproject\.toml$|uv\.lock$)
+        files: ^(src/apme_gateway/(api/|app\.py$)|docs/user/api/openapi\.v1\.json$|scripts/export_openapi\.py$|pyproject\.toml$|uv\.lock$)
         pass_filenames: false

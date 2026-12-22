@@ -128,8 +128,8 @@ See [procedure.md](procedure.md) for the detailed step-by-step implementation gu
 
 | # | Question | Status | Source |
 |---|----------|--------|--------|
-| 1 | What is APME? | ✓ | [README.md#overview](../../README.md#overview) |
-| 2 | How do I install? | ✓ | [README.md#quick-start](../../README.md#quick-start) |
+| 1 | What is APME? | ✓ | [README.md#overview](../../../README.md#overview) |
+| 2 | How do I install? | ✓ | [README.md#quick-start](../../../README.md#quick-start) |
 | 3 | How do I write custom OPA rules? | ⚠ | ADR-042 (not user-facing) |
 | 4 | How do I use with Backstage? | ✗ | — |
 
