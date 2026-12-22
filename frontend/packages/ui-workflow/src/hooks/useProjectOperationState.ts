@@ -14,6 +14,11 @@ import { apmeApiUrl, useApmeApi } from "../api/apmeApiAdapter";
 import { readSseStream } from "../api/sseFetch";
 import { withRequestTimeout } from "../api/withRequestTimeout";
 import {
+  OperationSnapshotError,
+  START_RECOVERY_INTERVAL_MS,
+  START_RECOVERY_PROBE_TIMEOUT_MS,
+  START_RECOVERY_RECHECK_MS,
+  START_RECOVERY_WINDOW_MS,
   TERMINAL_STATUSES,
   applyOperationSseEvent,
   fetchProjectOperationState,

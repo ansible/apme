@@ -28,7 +28,7 @@ export type ProjectOperationStatus =
   | "expired"
   | "cancelled";
 
-const TERMINAL_STATUSES = new Set<ProjectOperationStatus>([
+export const TERMINAL_STATUSES = new Set<ProjectOperationStatus>([
   "completed",
   "pr_submitted",
   "failed",
@@ -311,7 +311,7 @@ export interface ProjectOperationState {
  * Pass the `useApmeApi()` value when calling from React so nested
  * providers resolve correctly; the module default applies otherwise.
  */
-class OperationSnapshotError extends Error {
+export class OperationSnapshotError extends Error {
   constructor(readonly status: number, statusText: string) {
     super(`Failed to fetch project operation (${status} ${statusText})`);
   }
@@ -347,10 +347,10 @@ export type StartRecovery = {
   unverifiedOperationId?: string;
 };
 
-const START_RECOVERY_WINDOW_MS = 15_000;
-const START_RECOVERY_INTERVAL_MS = 1_000;
-const START_RECOVERY_PROBE_TIMEOUT_MS = 2_000;
-const START_RECOVERY_RECHECK_MS = 15_000;
+export const START_RECOVERY_WINDOW_MS = 15_000;
+export const START_RECOVERY_INTERVAL_MS = 1_000;
+export const START_RECOVERY_PROBE_TIMEOUT_MS = 2_000;
+export const START_RECOVERY_RECHECK_MS = 15_000;
 
 /** Apply one Gateway operation SSE event to React state (exported for tests). */
 export function applyOperationSseEvent(

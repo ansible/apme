@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
+from types import SimpleNamespace
 
 from apme.v1.engine_pb2 import (
     FixReport,
@@ -139,8 +140,6 @@ def _noop_format(text: str, **kwargs: object) -> object:
     Returns:
         Object with ``changed=False``.
     """
-    from types import SimpleNamespace
-
     return SimpleNamespace(changed=False)
 
 
