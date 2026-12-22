@@ -183,7 +183,7 @@ Record:
 
 ## Step 4: Generate Coverage Matrix
 
-Create markdown table. **Important:** Since reports live in `docs/contributor/reports/`, use `../../../` prefix for repo-root links.
+Create markdown table. **Important:** repo-root link prefixes depend on where the report is written. Reports live in `docs/contributor/reports/` by default — use `../../../` from there. If `--output` places the report elsewhere, compute the prefix from that location (e.g. `../../` from `docs/user/`). The examples below assume the default location.
 
 ```markdown
 ## Coverage Matrix
