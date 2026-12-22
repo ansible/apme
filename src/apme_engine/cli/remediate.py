@@ -72,6 +72,7 @@ def run_remediate(args: argparse.Namespace) -> None:
     from apme_engine.cli.check import _apply_dep_scan_flags
 
     skip_collection, skip_python = _apply_dep_scan_flags(args)
+    rescan_deps = getattr(args, "rescan_deps", False)
     try:
         targets, base, project_root = resolve_scan_context(getattr(args, "target", "."))
     except FileNotFoundError as e:
@@ -116,6 +117,7 @@ def run_remediate(args: argparse.Namespace) -> None:
             rule_configs=rule_cfgs or None,
             skip_collection_health=skip_collection,
             skip_dep_audit=skip_python,
+            rescan_deps=rescan_deps,
             exclude_patterns=getattr(args, "exclude", None),
         )
 

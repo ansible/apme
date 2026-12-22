@@ -404,6 +404,7 @@ class SessionProtocolMixin(EngineServicerState):
         skip_validators: set[str],
         captured_graph: list[object | None],
         progress_callback: Callable[[str, str, float, int], None],
+        rescan_deps: bool = False,
     ) -> Callable[[list[str]], Awaitable[list[ViolationDict]]]:
         """Build the scan callback used during graph remediation.
 
@@ -420,6 +421,7 @@ class SessionProtocolMixin(EngineServicerState):
             skip_validators: Validator names to exclude.
             captured_graph: Single-element holder for the captured graph.
             progress_callback: Callback forwarding progress updates.
+            rescan_deps: Bust the collection health findings cache (ADR-051).
 
         Returns:
             Async callable that scans the supplied file paths.
@@ -450,6 +452,7 @@ class SessionProtocolMixin(EngineServicerState):
                 rule_configs=scan_rule_configs or None,
                 rule_configs_complete=scan_rule_configs_complete,
                 skip_validators=frozenset(skip_validators),
+                rescan_deps=rescan_deps,
             )
 
             # First full-project pass owns the aggregate diagnostics surfaced on
@@ -543,11 +546,13 @@ class SessionProtocolMixin(EngineServicerState):
         scan_rule_configs, scan_rule_configs_complete = _scan_rule_audit_inputs(scan_opts)
 
         skip_validators: set[str] = set()
+        rescan_deps = False
         if scan_opts:
             if scan_opts.skip_collection_health:
                 skip_validators.add("collection_health")
             if scan_opts.skip_dep_audit:
                 skip_validators.add("dep_audit")
+            rescan_deps = bool(scan_opts.rescan_deps)
 
         if galaxy_servers:
             # Retry after reset_partial_run_state() may still hold the prior
@@ -767,6 +772,7 @@ class SessionProtocolMixin(EngineServicerState):
             scan_rule_configs=scan_rule_configs,
             scan_rule_configs_complete=scan_rule_configs_complete,
             skip_validators=skip_validators,
+            rescan_deps=rescan_deps,
             captured_graph=captured_graph,
             progress_callback=_progress_callback,
         )

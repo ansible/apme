@@ -30,6 +30,7 @@ class ScanOptions:
     rule_configs_complete: bool
     skip_collection_health: bool
     skip_dep_audit: bool
+    rescan_deps: bool
     def __init__(
         self,
         *,
@@ -39,6 +40,7 @@ class ScanOptions:
         rule_configs_complete: bool = ...,
         skip_collection_health: bool = ...,
         skip_dep_audit: bool = ...,
+        rescan_deps: bool = ...,
         **kwargs: object,
     ) -> None: ...
 

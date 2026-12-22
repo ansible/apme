@@ -2,7 +2,7 @@
 
 ## Status
 
-Partially Implemented (M004 collection rules and `--rescan-deps` CLI flag pending)
+Partially Implemented (M004 collection rules pending)
 
 ## Date
 
@@ -330,6 +330,15 @@ expected quality levels. Mixing them creates more problems than it solves.
 
 ## Implementation Notes
 
+Shipped: `collection_health` and `dep_audit` validators, daemon wiring, CLI
+skip flags, and the `--rescan-deps` request-scoped cache bust (2026-12-22).
+`--rescan-deps` is exposed by `apme check` / `apme remediate`, coerced for the
+Gateway via `session_client` (option key `rescan_deps`), forwarded as
+`ScanOptions.rescan_deps` (proto field 10) → `ValidateRequest.rescan_deps`
+(field 14) → `scan_collections(rescan=True)`. Still pending: M004 (removed
+modules), which requires Ansible introspection unavailable to the native
+GraphRule scanner.
+
 ### New source layout
 
 ```
@@ -460,3 +469,4 @@ Flags:
 | 2026-11-19 | Agent | Corrected the documented advisory service default and OSV configuration |
 | 2026-12-16 | Agent | Clarified configured optional validator RPC/scanner failures surface as visible R902 violations without aborting scans; collection load failures are reported per collection while retaining other findings |
 | 2026-12-21 | Agent | Exclude Galaxy proxy wrappers from the Python advisory service and preserve distinct package advisories in results |
+| 2026-12-22 | Agent | `--rescan-deps` CLI flag implemented end-to-end (parser, check/remediate, chunked_fs ScanOptions, engine fan-out ValidateRequest, collection_health_server); cache bust forces `scan_collections(rescan=True)` |

@@ -55,6 +55,7 @@ message ScanOptions {
                                      // hard-fails if any known rule is missing (ADR-041).
   bool skip_collection_health = 8;   // disable collection health validator (ADR-051)
   bool skip_dep_audit = 9;           // disable Python CVE audit validator (ADR-051)
+  bool rescan_deps = 10;           // bust the collection health cache (ADR-051, --rescan-deps)
 }
 
 // Per-rule configuration delivered with each scan request (ADR-041).

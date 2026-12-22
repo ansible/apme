@@ -2,7 +2,7 @@
 
 ## Status
 
-Partially Implemented (fixed APME commit author and committer identity pending)
+Implemented
 
 ## Date
 
@@ -308,3 +308,4 @@ After acceptance, this ADR introduces a new architectural invariant for
 | 2026-07-08 | Brad Thornton | Accepted — Gateway SCM submit, GitHub provider, and diff-only responses implemented; explicit commit author and bundle export remain |
 | 2026-09-22 | Agent | Status → Implemented — Gateway-owned SCM commit/push via `/operation/submit`; public file-bundle export intentionally not provided |
 | 2026-09-22 | Agent | Status → Partially Implemented — SCM submit shipped; Gateway commits still use the caller token owner, not the ADR's fixed APME author/committer identity |
+| 2026-12-22 | Agent | Status → Implemented — Gateway pushes now set APME commit identity: GitHub `git/commits` `author`+`committer` = `APME <apme@redhat.com>`, GitLab `author_name`/`author_email`, Bitbucket Cloud `/src` `author` part (committer remains token owner — provider API limitation, as on GitLab; Bitbucket Server/DC browse API has no author parameter, so author there still falls back to the token owner). AGENTS.md invariant 18 added (no raw file bodies across the Gateway REST API boundary) |

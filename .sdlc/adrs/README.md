@@ -45,8 +45,11 @@ Decisions that are fully reflected in the codebase.
 | [ADR-044](ADR-044-node-identity-progression-model.md) | Node Identity and Progression Model | 2026-03-27 |
 | [ADR-045](ADR-045-galaxy-auth-delegation.md) | Delegate Galaxy Authentication to ansible-galaxy, Galaxy Config as Scan Metadata | 2026-03-28 |
 | [ADR-047](ADR-047-tox-developer-orchestration.md) | tox as Sole Developer Orchestration Tool | 2026-03-30 |
+| [ADR-056](ADR-056-apme-owns-scm-commit-push.md) | APME Owns SCM Commit and Push | 2026-07-06 |
 | [ADR-057](ADR-057-per-rule-version-applicability.md) | Per-Rule Ansible-Core Version Applicability | 2026-07-07 |
+| [ADR-058](ADR-058-collection-dependency-suggestion.md) | Collection Dependency Suggestion for Unresolved Modules (R501) | 2026-06-23 |
 | [ADR-059](ADR-059-graph-library-extraction.md) | Extract Shared Graph Analysis Library | 2026-07-08 |
+| [ADR-060](ADR-060-rest-api-versioning-contract.md) | REST API Versioning Contract | 2026-07-08 |
 | [ADR-061](ADR-061-ubi-container-bases.md) | UBI10 Container Base Images | 2026-07-08 |
 | [ADR-062](ADR-062-ephemeral-proposal-working-set.md) | Ephemeral Proposal Working Set and Review Analytics | 2026-07-09 |
 | [ADR-063](ADR-063-multi-platform-container-images.md) | Multi-Platform Container Image Publish | 2026-07-15 |
@@ -61,6 +64,7 @@ Decisions that are fully reflected in the codebase.
 | [ADR-077](ADR-077-bounded-git-fetch.md) | Gateway Git fetch network and storage boundaries | 2026-11-16 |
 | [ADR-078](ADR-078-git-requirements.md) | Gateway resolution of Git requirements | 2026-11-13 |
 | [ADR-079](ADR-079-version-gateway-schema-migrations.md) | Version Gateway schema migrations | 2026-12-01 |
+| [ADR-080](ADR-080-docs-site-gh-pages.md) | Documentation Site on `gh-pages` Alongside the Helm Chart | 2026-12-21 |
 
 ## Partially Implemented
 
@@ -74,13 +78,11 @@ Decisions with substantial code shipped; ADR-defined scope still incomplete.
 | [ADR-043](ADR-043-default-severity-assignment.md) | Default Severity Assignment for Rule Catalog (Partially Implemented (Phase 5 service_affecting and R2xx rules pending)) | 2026-03-26 |
 | [ADR-048](ADR-048-pod-internal-admin-endpoints.md) | Pod-Internal Admin Endpoints Rely on Network Isolation (Partially Implemented (Galaxy Proxy process binding and hostPort removal pending)) | 2026-04-01 |
 | [ADR-050](ADR-050-post-remediation-pr-creation.md) | Post-Remediation PR Creation via Gateway SCM Integration (Partially Implemented (scm_token encryption at rest pending)) | 2026-04-07 (revised 2026-07-06) |
-| [ADR-051](ADR-051-dependency-health-scanning.md) | Dependency Health Scanning (Partially Implemented (M004 collection rules and `--rescan-deps` CLI flag pending)) | 2026-04-07 |
+| [ADR-051](ADR-051-dependency-health-scanning.md) | Dependency Health Scanning (Partially Implemented (M004 collection rules pending)) | 2026-04-07 |
 | [ADR-052](ADR-052-project-operation-sse-architecture.md) | Project Operation SSE Architecture (Partially Implemented (legacy WebSocket removal pending)) | 2026-04-14 |
 | [ADR-053](ADR-053-github-integration-strategy.md) | GitHub Integration Strategy (Partially Implemented (`@v1` publish pending)) | 2026-04-10 |
 | [ADR-054](ADR-054-production-deployment.md) | Production Deployment — Kubernetes Operator and bootc VM Image (Partially Implemented (bootc shipped; Kubernetes deployment maintained in apme-operator; ExternalSecret support pending)) | 2026-04-10 |
 | [ADR-055](ADR-055-violation-fingerprint-suppression.md) | Content-Based Violation Fingerprinting and Suppression (Partially Implemented (rule_module mode and export/import remain)) | 2026-05-21 |
-| [ADR-056](ADR-056-apme-owns-scm-commit-push.md) | APME Owns SCM Commit and Push (Partially Implemented (fixed APME commit author and committer identity pending)) | 2026-07-06 |
-| [ADR-060](ADR-060-rest-api-versioning-contract.md) | REST API Versioning Contract (Partially Implemented (deprecation middleware and break-diff CI pending)) | 2026-07-08 |
 | [ADR-073](ADR-073-ui-host-composition.md) | APME UI Package Ownership and Host Composition (Partially Implemented (RHDH Local host, shared packages, and native-UI removal complete; live two-host acceptance remains #833)) | 2026-10-30 |
 | [ADR-074](ADR-074-host-upload-session-channel.md) | Authenticated Host Upload Session Channel | 2026-10-30 |
 
@@ -103,10 +105,8 @@ Decisions under consideration — not yet accepted or implemented.
 | [ADR-036](ADR-036-two-pass-remediation-engine.md) | Two-Pass Remediation Engine with Project-Level Transforms | 2026-03-23 |
 | [ADR-042](ADR-042-third-party-plugin-services.md) | Third-Party Plugin Services | 2026-03-20 |
 | [ADR-046](ADR-046-ai-assisted-report-generation.md) | AI-Assisted Report Generation | 2026-03-30 |
-| [ADR-058](ADR-058-collection-dependency-suggestion.md) | Collection Dependency Suggestion for Unresolved Modules (R501) | 2026-06-23 |
 | [ADR-071](ADR-071-pip-index-egress.md) | Pip Index Egress via Galaxy Proxy | 2026-09-16 |
 | [ADR-072](ADR-072-unified-supply-chain-sbom-cve-cwe.md) | Unified Supply Chain Security — CycloneDX SBOM with Gateway CVE/CWE Enrichment | 2026-09-21 |
-| [ADR-080](ADR-080-docs-site-gh-pages.md) | Documentation Site on `gh-pages` Alongside the Helm Chart | 2026-12-21 |
 
 ## Superseded
 

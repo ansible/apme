@@ -457,6 +457,7 @@ def _validator_request(name: str, request: ValidateRequest) -> ValidateRequest:
         dirty_node_ids=request.dirty_node_ids,
         graph_rule_opt_in=request.graph_rule_opt_in,
         enforced_rule_ids=request.enforced_rule_ids,
+        rescan_deps=request.rescan_deps,
     )
     if name in {"native", "ansible", "gitleaks"}:
         selected.files.extend(request.files)
@@ -685,6 +686,7 @@ async def _build_validate_request(
     venv_path: str,
     rule_configs: list[object] | None,
     scan_id: str,
+    rescan_deps: bool = False,
 ) -> tuple[ValidateRequest, bytes, object | None]:
     """Serialize the content graph and assemble the validator request.
 
@@ -697,6 +699,7 @@ async def _build_validate_request(
         venv_path: Path to the prepared session virtualenv.
         rule_configs: Per-rule overrides.
         scan_id: Request identifier for correlation.
+        rescan_deps: Bust the collection health findings cache (ADR-051).
 
     Returns:
         The validate request, serialized graph bytes, and graph object.
@@ -735,6 +738,7 @@ async def _build_validate_request(
         content_graph_data=content_graph_data,
         graph_rule_opt_in=graph_rule_opt_in_from_rule_configs(rule_configs),
         enforced_rule_ids=enforced_rule_ids_from_rule_configs(rule_configs),
+        rescan_deps=rescan_deps,
     )
 
     return validate_request, content_graph_data, content_graph
@@ -1035,6 +1039,7 @@ async def execute_scan(
     rule_configs: list[object] | None = None,
     rule_configs_complete: bool = False,
     skip_validators: frozenset[str] = frozenset(),
+    rescan_deps: bool = False,
 ) -> ScanOutcome:
     """Load the project, prepare its session venv, and run the validators.
 
@@ -1067,6 +1072,8 @@ async def execute_scan(
         skip_validators: Validator names to exclude from fan-out
             (e.g. ``{"collection_health", "dep_audit"}``).  Allows
             request-scoped control over optional validators (ADR-051).
+        rescan_deps: Bust the collection health findings cache instead of
+            serving cached results (ADR-051, ``--rescan-deps``).
 
     Raises:
         CollectionDependencyError: If one or more required collections
@@ -1262,6 +1269,7 @@ async def execute_scan(
         venv_path=venv_path,
         rule_configs=rule_configs,
         scan_id=scan_id,
+        rescan_deps=rescan_deps,
     )
 
     _pcb = progress_callback

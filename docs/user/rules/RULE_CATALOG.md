@@ -6,8 +6,8 @@
 
 | Metric | Count |
 |--------|-------|
-| Implemented | 162/167 |
-| Tested | 164/167 |
+| Implemented | 163/167 |
+| Tested | 165/167 |
 | Documented | 166/167 |
 | Deterministic fixer (Tier 1) | 26/167 |
 | Severity resolved (ADR-043 table or SEC: prefix) | 167/167 |
@@ -225,7 +225,7 @@ Full analysis and promotion candidates: [REMEDIATION_TIER_REPORT.md](../../contr
 | R401 | R | Native | info | playbook | manual | Report inbound transfer sources. | Yes | Yes | Yes | — |
 | R402 | R | Native | info | play | manual | Report variables used at end of sequence. | Yes | Yes | Yes | — |
 | R404 | R | Native | info | task | manual | Expose variable_set for the task. | Yes | Yes | Yes | — |
-| R501 | R | Native | info | collection | manual | Suggest collection/role dependency. | — | — | Yes | — |
+| R501 | R | Native | info | playbook | manual | Suggest collection/role dependency. | Yes | Yes | Yes | — |
 | SEC:* | SEC | Gitleaks | critical | task | ai | Secret/credential detection (delegated to Gitleaks binary). | Yes | Yes | — | — |
 
 ## By Validator
@@ -284,7 +284,7 @@ Full analysis and promotion candidates: [REMEDIATION_TIER_REPORT.md](../../contr
 | M028 | high | task | ai | first_found lookup auto-splitting paths on delimiters is deprecated (2.23) | Yes | Yes | Yes | — |
 | R118 | info | task | manual | Task downloads from an external source (inbound transfer). | Yes | Yes | Yes | — |
 
-### Native (104 rules, 103 impl, 103 tested, 5 fixers)
+### Native (104 rules, 104 impl, 104 tested, 5 fixers)
 
 | Rule ID | Severity | Scope | Tier | Description | Impl | Test | Doc | Fix |
 |---------|----------|-------|------|-------------|------|------|-----|-----|
@@ -391,7 +391,7 @@ Full analysis and promotion candidates: [REMEDIATION_TIER_REPORT.md](../../contr
 | R401 | info | playbook | manual | Report inbound transfer sources. | Yes | Yes | Yes | — |
 | R402 | info | play | manual | Report variables used at end of sequence. | Yes | Yes | Yes | — |
 | R404 | info | task | manual | Expose variable_set for the task. | Yes | Yes | Yes | — |
-| R501 | info | collection | manual | Suggest collection/role dependency. | — | — | Yes | — |
+| R501 | info | playbook | manual | Suggest collection/role dependency. | Yes | Yes | Yes | — |
 
 ### Ansible (13 rules, 9 impl, 11 tested, 4 fixers)
 
@@ -418,10 +418,6 @@ Full analysis and promotion candidates: [REMEDIATION_TIER_REPORT.md](../../contr
 | SEC:* | critical | task | ai | Secret/credential detection (delegated to Gitleaks binary). | Yes | Yes | — | — |
 
 ## Coverage Gaps
-
-### Planned rules (implementation pending) — 1
-
-- **R501** (Native): Suggest collection/role dependency. — Advisory rule requiring collection dependency resolution context. The rule needs access to the Galaxy/collection index to suggest which collection provides an unresolved module. Planned for future implementation.
 
 ### Resolved without implementation — 4
 

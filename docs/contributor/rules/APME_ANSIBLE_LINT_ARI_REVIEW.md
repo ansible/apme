@@ -209,7 +209,7 @@ avoid that ambiguity, but do not add coverage for unmapped third-party modules.
 | Non-FQCN, role without metadata, task without name, unresolved module, unresolved role, undefined variable (`R301`–`R306`) | `L026`, `L027`, `L024`, `L037`, `L038`, `L039` | Counterparts are present. L037 now uses ansible-core's plugin loader; L039 remains a static approximation of ARI variable resolution. |
 | List inbound sources (`R401`) | `R401` | Present as an informational report using APME's module-risk profiles. |
 | List used variables / show task variables (`R402`, `R404`) | `R402`, `R404` | Present but intentionally disabled by default; both IDs are in the supported opt-in set. |
-| Dependency suggestion (`R501`) | Documentation only | **Not implemented:** APME marks it planned and has no graph-rule class. |
+| Dependency suggestion (`R501`) | `R501` | Present as an informational report backed by a static module-to-collection map generated at image build time (ADR-058); suggestions skip builtin modules and plays whose `collections:` keyword already provides the module. |
 
 #### R118 pipeline behavior
 

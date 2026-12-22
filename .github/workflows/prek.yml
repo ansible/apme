@@ -28,3 +28,13 @@ jobs:
       # as a sibling tox env instead.
       - run: SKIP=openapi-check uvx --with-requirements ci/tox-requirements.txt tox -e lint
       - run: uvx --with-requirements ci/tox-requirements.txt tox -e openapi -- --check
+      # ADR-060: the committed artifact must not silently narrow the
+      # /api/v1 contract vs the base branch. Needs the merge-base context.
+      - name: OpenAPI breaking-change diff vs base branch
+        run: |
+          git fetch origin "${{ github.base_ref }}" --depth=1
+          if ! git show "origin/${{ github.base_ref }}:docs/user/api/openapi.v1.json" > /tmp/openapi.base.json 2>/dev/null; then
+            echo "Base branch has no committed OpenAPI artifact; skipping break-diff."
+            exit 0
+          fi
+          python3 scripts/check_openapi_breaks.py /tmp/openapi.base.json docs/user/api/openapi.v1.json

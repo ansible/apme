@@ -90,6 +90,20 @@ def _add_skip_python_audit_arg(p: argparse.ArgumentParser) -> None:
     )
 
 
+def _add_rescan_deps_arg(p: argparse.ArgumentParser) -> None:
+    """Add the dependency rescan cache-bust flag.
+
+    Args:
+        p: Parser to register the option on.
+    """
+    p.add_argument(
+        "--rescan-deps",
+        action="store_true",
+        default=False,
+        help="Force re-scanning installed dependencies, ignoring cached collection-health results (ADR-051)",
+    )
+
+
 def _add_show_suppressed_arg(p: argparse.ArgumentParser) -> None:
     """Add the suppressed-violation display toggle.
 
@@ -140,6 +154,7 @@ def _add_check_parser(
     _add_skip_dep_scan_arg(check_p)
     _add_skip_collection_scan_arg(check_p)
     _add_skip_python_audit_arg(check_p)
+    _add_rescan_deps_arg(check_p)
     _add_show_suppressed_arg(check_p)
 
 
@@ -225,6 +240,7 @@ def _add_remediate_parser(
     _add_skip_dep_scan_arg(remediate_p)
     _add_skip_collection_scan_arg(remediate_p)
     _add_skip_python_audit_arg(remediate_p)
+    _add_rescan_deps_arg(remediate_p)
     _add_show_suppressed_arg(remediate_p)
 
 

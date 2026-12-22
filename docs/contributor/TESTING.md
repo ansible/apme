@@ -72,6 +72,7 @@ If step 4 works, APME is functional. Continue with detailed testing below.
 | `--skip-dep-scan` | check, remediate | Skip collection health + Python CVE audit |
 | `--skip-collection-scan` | check, remediate | Skip collection health only |
 | `--skip-python-audit` | check, remediate | Skip Python CVE audit only |
+| `--rescan-deps` | check, remediate | Force re-scanning installed dependencies (bust collection health cache) |
 | `-v` | all | Verbose output (summary + top 10 slowest rules) |
 | `-vv` | all | Very verbose (full per-rule breakdown) |
 | `--no-ansi` | all | Disable colors (CI mode) |

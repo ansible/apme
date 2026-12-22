@@ -2,27 +2,43 @@
 rule_id: R501
 validator: native
 description: Suggest collection/role dependency.
-scope: collection
-status: planned
-status_reason: >
-  Advisory rule requiring collection dependency resolution context. The rule
-  needs access to the Galaxy/collection index to suggest which collection
-  provides an unresolved module. Planned for future implementation.
+scope: playbook
+status: implemented
 ---
 
 ## Dependency suggestion (R501)
 
-Suggest collection/role dependency for unresolved modules with possible
-candidates. This is an **advisory/suggestion rule** that would recommend
-adding collection dependencies when unresolved modules have known candidates.
+Suggests which collections provide the unresolved module short names used by
+a playbook. Fires once on the PLAYBOOK node, aggregating task/handler
+descendants (advisory, severity INFO).
 
-### Status
+The suggestion uses a static `module_collection_map.json` bundled with the
+engine image (generated at image build time by
+`tools/generate_module_map.py` from a curated set of collections). The
+engine never queries Galaxy at scan time (invariant 11).
 
-**Planned** — no `_graph.py` implementation yet. This rule requires access to
-a collection index (Galaxy metadata or local collection cache) to map
-unresolved module names to their providing collections. The single-file
-test harness resolves short names via builtin lookup, making it difficult
-to test without multi-collection fixtures.
+* Only short module names present in the map are candidates;
+  `ansible.builtin` names are excluded from the map so builtin modules
+  are never suggested.
+* Modules already covered by the play's `collections:` keyword are never
+  suggested (they resolve).
+* FQCN modules (`namespace.collection.name`) and include/import actions
+  are ignored.
+* Names absent from the map produce no suggestion.
+
+### Example: violation
+
+```yaml
+- name: Configure networking
+  hosts: all
+  tasks:
+    - name: Add network connection
+      nmcli:
+        conn_name: eth0
+```
+
+Produces a suggestion that `community.general` provides `nmcli` (add it to
+`requirements.yml`).
 
 ### Example: pass
 

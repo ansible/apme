@@ -82,6 +82,9 @@ apme check --skip-collection-scan /path/to/project
 
 # Skip only Python CVE audit
 apme check --skip-python-audit /path/to/project
+
+# Force re-scanning installed dependencies (ignore collection health cache)
+apme check --rescan-deps /path/to/project
 ```
 
 ### Gateway API Override

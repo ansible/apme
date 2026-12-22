@@ -14,7 +14,7 @@ from urllib.parse import quote, urlparse
 import httpx
 
 from apme_gateway.scm._http import async_client
-from apme_gateway.scm.base import PullRequestResult
+from apme_gateway.scm.base import APME_AUTHOR_EMAIL, APME_AUTHOR_NAME, PullRequestResult
 from apme_gateway.scm.text import is_text_blob
 from apme_gateway.scm.urls import DEFAULT_GITLAB_API_URL, split_user_pass_token
 
@@ -271,6 +271,12 @@ class GitLabProvider:
                 json={
                     "branch": branch,
                     "commit_message": commit_message,
+                    # ADR-056: git blame must attribute remediation commits
+                    # to APME, not the token owner. GitLab's commits API
+                    # accepts author overrides only; the committer remains
+                    # the token owner (documented GitLab limitation).
+                    "author_name": APME_AUTHOR_NAME,
+                    "author_email": APME_AUTHOR_EMAIL,
                     "actions": actions,
                 },
             )
@@ -293,6 +299,8 @@ class GitLabProvider:
                     json={
                         "branch": branch,
                         "commit_message": commit_message,
+                        "author_name": APME_AUTHOR_NAME,
+                        "author_email": APME_AUTHOR_EMAIL,
                         "actions": mixed_actions,
                     },
                 )

@@ -84,6 +84,9 @@ def create_app() -> FastAPI:
     app.include_router(operation_router)
     app.include_router(project_scan_router)
     app.include_router(abbenay_proxy_router)
+    from apme_gateway.api.deprecation import DeprecationHeaderMiddleware
+
+    app.add_middleware(DeprecationHeaderMiddleware)
     from apme_engine.observability.http_middleware import HttpMetricsMiddleware
 
     app.add_middleware(HttpMetricsMiddleware, service="gateway")

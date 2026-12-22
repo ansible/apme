@@ -138,6 +138,7 @@ def run_check(args: argparse.Namespace) -> None:
         args: Parsed CLI arguments.
     """
     skip_collection, skip_python = _apply_dep_scan_flags(args)
+    rescan_deps = getattr(args, "rescan_deps", False)
     verbosity = getattr(args, "verbose", 0) or 0
     session_id = _resolve_session_id(args)
 
@@ -164,6 +165,7 @@ def run_check(args: argparse.Namespace) -> None:
             rule_configs=rule_cfgs or None,
             skip_collection_health=skip_collection,
             skip_dep_audit=skip_python,
+            rescan_deps=rescan_deps,
             exclude_patterns=getattr(args, "exclude", None),
         )
     except FileNotFoundError as e:
