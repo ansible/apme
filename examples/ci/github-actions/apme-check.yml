@@ -34,6 +34,9 @@ jobs:
     name: APME Scan
     runs-on: ubuntu-24.04
     permissions:
+      # A permissions block replaces the defaults entirely — checkout needs
+      # contents: read (it fails in private repos without it).
+      contents: read
       security-events: write
     steps:
       - name: Checkout repository
