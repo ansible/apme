@@ -121,6 +121,7 @@ try {
         include: [join(source, "src/**/*.ts"), join(source, "src/**/*.tsx")],
         exclude: [
             join(source, "src/**/*.test.*"),
+            join(source, "src/**/__tests__/**"),
             join(source, "src/**/setupTests.ts"),
         ],
     };

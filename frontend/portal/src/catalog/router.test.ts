@@ -43,7 +43,6 @@ describe("catalog-backend-module-apme router", () => {
     await teardownRouterHarness(settingsPath);
   });
 
-
   it.each([
     ["post", "/apme/projects/proj-1/operation"],
     ["post", "/apme/projects/proj-1/operation/approve"],

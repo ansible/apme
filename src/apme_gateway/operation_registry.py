@@ -274,6 +274,7 @@ class OperationRegistry:
             return
         old_status = op.status
         op.status = new_status
+        op.notify_changed()
         payload: dict[str, Any] = {
             "status": new_status.value,
             "previous": old_status.value,

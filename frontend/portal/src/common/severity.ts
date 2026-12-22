@@ -26,10 +26,7 @@ import {
   fixMethodLabel,
   type FixType,
 } from "@apme/ui-workflow/remediation";
-import {
-  SEVERITY_LABELS,
-  SEVERITY_ORDER,
-} from "@apme/ui-workflow/severity";
+import { SEVERITY_LABELS, SEVERITY_ORDER } from "@apme/ui-workflow/severity";
 import type { Severity } from "./types";
 
 export type { SeverityLevel, ThemeMode };

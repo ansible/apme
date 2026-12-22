@@ -52,6 +52,9 @@ try {
                   "/node_modules/(?!(@backstage|@ansible|@spotify|@backstage-community|lodash-es|nanoid|uuid|jose|@sindresorhus|@octokit|@mswjs|msw)/)",
               ],
         moduleNameMapper: {
+            // @apme/client source uses explicit .js ESM specifiers; Jest's
+            // resolver needs the extension stripped to find the .ts module.
+            "^((?:\\.{1,2}/).*)\\.js$": "$1",
             "^@apme/ui-workflow$": join(
                 root,
                 "frontend/packages/ui-workflow/src/index.ts",

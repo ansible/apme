@@ -441,6 +441,23 @@ class TestGraphRemediationEngine:
 
         assert any("fixable" in m.lower() or "converged" in m.lower() for m in messages)
 
+    async def test_progress_callback_four_argument_compatibility(self) -> None:
+        """Legacy four-argument progress callbacks still receive updates."""
+        messages: list[str] = []
+
+        def on_progress(phase: str, msg: str, frac: float, level: int) -> None:
+            messages.append(msg)
+
+        graph = ContentGraph()
+        graph.add_node(_make_node(module="apt"))
+        rules: list[GraphRule] = [_FQCNRule()]
+        registry = _build_registry_with_fqcn()
+
+        engine = GraphRemediationEngine(registry, graph, rules, progress_callback=on_progress)
+        await engine.remediate()
+
+        assert any("fixable" in m.lower() or "converged" in m.lower() for m in messages)
+
     async def test_max_passes_limit(self) -> None:
         """Engine respects max_passes even if violations remain."""
 

@@ -383,6 +383,22 @@ class TestPartition:
         for v in t3:
             assert v["remediation_resolution"] == RemediationResolution.NEEDS_CROSS_FILE
 
+    def test_legacy_register_preserves_context_aware_transform(self) -> None:
+        """Legacy register() routes three-argument transforms to context path."""
+        reg = TransformRegistry()
+
+        def context_transform(
+            task: CommentedMap,
+            violation: ViolationDict,
+            context: object | None = None,
+        ) -> bool:
+            del task, violation, context
+            return False
+
+        reg.register("L025", node=context_transform)
+        assert reg.is_context_transform("L025") is True
+        assert reg.get_node_transform("L025") is context_transform
+
     def test_cross_file_rules_beat_registry(self) -> None:
         """Verifies L006/L080 stay Tier 3 even if a transform is registered."""
         reg = TransformRegistry()

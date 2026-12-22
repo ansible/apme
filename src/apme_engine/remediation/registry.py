@@ -12,6 +12,7 @@ from collections.abc import Callable, Iterator
 from typing import TYPE_CHECKING, cast
 
 from apme_engine.engine.models import ViolationDict
+from apme_engine.graph.node_codec import _accepts_transform_context
 
 if TYPE_CHECKING:
     from ruamel.yaml.comments import CommentedMap
@@ -32,11 +33,18 @@ class TransformRegistry:
         self._context: dict[str, ContextNodeTransformFn] = {}
 
     def register(self, rule_id: str, *, node: NodeTransformCallable | None = None) -> None:
-        """Register a node transform (compatibility wrapper for register_node).
+        """Register a node transform, routing context-aware callables correctly.
+
+        Compatibility entry point that preserves the historical calling form.
+        Callables declaring a third positional parameter are registered as
+        context-aware transforms; all others are registered as plain node
+        transforms. New code should call :meth:`register_node` or
+        :meth:`register_context` explicitly.
 
         Args:
             rule_id: Rule identifier (e.g. L007, M001).
-            node: Node transform ``(CommentedMap, violation) -> bool``.
+            node: Node transform ``(CommentedMap, violation) -> bool`` or
+                context-aware ``(CommentedMap, violation, context) -> bool``.
 
         Raises:
             ValueError: If *node* is None.
@@ -44,7 +52,10 @@ class TransformRegistry:
         if node is None:
             msg = f"register({rule_id!r}): node transform is required"
             raise ValueError(msg)
-        self.register_node(rule_id, cast(NodeTransformFn, node))
+        if _accepts_transform_context(node):
+            self.register_context(rule_id, cast(ContextNodeTransformFn, node))
+        else:
+            self.register_node(rule_id, cast(NodeTransformFn, node))
 
     def register_node(self, rule_id: str, transform: NodeTransformFn) -> None:
         """Register a two-argument node transform.

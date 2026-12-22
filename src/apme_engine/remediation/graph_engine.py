@@ -21,7 +21,7 @@ import logging
 from collections import defaultdict
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, NamedTuple, Protocol
+from typing import TYPE_CHECKING, NamedTuple, Protocol, cast
 
 from ruamel.yaml.error import YAMLError
 from ruamel.yaml.events import (
@@ -89,6 +89,10 @@ class ProgressCallback(Protocol):
             ai_total: Total AI node calls in this phase.
         """
         ...
+
+
+FourArgProgressCallback = Callable[[str, str, float, int], None]
+ProgressSink = ProgressCallback | FourArgProgressCallback
 
 
 AiPhaseStartCallback = Callable[[list[ViolationDict]], Awaitable[None] | None]
@@ -250,6 +254,26 @@ class Tier1NodeProposal:
     coupled_changes: list[CoupledNodeChange] = field(default_factory=list)
 
 
+def _progress_callback_accepts_ai(callback: ProgressSink | None) -> bool:
+    """Return whether a progress callback accepts AI counter keyword args.
+
+    Args:
+        callback: Callback passed to ``GraphRemediationEngine``.
+
+    Returns:
+        True when the callable accepts ``ai_completed``/``ai_total`` keywords.
+    """
+    if callback is None:
+        return False
+    try:
+        parameters = inspect.signature(callback).parameters
+    except (TypeError, ValueError):
+        return False
+    if any(param.kind is inspect.Parameter.VAR_KEYWORD for param in parameters.values()):
+        return True
+    return "ai_completed" in parameters and "ai_total" in parameters
+
+
 class GraphRemediationEngine:
     """In-memory convergence loop on a ContentGraph.
 
@@ -271,7 +295,7 @@ class GraphRemediationEngine:
         max_passes: int = 5,
         max_ai_attempts: int = 2,
         max_ai_concurrency: int = 4,
-        progress_callback: ProgressCallback | None = None,
+        progress_callback: ProgressSink | None = None,
         rescan_fn: RescanFn | None = None,
         ai_provider: AIProvider | None = None,
         ai_phase_start_cb: AiPhaseStartCallback | None = None,
@@ -287,8 +311,10 @@ class GraphRemediationEngine:
             max_ai_concurrency: Maximum concurrent AI proposal calls
                 (default 4).  Bounds the number of simultaneous LLM
                 round-trips per AI pass.
-            progress_callback: Optional ``(phase, message, fraction, level)``
-                callback for streaming progress.
+            progress_callback: Optional progress callback. Either a
+                :class:`ProgressCallback` accepting ``ai_completed`` and
+                ``ai_total`` keyword arguments or a four-argument callback
+                ``(phase, message, fraction, level)`` for compatibility.
             rescan_fn: Optional callback that replaces the built-in
                 ``rescan_dirty`` call during convergence.  Receives
                 ``(graph, dirty_node_ids)`` and returns violations.
@@ -305,6 +331,7 @@ class GraphRemediationEngine:
         self._max_ai_attempts = max_ai_attempts
         self._max_ai_concurrency = max(1, max_ai_concurrency)
         self._progress_cb = progress_callback
+        self._progress_accepts_ai = _progress_callback_accepts_ai(progress_callback)
         self._rescan_fn = rescan_fn
         self._ai_provider = ai_provider
         self._ai_phase_start_cb = ai_phase_start_cb
@@ -324,14 +351,18 @@ class GraphRemediationEngine:
         if self._progress_cb is None:
             return
         try:
-            self._progress_cb(
-                phase,
-                message,
-                fraction,
-                level,
-                ai_completed=ai_completed,
-                ai_total=ai_total,
-            )
+            if self._progress_accepts_ai:
+                cast_progress = cast("ProgressCallback", self._progress_cb)
+                cast_progress(
+                    phase,
+                    message,
+                    fraction,
+                    level,
+                    ai_completed=ai_completed,
+                    ai_total=ai_total,
+                )
+            else:
+                self._progress_cb(phase, message, fraction, level)
         except Exception:
             logger.warning("Progress callback raised; ignoring", exc_info=True)
 
