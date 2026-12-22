@@ -1254,6 +1254,69 @@ def _operation_finding(violation: Violation) -> OperationFinding:
     }
 
 
+async def _run_approval_bridge(
+    registry: Any,
+    operation_id: str,
+    *,
+    approval_queue: OperatorAnswerQueue[list[str]] | None,
+    begin_remediate_queue: OperatorAnswerQueue[None] | None,
+    escalate_ai_queue: OperatorAnswerQueue[list[dict[str, object]]] | None,
+) -> None:
+    """Bridge registry futures to the driver's operator command queues.
+
+    Args:
+        registry: Operation registry owning the operation.
+        operation_id: Operation identifier to bridge.
+        approval_queue: Queue receiving operator approval decisions.
+        begin_remediate_queue: Queue receiving begin-remediate confirmations.
+        escalate_ai_queue: Queue receiving AI escalation target selections.
+    """
+    while True:
+        op = registry.get(operation_id)
+        if op is None or op.status in TERMINAL_STATUSES:
+            break
+        if (
+            op.status == OperationStatus.ASSESSED
+            and op.begin_remediate_future is not None
+            and begin_remediate_queue is not None
+        ):
+            try:
+                await op.begin_remediate_future
+            except asyncio.CancelledError:
+                break
+            # Re-check after wake — cancel may have raced the future.
+            op = registry.get(operation_id)
+            if op is None or op.status in TERMINAL_STATUSES:
+                break
+            await begin_remediate_queue.put(None)
+            op.begin_remediate_future = None
+        elif op.escalate_ai_future is not None and escalate_ai_queue is not None:
+            # Drain even if POST already moved status to APPLYING
+            # (race with the wait_changed branch below).
+            fut = op.escalate_ai_future
+            try:
+                if fut.done():
+                    if fut.cancelled():
+                        break
+                    targets = fut.result()
+                elif op.status == OperationStatus.AWAITING_AI_TRIAGE:
+                    targets = await fut
+                else:
+                    await op.wait_changed()
+                    continue
+                await escalate_ai_queue.put(targets)
+                op.escalate_ai_future = None
+            except asyncio.CancelledError:
+                break
+        elif op.status == OperationStatus.AWAITING_APPROVAL and op.approval_gate is not None:
+            try:
+                await _forward_approval_gate_result(op, approval_queue)
+            except asyncio.CancelledError:
+                break
+        else:
+            await op.wait_changed()
+
+
 async def _drive_operation(
     *,
     operation_id: str,
@@ -1495,54 +1558,15 @@ async def _drive_operation(
             if enable_ai:
                 escalate_ai_queue = OperatorAnswerQueue()
 
-            async def _approval_bridge() -> None:
-                """Bridge registry futures to the driver's command queues."""
-                while True:
-                    op = registry.get(operation_id)
-                    if op is None or op.status in TERMINAL_STATUSES:
-                        break
-                    if (
-                        op.status == OperationStatus.ASSESSED
-                        and op.begin_remediate_future is not None
-                        and begin_remediate_queue is not None
-                    ):
-                        try:
-                            await op.begin_remediate_future
-                        except asyncio.CancelledError:
-                            break
-                        # Re-check after wake — cancel may have raced the future.
-                        op = registry.get(operation_id)
-                        if op is None or op.status in TERMINAL_STATUSES:
-                            break
-                        await begin_remediate_queue.put(None)
-                        op.begin_remediate_future = None
-                    elif op.escalate_ai_future is not None and escalate_ai_queue is not None:
-                        # Drain even if POST already moved status to APPLYING
-                        # (race with the sleep branch below).
-                        fut = op.escalate_ai_future
-                        try:
-                            if fut.done():
-                                if fut.cancelled():
-                                    break
-                                targets = fut.result()
-                            elif op.status == OperationStatus.AWAITING_AI_TRIAGE:
-                                targets = await fut
-                            else:
-                                await op.wait_changed()
-                                continue
-                            await escalate_ai_queue.put(targets)
-                            op.escalate_ai_future = None
-                        except asyncio.CancelledError:
-                            break
-                    elif op.status == OperationStatus.AWAITING_APPROVAL and op.approval_gate is not None:
-                        try:
-                            await _forward_approval_gate_result(op, approval_queue)
-                        except asyncio.CancelledError:
-                            break
-                    else:
-                        await op.wait_changed()
-
-            bridge_task = asyncio.create_task(_approval_bridge())
+            bridge_task = asyncio.create_task(
+                _run_approval_bridge(
+                    registry,
+                    operation_id,
+                    approval_queue=approval_queue,
+                    begin_remediate_queue=begin_remediate_queue,
+                    escalate_ai_queue=escalate_ai_queue,
+                )
+            )
 
         def _on_begin_timeout() -> None:
             """Mirror POST /begin-remediate when the begin wait auto-begins.

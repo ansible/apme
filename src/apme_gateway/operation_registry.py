@@ -246,6 +246,7 @@ class OperationRegistry:
         self._terminal_times.pop(operation_id, None)
         if self._by_project.get(op.project_id) == operation_id:
             del self._by_project[op.project_id]
+        op.notify_changed()
         for q in op.sse_subscribers:
             with contextlib.suppress(asyncio.QueueFull):
                 q.put_nowait({"_close": True})
@@ -400,7 +401,6 @@ class OperationRegistry:
             loop = asyncio.get_running_loop()
             op.escalate_ai_future = loop.create_future()
         self.transition(operation_id, OperationStatus.AWAITING_AI_TRIAGE)
-        op.notify_changed()
         self._broadcast(
             op,
             SSEEventType.AI_TRIAGE,
@@ -446,7 +446,6 @@ class OperationRegistry:
         # Compute openness at broadcast time: /approve can resolve the fresh
         # gate between lock release and this broadcast.
         gate_open = gate is not None and not gate.future.done()
-        op.notify_changed()
         self._broadcast(
             op,
             SSEEventType.PROPOSALS,
