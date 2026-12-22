@@ -4,19 +4,13 @@ import { splitRuleIds } from '../remediation';
 import { bareRuleId } from '../shared/severity';
 import type { OperationProposal } from '../types/operation';
 import type { NodeReviewItem } from './NodeReviewList';
+import { proposalLocationKey } from './proposalReviewModel';
+
+export { proposalLocationKey } from './proposalReviewModel';
 
 export interface ProposalLocationItem extends NodeReviewItem {
   locationKey: string;
   ruleLabel: string;
-}
-
-export function proposalLocationKey(proposal: OperationProposal): string {
-  const path = proposal.path?.trim();
-  if (path) return `path:${path}`;
-  if (proposal.file && (proposal.line_start ?? 0) > 0) {
-    return `line:${proposal.file}:${proposal.line_start}`;
-  }
-  return `proposal:${proposal.id}`;
 }
 
 export function indexFindingsByLocation(

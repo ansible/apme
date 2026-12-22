@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import Enum
-from typing import TYPE_CHECKING, Any, ClassVar, cast
+from typing import TYPE_CHECKING, ClassVar, cast
 
 import networkx as nx  # type: ignore[import-untyped]
 
@@ -38,18 +38,204 @@ class GraphState:
     _next_transform_group_id: int
     _content_revision: int
 
-    if TYPE_CHECKING:
+    # Cross-mixin methods are declared here with their real signatures so the
+    # mixin modules can type-check against each other without an ``Any`` escape.
+    # Concrete implementations live in GraphCoreMixin/GraphViolationMixin/etc.
+    def get_node(self, node_id: str) -> ContentNode | None:
+        """Return a node by id.
 
-        def __getattr__(self, name: str) -> Any:  # type: ignore[explicit-any]
-            """Declare cross-mixin methods for static type checking only.
+        Args:
+            node_id: Graph node identifier.
 
-            Args:
-                name: Attribute or method name looked up on the composed graph.
+        Returns:
+            Node snapshot, or None.
+        """
+        return None
 
-            Returns:
-                The resolved mixin member.
-            """
-            ...
+    def nodes(self, node_type: NodeType | None = None) -> Iterator[ContentNode]:
+        """Iterate nodes, optionally filtered by type.
+
+        Args:
+            node_type: Optional node type filter.
+
+        Returns:
+            Iterator of matching content nodes.
+        """
+        return iter(())
+
+    def _mark_content_changed(self) -> None:
+        """Advance the content revision counter."""
+        return None
+
+    def approve_pending(self, node_id: str | None = None, *, source_filter: str | None = None) -> int:
+        """Approve pending transforms.
+
+        Args:
+            node_id: Optional node filter.
+            source_filter: Optional transform source filter.
+
+        Returns:
+            Number of approved entries.
+        """
+        return 0
+
+    def approve_pending_review(self, node_id: str) -> int:
+        """Approve pending-review violations on a node.
+
+        Args:
+            node_id: Graph node identifier.
+
+        Returns:
+            Number of approved records.
+        """
+        return 0
+
+    def decline_pending_review(self, node_id: str) -> int:
+        """Decline pending-review violations on a node.
+
+        Args:
+            node_id: Graph node identifier.
+
+        Returns:
+            Number of declined records.
+        """
+        return 0
+
+    def register_transform_edits(
+        self,
+        owner_id: str,
+        edits: Mapping[str, TransformNodeEdit],
+        *,
+        source: str = "deterministic",
+        depends_on_ai: bool | None = None,
+        extra_dependencies: Iterable[int] = (),
+    ) -> TransformGroup:
+        """Record node edits produced by one transform invocation.
+
+        Args:
+            owner_id: Node the transform was invoked for.
+            edits: Mapping of node ID to edit snapshots.
+            source: Transform source.
+            depends_on_ai: Whether edits build on unapproved AI snapshots.
+            extra_dependencies: Additional earlier group IDs.
+
+        Returns:
+            Registered transform group.
+        """
+        return cast(TransformGroup, None)
+
+    def _reindex_transform_groups(self) -> None:
+        """Rebuild transform-group indexes."""
+        return None
+
+    def transform_groups_for_owner(self, owner_id: str) -> list[TransformGroup]:
+        """Return transform groups owned by a node.
+
+        Args:
+            owner_id: Owner node identifier.
+
+        Returns:
+            Matching transform groups.
+        """
+        return []
+
+    def transform_groups_containing(self, node_id: str) -> list[TransformGroup]:
+        """Return transform groups containing a node edit.
+
+        Args:
+            node_id: Member node identifier.
+
+        Returns:
+            Matching transform groups.
+        """
+        return []
+
+    def apply_approval_decisions(self, decisions: Mapping[str, bool]) -> tuple[set[str], set[str]]:
+        """Apply acceptance/rejection decisions to nodes and coupled edits.
+
+        Args:
+            decisions: Mapping of node ID to acceptance decision.
+
+        Returns:
+            Approved and rejected node-id sets.
+        """
+        return set(), set()
+
+    def _blocked_approval_groups(self, source_filter: str) -> set[int]:
+        """Return transform groups blocked by unapproved prerequisites.
+
+        Args:
+            source_filter: Transform source filter.
+
+        Returns:
+            Blocked group IDs.
+        """
+        return set()
+
+    def _replay_group_subset(
+        self,
+        touching: list[TransformGroup],
+        node_id: str,
+        group_ids: set[int],
+        base_text: str,
+        indent_depth: int,
+    ) -> str:
+        """Replay selected transform groups onto base YAML.
+
+        Args:
+            touching: Groups touching the node.
+            node_id: Target node identifier.
+            group_ids: Selected group IDs.
+            base_text: Base YAML text.
+            indent_depth: YAML indentation depth.
+
+        Returns:
+            Replayed YAML text.
+        """
+        return ""
+
+    def is_positional_edge(self, source_id: str, target_id: str, edge_type: object) -> bool:
+        """Return whether an edge carries structural ancestry.
+
+        Args:
+            source_id: Parent/source node ID.
+            target_id: Child/target node ID.
+            edge_type: Edge type value.
+
+        Returns:
+            True for positional edges.
+        """
+        return False
+
+    def _restore_transform_group(
+        self,
+        *,
+        group_id: int,
+        owner_id: str,
+        node_ids: list[str],
+        source: str,
+        depends_on_ai: bool,
+        depends_on_groups: tuple[int, ...] = (),
+    ) -> None:
+        """Restore a serialized transform coupling group.
+
+        Args:
+            group_id: Group identifier.
+            owner_id: Owner node identifier.
+            node_ids: Member node identifiers.
+            source: Transform source.
+            depends_on_ai: Whether group builds on AI edits.
+            depends_on_groups: Prerequisite group IDs.
+        """
+        return None
+
+    def register_transform_group(self, node_ids: Iterable[str]) -> None:
+        """Record a node-only transform coupling group.
+
+        Args:
+            node_ids: Node identifiers modified by the same transform.
+        """
+        return None
 
 
 class NodeType(str, Enum):
@@ -648,7 +834,7 @@ class ContentNode:
         Returns:
             The newly created ``NodeState``.
         """
-        from apme_engine.graph.yaml_codec import _capture_resolved_fields
+        from apme_engine.graph.yaml_fields import _capture_resolved_fields
 
         seq = len(self.progression)
         resolved_fields = _capture_resolved_fields(self)
@@ -701,13 +887,15 @@ class ContentNode:
         Returns:
             True when the update was applied, False when it was declined.
         """
-        from apme_engine.graph.yaml_codec import (
+        from apme_engine.graph.yaml_fields import (
             _apply_parsed_fields,
             _apply_sanitized_parsed_fields,
             _changed_alias_sources,
             _module_key_from_parsed,
-            _parse_yaml_for_update,
             _removed_merge_overrides,
+        )
+        from apme_engine.graph.yaml_sanitize import (
+            _parse_yaml_for_update,
             _sanitize_external_aliases,
             _top_level_external_alias_names,
         )
@@ -791,217 +979,4 @@ class ContentNode:
 # ---------------------------------------------------------------------------
 
 
-_DYNAMIC_DEFAULTS_MARKERS = ("{{", "{%", "{#")
-# Groups defined by ansible-core runtime metadata only extend external
-# collection groups, never built-in file/package modules.
-_BUILTIN_EXTERNAL_ACTION_GROUPS = frozenset(
-    {"acme", "aws", "azure", "cpm", "docker", "gcp", "k8s", "os", "ovirt", "testgroup", "testlegacy", "vmware"}
-)
-
-
-def _normalize_defaults_layer(layer: object) -> YAMLDict:
-    """Normalize a play/task/block module_defaults layer for guard checks.
-
-    Ansible accepts either a mapping or an ordered list of mappings. List
-    entries are merged in declaration order, where a later entry replaces an
-    earlier entry for the same module/group key.
-
-    Args:
-        layer: Raw module_defaults value from a node option or edge.
-
-    Returns:
-        Mapping of module/group keys to option mappings.
-    """
-    if isinstance(layer, dict):
-        return cast(YAMLDict, layer)
-    if not isinstance(layer, list):
-        return {}
-    normalized: dict[str, object] = {}
-    for entry in layer:
-        if isinstance(entry, dict):
-            normalized.update(entry)
-        elif isinstance(entry, str) and any(marker in entry for marker in _DYNAMIC_DEFAULTS_MARKERS):
-            normalized[entry] = {"mode": entry, "update_only": entry}
-    return cast(YAMLDict, normalized)
-
-
-def _defaults_target_module(name: object, module_key: str) -> bool:
-    """Return True when a module_defaults entry may target *module_key*.
-
-    Args:
-        name: Module, group, or dynamic defaults key from a layer.
-        module_key: Task module key.
-
-    Returns:
-        True for an exact module name, a legacy/builtin alias, a matching
-        group key whose membership cannot be ruled out, or a dynamic key whose
-        target cannot be established.
-    """
-    name_lower = str(name).strip().lower()
-    if not name_lower:
-        return False
-    if any(marker in name_lower for marker in _DYNAMIC_DEFAULTS_MARKERS):
-        return True
-    module_lower = module_key.strip().lower()
-    short_name = module_lower.rsplit(".", 1)[-1]
-    accepted = {module_lower, short_name, f"ansible.builtin.{short_name}", f"ansible.legacy.{short_name}"}
-    if name_lower in accepted:
-        return True
-    if not name_lower.startswith("group/"):
-        return False
-    group_name = name_lower[len("group/") :]
-    is_builtin_module = module_lower.startswith(("ansible.builtin.", "ansible.legacy.")) or "." not in module_lower
-    return not (is_builtin_module and group_name in _BUILTIN_EXTERNAL_ACTION_GROUPS)
-
-
-def _defaults_supply_mode(layers: list[object], module_key: str) -> bool:
-    """Return True when inherited module_defaults can supply a task mode.
-
-    Args:
-        layers: Ordered raw module_defaults layers from enclosing scopes.
-        module_key: Task module key.
-
-    Returns:
-        True if a layer sets ``mode`` for the module, a matching group, or a
-        dynamic defaults key.
-    """
-    for raw_layer in layers:
-        for name, value in _normalize_defaults_layer(raw_layer).items():
-            if isinstance(value, dict) and "mode" in value and _defaults_target_module(name, module_key):
-                return True
-    return False
-
-
-def _update_only_may_be_enabled(value: object) -> bool:
-    """Return True unless a defaults value is explicitly falsey for update_only.
-
-    Args:
-        value: ``update_only`` value from an inherited module_defaults layer.
-
-    Returns:
-        True when the value is true, dynamic, or otherwise not a known false.
-    """
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, int | float):
-        return bool(value)
-    if isinstance(value, str):
-        if any(marker in value for marker in _DYNAMIC_DEFAULTS_MARKERS):
-            return True
-        return value.strip().lower() not in {"", "false", "no", "off", "0"}
-    return True
-
-
-def _defaults_supply_update_only(layers: list[object], module_key: str) -> bool:
-    """Return True when inherited module_defaults may enable ``update_only``.
-
-    Layers from enclosing scopes are listed innermost-first in ``layers``.
-    Their effective values are evaluated outermost-first so a nearer layer's
-    explicit ``update_only: false`` overrides a more distant ``true``. Within
-    one layer, group defaults apply first and an exact module entry overrides
-    its group, matching Ansible's resolution order.
-
-    Args:
-        layers: Ordered raw module_defaults layers from enclosing scopes.
-        module_key: Task module key.
-
-    Returns:
-        True if the effective matching layer may leave ``update_only``
-        enabled.
-    """
-    effective: object | None = None
-    has_value = False
-    for raw_layer in reversed(layers):
-        group_value: object | None = None
-        has_group_value = False
-        module_value: object | None = None
-        has_module_value = False
-        for name, value in _normalize_defaults_layer(raw_layer).items():
-            if not isinstance(value, dict) or "update_only" not in value:
-                continue
-            if not _defaults_target_module(name, module_key):
-                continue
-            name_lower = str(name).strip().lower()
-            is_group = name_lower.startswith("group/") and not any(
-                marker in name_lower for marker in _DYNAMIC_DEFAULTS_MARKERS
-            )
-            if is_group:
-                group_value = value["update_only"]
-                has_group_value = True
-            else:
-                module_value = value["update_only"]
-                has_module_value = True
-        if has_group_value:
-            effective = group_value
-            has_value = True
-        if has_module_value:
-            effective = module_value
-            has_value = True
-    if not has_value:
-        return False
-    return _update_only_may_be_enabled(effective)
-
-
-_DEFAULTS_PATH_LIMIT = 256
-
-
-def _collect_defaults_paths(graph: GraphState, node_id: str) -> tuple[list[list[object]], bool]:
-    """Collect inherited module_defaults layers per positional ancestry path.
-
-    Shared included task files can be reached through several independent
-    callers. Merging their layers into one precedence chain lets a nearer
-    ``update_only: false`` from one include clear ``update_only: true`` from
-    another. Each path is therefore collected separately, innermost-first.
-
-    Args:
-        graph: Graph containing the task and its positional ancestry.
-        node_id: Node whose inherited defaults paths to collect.
-
-    Returns:
-        Tuple of per-path layer lists and whether traversal hit the safety
-        limit (callers must then fail closed).
-    """
-    paths: list[list[object]] = []
-    stack: list[tuple[str, list[object], frozenset[str]]] = [(node_id, [], frozenset({node_id}))]
-    overflow = False
-    steps = 0
-    while stack:
-        steps += 1
-        if len(paths) >= _DEFAULTS_PATH_LIMIT or steps > _DEFAULTS_PATH_LIMIT * 8:
-            overflow = True
-            break
-        current, layers, seen = stack.pop()
-        current_layers = list(layers)
-        current_node = graph.get_node(current)
-        if current_node is not None:
-            local_defaults = current_node.options.get("module_defaults")
-            if isinstance(local_defaults, dict | list):
-                current_layers.append(local_defaults)
-            if current_node.module.rsplit(".", 1)[-1] in {"include_tasks", "include_role"}:
-                apply_options = current_node.effective_module_options.get("apply")
-                if isinstance(apply_options, dict):
-                    applied_defaults = apply_options.get("module_defaults")
-                    if isinstance(applied_defaults, dict | list):
-                        current_layers.append(applied_defaults)
-        parents: list[tuple[str, list[object], frozenset[str]]] = []
-        for src, _, data in graph.g.in_edges(current, data=True):
-            if not graph.is_positional_edge(src, current, data.get("edge_type")):
-                continue
-            if src in seen:
-                continue
-            edge_layers = list(current_layers)
-            invocation = data.get("role_invocation")
-            if isinstance(invocation, dict):
-                invocation_defaults = invocation.get("module_defaults")
-                if isinstance(invocation_defaults, dict | list):
-                    edge_layers.append(invocation_defaults)
-            parents.append((src, edge_layers, seen | {src}))
-        if not parents:
-            paths.append(current_layers)
-        else:
-            stack.extend(parents)
-    return paths, overflow
-
-
-if TYPE_CHECKING:
-    pass
+detect_indent = _detect_indent

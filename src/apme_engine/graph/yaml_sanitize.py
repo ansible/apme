@@ -4,15 +4,11 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Protocol, cast
-
-from apme_engine.graph.types import YAMLValue
-
-if TYPE_CHECKING:
-    pass
+from typing import Protocol, cast
 
 from apme_engine.graph.content_model import ContentNode as ContentNode
 from apme_engine.graph.content_model import NodeState as NodeState
+from apme_engine.graph.types import YAMLValue
 
 
 def _as_str_list(v: object) -> list[str]:
@@ -754,3 +750,6 @@ def _parse_yaml_for_update(yaml_text: str) -> dict[str, object] | None:
 
 
 _MISSING_VALUE = object()
+
+
+as_str_list = _as_str_list

@@ -57,12 +57,18 @@ from apme_engine.daemon.engine_session_result import EngineSessionResultMixin
 from apme_engine.daemon.engine_session_stream import EngineSessionStreamMixin
 from apme_engine.daemon.event_emitter import emit_fix_completed as emit_fix_completed
 from apme_engine.daemon.event_emitter import emit_register_rules, start_sinks
+from apme_engine.daemon.rule_config_audit import (
+    known_rule_ids,
+    set_known_rule_ids,
+)
+from apme_engine.daemon.rule_config_audit import (
+    validate_rule_configs as validate_rule_configs,
+)
 from apme_engine.daemon.session_approval import (
     _write_patches_to_temp_dir as _write_patches_to_temp_dir,
 )
-from apme_engine.rule_ids import FAMILY_WILDCARD_RULE_IDS, normalize_rule_id, rule_id_matches_config
 
-_known_rule_ids: set[str] = set()
+_validate_rule_configs = validate_rule_configs
 
 
 class EngineServicer(
@@ -134,7 +140,7 @@ async def _collect_rule_catalog() -> None:
     import os
     import platform
 
-    global _known_rule_ids, _cached_register_request  # noqa: PLW0603
+    global _cached_register_request  # noqa: PLW0603
 
     from apme_engine.rule_catalog import collect_all_rules
 
@@ -145,8 +151,9 @@ async def _collect_rule_catalog() -> None:
             "The Engine cannot start without an authoritative catalog (ADR-041)."
         )
 
-    _known_rule_ids = {r.rule_id for r in rules}
-    logger.info("Known rule IDs populated: %d rules", len(_known_rule_ids))
+    known = {r.rule_id for r in rules}
+    set_known_rule_ids(known)
+    logger.info("Known rule IDs populated: %d rules", len(known))
 
     pod_id = os.environ.get("APME_POD_ID", "").strip() or platform.node()
     is_authority = os.environ.get("APME_RULE_AUTHORITY", "true").strip().lower() in (
@@ -185,97 +192,6 @@ async def _push_rule_catalog_to_gateway() -> None:
         logger.warning("Gateway push failed (best-effort); local catalog is authoritative", exc_info=True)
 
 
-def _validate_rule_configs(
-    rule_configs: list[object],
-    complete: bool = False,
-) -> tuple[list[str], list[str], list[str]]:
-    """Validate rule IDs in configs against this Engine's known catalog.
-
-    Performs a forward check (unknown IDs) always.  When *complete* is
-    ``True`` (Gateway path), also performs a reverse check (missing IDs)
-    to detect catalog drift.
-
-    Args:
-        rule_configs: Proto RuleConfig messages.
-        complete: If ``True``, treat *rule_configs* as the full catalog
-            and check for missing IDs (bidirectional audit).
-
-    Returns:
-        Tuple of (unknown_ids, missing_ids, divergent_ids).  *missing_ids*
-        is always empty when *complete* is ``False``.  *divergent_ids* holds
-        normalized IDs configured more than once with conflicting
-        enabled/severity/enforced flags — identical repeats are harmless
-        (warn-only) but conflicting repeats resolve order-dependently.
-
-    IDs are compared in normalized form (see
-    :func:`~apme_engine.rule_ids.normalize_rule_id`) so a
-    prefixed config ID (``native:L042``) matches its bare catalog twin.
-    """
-    if not _known_rule_ids:
-        if complete:
-            # Fail closed: an empty engine catalog with a complete Gateway
-            # catalog means registration hasn't happened (restart window) —
-            # scanning unchecked would flap ADR-041 across restart.
-            logger.error("Rule catalog is empty with complete=True — failing closed")
-            return [], ["<engine-rule-catalog-empty>"], []
-        logger.warning("Rule catalog is empty — bidirectional audit skipped, unknown rule IDs flow unchecked")
-        return [], [], []
-    if not rule_configs:
-        if complete:
-            # Fail closed: Gateway claims a complete catalog but sent nothing —
-            # every known ID is missing.
-            return [], sorted({normalize_rule_id(r) for r in _known_rule_ids}), []
-        return [], [], []
-    known = {normalize_rule_id(r) for r in _known_rule_ids}
-    known_families = [f for f in FAMILY_WILDCARD_RULE_IDS if f in known]
-
-    def is_known(norm: str) -> bool:
-        if norm in known:
-            return True
-        return any(rule_id_matches_config(norm, family_id) for family_id in known_families)
-
-    config_ids: set[str] = set()
-    seen: dict[str, str] = {}
-    seen_flags: dict[str, tuple[object, object, object]] = {}
-    unknown: list[str] = []
-    divergent: list[str] = []
-    for rc in rule_configs:
-        rid: str = rc.rule_id  # type: ignore[attr-defined]
-        norm = normalize_rule_id(rid)
-        flags = (rc.severity, rc.enabled, rc.enforced)  # type: ignore[attr-defined]
-        if norm in seen and seen[norm] != rid:
-            logger.warning(
-                "Duplicate normalized rule ID %r (from %r and %r) — last-wins; "
-                "divergent enabled/severity flags resolve order-dependently",
-                norm,
-                seen[norm],
-                rid,
-            )
-        if norm in seen_flags and seen_flags[norm] != flags and norm not in divergent:
-            logger.warning(
-                "Divergent config flags for normalized rule ID %r — resolves order-dependently",
-                norm,
-            )
-            divergent.append(norm)
-        seen[norm] = rid
-        seen_flags[norm] = flags
-        config_ids.add(norm)
-        if not is_known(norm):
-            unknown.append(rid)
-    missing: list[str] = []
-    if complete:
-
-        def is_covered(known_id: str) -> bool:
-            if known_id in config_ids:
-                return True
-            if known_id in FAMILY_WILDCARD_RULE_IDS:
-                return False
-            return any(rule_id_matches_config(known_id, config_id) for config_id in config_ids)
-
-        missing = sorted(known_id for known_id in known if not is_covered(known_id))
-    return unknown, missing, divergent
-
-
 _MIRROR_MODULE_NAMES = (
     "apme_engine.daemon.engine_server_helpers",
     "apme_engine.daemon.engine_server_core",
@@ -296,12 +212,37 @@ class _EngineServerModule(types.ModuleType):
         Args:
             name: Attribute name being set.
             value: New attribute value.
+
+        Raises:
+            TypeError: When setting ``_known_rule_ids`` to a non-set value.
         """
+        if name == "_known_rule_ids":
+            if not isinstance(value, (set, frozenset)):
+                msg = "_known_rule_ids must be a set of rule IDs"
+                raise TypeError(msg)
+            set_known_rule_ids(set(value))
+            return
         super().__setattr__(name, value)
         for module_name in _MIRROR_MODULE_NAMES:
             module = sys.modules.get(module_name)
             if module is not None and module is not self and name in module.__dict__:
                 setattr(module, name, value)
+
+    def __getattr__(self, name: str) -> object:
+        """Expose rule-audit state for compatibility with existing patches.
+
+        Args:
+            name: Missing module attribute name.
+
+        Returns:
+            The proxied value.
+
+        Raises:
+            AttributeError: For any attribute not provided by the proxy.
+        """
+        if name == "_known_rule_ids":
+            return known_rule_ids()
+        raise AttributeError(name)
 
 
 sys.modules[__name__].__class__ = _EngineServerModule

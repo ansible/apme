@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+
 from apme_gateway.operation_types import OperationStatus, SSEEventType
 
 
@@ -184,5 +186,60 @@ def test_begin_remediate_idempotent_after_bridge_clears_future() -> None:
             assert retry == {"status": "begin_remediate"}
         finally:
             await registry.shutdown()
+
+    asyncio.run(_run())
+
+
+def test_approval_bridge_wakes_for_begin_remediate() -> None:
+    """Bridge waiting while SCANNING wakes when findings create the begin future.
+
+    Returns:
+        None.
+    """
+    import asyncio
+
+    from apme_gateway.api.operation_router import _run_approval_bridge
+    from apme_gateway.operation_registry import OperationRegistry
+    from apme_gateway.scan.operator_queue import OperatorAnswerQueue
+
+    async def _run() -> None:
+        registry = OperationRegistry()
+        op_id = "op-bridge-begin"
+        registry.create(
+            operation_id=op_id,
+            project_id="proj-bridge",
+            scan_id="scan-bridge",
+            scan_type="check",
+        )
+        registry.transition(op_id, OperationStatus.SCANNING)
+        begin_queue: OperatorAnswerQueue[None] = OperatorAnswerQueue()
+        bridge = asyncio.create_task(
+            _run_approval_bridge(
+                registry,
+                op_id,
+                approval_queue=None,
+                begin_remediate_queue=begin_queue,
+                escalate_ai_queue=None,
+            )
+        )
+        try:
+            await asyncio.sleep(0)
+            registry.set_findings(op_id, [{"rule_id": "L001", "message": "a"}])
+            op = registry.get(op_id)
+            assert op is not None
+            fut = op.begin_remediate_future
+            assert fut is not None
+            fut.set_result(None)
+            for _ in range(20):
+                if not begin_queue.empty():
+                    break
+                await asyncio.sleep(0)
+            assert not begin_queue.empty()
+            assert op.begin_remediate_future is None
+            await begin_queue.next_answer(1.0, "BeginRemediate test", "auto")
+        finally:
+            bridge.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await bridge
 
     asyncio.run(_run())

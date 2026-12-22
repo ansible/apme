@@ -987,6 +987,35 @@ def _apply_scan_rule_configs(
     return violations
 
 
+@dataclass(frozen=True)
+class ScanOutcome:
+    """Typed result of an engine scan pipeline run.
+
+    Attributes:
+        violations: Processed violation dictionaries from all validators.
+        diagnostics: Aggregated scan diagnostics, when collected.
+        session_id: Resolved session identifier used for the venv.
+        validator_logs: Progress log batches emitted by validators.
+        hierarchy_payload: OPA hierarchy payload, when produced.
+        venv: Session venv used by this scan.
+        requirements_files: Requirements file paths discovered in the project.
+        specified_fqcns: Collection FQCNs explicitly requested or discovered.
+        learned_fqcns: Collection FQCNs referenced by the parsed hierarchy.
+        content_graph: Parsed ContentGraph, when available.
+    """
+
+    violations: list[ViolationDict]
+    diagnostics: ScanDiagnostics | None
+    session_id: str
+    validator_logs: list[list[ProgressUpdate]]
+    hierarchy_payload: Mapping[str, object] | None
+    venv: VenvSession | None
+    requirements_files: list[str]
+    specified_fqcns: set[str]
+    learned_fqcns: set[str]
+    content_graph: ContentGraph | None
+
+
 async def execute_scan(
     get_venv_manager: Callable[[], VenvSessionManager],
     activate_galaxy_proxy_config: Callable[[Path | None], AbstractAsyncContextManager[None]],
@@ -1006,18 +1035,7 @@ async def execute_scan(
     rule_configs: list[object] | None = None,
     rule_configs_complete: bool = False,
     skip_validators: frozenset[str] = frozenset(),
-) -> tuple[
-    list[ViolationDict],
-    ScanDiagnostics | None,
-    str,
-    list[list[ProgressUpdate]],
-    Mapping[str, object] | None,
-    VenvSession | None,
-    list[str],
-    set[str],
-    set[str],
-    object | None,
-]:
+) -> ScanOutcome:
     """Load the project, prepare its session venv, and run the validators.
 
     Args:
@@ -1055,9 +1073,8 @@ async def execute_scan(
             could not be installed into the session venv.
 
     Returns:
-        Violations, diagnostics, session ID, validator logs, hierarchy payload,
-        venv, requirements paths, specified collections, discovered collections,
-        and the content graph.
+        Typed scan outcome carrying violations, diagnostics, session state,
+        validator logs, collections, and the content graph.
     """
     from apme_engine.daemon.git_dependencies import build_git_collection_wheels, install_git_dependencies
     from apme_engine.validators.ansible._venv import DEFAULT_VERSION
@@ -1300,15 +1317,15 @@ async def execute_scan(
         record_scan_diagnostics(diag, status="ok")
     except Exception:  # noqa: BLE001 — metrics must never break the scan pipeline
         logger.debug("Failed to record scan metrics", exc_info=True)
-    return (
-        violations,
-        diag,
-        sid,
-        validator_logs,
-        context_obj.hierarchy_payload,
-        venv_session,
-        requirements_found,
-        specified_fqcns,
-        learned_fqcns,
-        content_graph,
+    return ScanOutcome(
+        violations=violations,
+        diagnostics=diag,
+        session_id=sid,
+        validator_logs=validator_logs,
+        hierarchy_payload=context_obj.hierarchy_payload,
+        venv=venv_session,
+        requirements_files=requirements_found,
+        specified_fqcns=specified_fqcns,
+        learned_fqcns=learned_fqcns,
+        content_graph=content_graph if isinstance(content_graph, ContentGraph) else None,
     )

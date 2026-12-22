@@ -22,7 +22,6 @@ from apme_engine.graph.content_graph import (
     NodeIdentity,
     NodeScope,
     NodeType,
-    _patch_top_level_scalars,
 )
 from apme_engine.graph.rule_base import GraphRule
 from apme_engine.graph.rules.L045_inline_env_var_graph import InlineEnvVarGraphRule
@@ -34,6 +33,7 @@ from apme_engine.graph.rules.M026_invalid_inventory_variable_names_graph import 
     InvalidInventoryVariableNamesGraphRule,
 )
 from apme_engine.graph.scanner import graph_report_to_violations, scan
+from apme_engine.graph.yaml_sanitize import _patch_top_level_scalars
 from apme_engine.remediation.graph_engine import GraphRemediationEngine, splice_modifications
 from apme_engine.remediation.transforms import build_default_registry
 from apme_engine.remediation.transforms.L018_become import fix_become

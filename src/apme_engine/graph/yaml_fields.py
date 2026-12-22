@@ -4,16 +4,12 @@ from __future__ import annotations
 
 import copy
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, cast
-
-from apme_engine.graph.module_options import local_action_options, parse_file_module_options
-from apme_engine.graph.types import YAMLDict, YAMLValue
-
-if TYPE_CHECKING:
-    pass
+from typing import cast
 
 from apme_engine.graph.content_model import ContentNode as ContentNode
 from apme_engine.graph.content_model import NodeState as NodeState
+from apme_engine.graph.module_options import local_action_options, parse_file_module_options
+from apme_engine.graph.types import YAMLDict, YAMLValue
 from apme_engine.graph.yaml_sanitize import _BECOME_KEYS as _BECOME_KEYS
 from apme_engine.graph.yaml_sanitize import _MISSING_VALUE as _MISSING_VALUE
 from apme_engine.graph.yaml_sanitize import _TASK_META_KEYS as _TASK_META_KEYS

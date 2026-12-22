@@ -24,8 +24,27 @@ export {
   proposalsLookLikeAiGate,
   resolveProposalReviewGate,
   splitRuleIds,
+  type ProposalDiffFields,
   type ProposalReviewGate,
 } from './proposalTier';
+export {
+  REVIEW_DECISION_FILTER_ORDER,
+  countBy,
+  decisionFilterGroup,
+  effectiveDecision,
+  findingSeverity,
+  findingsPhrase,
+  nodeTypeFilterGroup,
+  presentNodeTypeOptions,
+  presentSeverityOptions,
+  severityFilterGroup,
+  toggleInFilterSet,
+  type FindingSeveritySource,
+  type ReviewDecisionFilter,
+  type ReviewDecisionValue,
+  type ReviewFilterGroup,
+  type ReviewFilterOption,
+} from './reviewFilters';
 export {
   filterByRuleKeepingNodeContext,
   matchesRuleFilters,

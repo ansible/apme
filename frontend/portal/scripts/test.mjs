@@ -52,6 +52,9 @@ try {
                   "/node_modules/(?!(@backstage|@ansible|@spotify|@backstage-community|lodash-es|nanoid|uuid|jose|@sindresorhus|@octokit|@mswjs|msw)/)",
               ],
         moduleNameMapper: {
+            // @apme/client source uses explicit .js ESM specifiers; Jest's
+            // resolver needs the extension stripped to find the .ts module.
+            "^((?:\\.{1,2}/).*)\\.js$": "$1",
             "^@apme/ui-workflow$": join(
                 root,
                 "frontend/packages/ui-workflow/src/index.ts",
@@ -59,6 +62,18 @@ try {
             "^@apme/ui-workflow/colors$": join(
                 root,
                 "frontend/packages/ui-workflow/src/shared/colors.ts",
+            ),
+            "^@apme/ui-workflow/severity$": join(
+                root,
+                "frontend/packages/ui-workflow/src/shared/severity.ts",
+            ),
+            "^@apme/ui-workflow/remediation$": join(
+                root,
+                "frontend/packages/ui-workflow/src/remediation/index.ts",
+            ),
+            "^@apme/client$": join(
+                root,
+                "frontend/packages/apme-client/src/index.ts",
             ),
             "^@apme/ui-workflow/graph$": join(
                 root,

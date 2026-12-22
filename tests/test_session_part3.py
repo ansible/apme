@@ -239,7 +239,7 @@ class TestSessionApprovalGatesPart2:
                         temp_dir=tmp_path,
                         max_passes=1,
                         progress_queue=asyncio.Queue(),
-                        progress_callback=lambda *args: None,
+                        progress_callback=lambda *args, **kwargs: None,
                         _heartbeat=_noop_heartbeat,
                         format_content=format_content,
                         format_diffs=[],

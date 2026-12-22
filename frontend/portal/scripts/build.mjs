@@ -83,6 +83,21 @@ try {
                         "frontend/packages/ui-workflow/dist/shared/colors",
                     ),
                 ],
+                "@apme/ui-workflow/severity": [
+                    join(
+                        root,
+                        "frontend/packages/ui-workflow/dist/shared/severity",
+                    ),
+                ],
+                "@apme/ui-workflow/remediation": [
+                    join(
+                        root,
+                        "frontend/packages/ui-workflow/dist/remediation/index",
+                    ),
+                ],
+                "@apme/client": [
+                    join(root, "frontend/packages/apme-client/dist/index.d.ts"),
+                ],
                 "@apme/ui-workflow/graph": [
                     join(
                         root,
@@ -106,6 +121,7 @@ try {
         include: [join(source, "src/**/*.ts"), join(source, "src/**/*.tsx")],
         exclude: [
             join(source, "src/**/*.test.*"),
+            join(source, "src/**/__tests__/**"),
             join(source, "src/**/setupTests.ts"),
         ],
     };
@@ -177,11 +193,49 @@ try {
         chunkNames: "frontend/chunks/[name]-[hash]",
         tsconfig: configPath,
     });
-    // Backend imports common severity helpers. Bundle their pure colors entry
-    // without introducing a runtime dependency on the frontend workflow package.
+    // Backend imports common helpers and AI provider normalization. Bundle the
+    // pure APME workspace packages rather than requiring them at runtime.
     const backendExternal = external.filter(
-        (name) => name !== "@apme/ui-workflow",
+        (name) => name !== "@apme/ui-workflow" && name !== "@apme/client",
     );
+    const workspaceRuntimeEntries = {
+        "@apme/client": join(
+            root,
+            "frontend/packages/apme-client/dist/index.js",
+        ),
+        "@apme/ui-workflow": join(
+            root,
+            "frontend/packages/ui-workflow/dist/index.js",
+        ),
+        "@apme/ui-workflow/colors": join(
+            root,
+            "frontend/packages/ui-workflow/dist/shared/colors.js",
+        ),
+        "@apme/ui-workflow/severity": join(
+            root,
+            "frontend/packages/ui-workflow/dist/shared/severity.js",
+        ),
+        "@apme/ui-workflow/remediation": join(
+            root,
+            "frontend/packages/ui-workflow/dist/remediation/index.js",
+        ),
+        "@apme/ui-workflow/graph": join(
+            root,
+            "frontend/packages/ui-workflow/dist/graph/index.js",
+        ),
+    };
+    const workspaceRuntimePlugin = {
+        name: "apme-workspace-runtime",
+        setup(builder) {
+            builder.onResolve(
+                { filter: /^@apme\/(?:client|ui-workflow)(?:\/.*)?$/ },
+                ({ path }) => {
+                    const runtimeEntry = workspaceRuntimeEntries[path];
+                    return runtimeEntry ? { path: runtimeEntry } : undefined;
+                },
+            );
+        },
+    };
     for (const entry of ["catalog", "scaffolder"]) {
         await build({
             entryPoints: [join(source, `src/${entry}/index.ts`)],
@@ -193,6 +247,7 @@ try {
             external: backendExternal,
             tsconfig: configPath,
             plugins: [
+                workspaceRuntimePlugin,
                 {
                     name: "apme-template",
                     setup(builder) {

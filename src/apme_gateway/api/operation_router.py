@@ -11,7 +11,6 @@ import asyncio
 import contextlib
 import json
 import logging
-import time
 import uuid
 from collections.abc import AsyncIterator, Sequence
 from typing import TYPE_CHECKING, Any
@@ -691,6 +690,22 @@ async def cancel_operation(project_id: str) -> dict[str, str]:
     return {"status": "cancelled"}
 
 
+def _complete_live_operation_for_submit(
+    state: OperationState | None,
+    *,
+    error: str | None = None,
+) -> None:
+    """Return a live operation to COMPLETED after a submit attempt.
+
+    Args:
+        state: Live operation state, if submitting a live activity.
+        error: Optional failure detail to retain on the operation.
+    """
+    if state is None:
+        return
+    get_operation_registry().transition(state.operation_id, OperationStatus.COMPLETED, error=error)
+
+
 @operation_router.post("/submit")  # type: ignore[untyped-decorator]
 async def submit_operation(
     project_id: str,
@@ -737,9 +752,7 @@ async def submit_operation(
     async with get_session() as db:
         scan = await q.get_scan(db, scan_id)
         if scan is None:
-            if state:
-                registry = get_operation_registry()
-                registry.transition(state.operation_id, OperationStatus.COMPLETED)
+            _complete_live_operation_for_submit(state)
             raise HTTPException(status_code=404, detail="Activity not found")
 
         if body.activity_id and scan.project_id != project_id:
@@ -764,20 +777,12 @@ async def submit_operation(
 
         project = await q.get_project(db, project_id)
         if project is None:
-            if state:
-                get_operation_registry().transition(
-                    state.operation_id,
-                    OperationStatus.COMPLETED,
-                )
+            _complete_live_operation_for_submit(state)
             raise HTTPException(status_code=404, detail="Project not found")
 
         patched = await q.get_patched_files(db, scan_id)
         if not patched:
-            if state:
-                get_operation_registry().transition(
-                    state.operation_id,
-                    OperationStatus.COMPLETED,
-                )
+            _complete_live_operation_for_submit(state)
             raise HTTPException(status_code=404, detail="No patched files found")
 
     if state:
@@ -789,20 +794,12 @@ async def submit_operation(
     inline_token = body.scm_token.strip() if body.scm_token else None
     token = select_usable_scm_token(inline_token, project.scm_token, cfg.scm_token)
     if not token:
-        if state:
-            get_operation_registry().transition(
-                state.operation_id,
-                OperationStatus.COMPLETED,
-            )
+        _complete_live_operation_for_submit(state)
         raise HTTPException(status_code=422, detail="No SCM token configured")
 
     provider_type = project.scm_provider or detect_provider(project.repo_url)
     if not provider_type:
-        if state:
-            get_operation_registry().transition(
-                state.operation_id,
-                OperationStatus.COMPLETED,
-            )
+        _complete_live_operation_for_submit(state)
         raise HTTPException(
             status_code=422,
             detail=f"Cannot detect SCM provider from URL: {project.repo_url}",
@@ -825,20 +822,12 @@ async def submit_operation(
         try:
             api_base = resolve(configured, project.repo_url)
         except ValueError as exc:
-            if state:
-                get_operation_registry().transition(
-                    state.operation_id,
-                    OperationStatus.COMPLETED,
-                )
+            _complete_live_operation_for_submit(state)
             raise HTTPException(status_code=422, detail=str(exc)) from exc
     try:
         provider = get_provider(provider_type, api_base_url=api_base)
     except ValueError as exc:
-        if state:
-            get_operation_registry().transition(
-                state.operation_id,
-                OperationStatus.COMPLETED,
-            )
+        _complete_live_operation_for_submit(state)
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     short_id = scan_id[:8]
@@ -897,12 +886,7 @@ async def submit_operation(
             type(exc).__name__,
             _safe_scm_error(exc),
         )
-        if state:
-            get_operation_registry().transition(
-                state.operation_id,
-                OperationStatus.COMPLETED,
-                error=_safe_scm_error(exc),
-            )
+        _complete_live_operation_for_submit(state, error=_safe_scm_error(exc))
         raise HTTPException(status_code=502, detail="SCM provider error") from exc
 
     try:
@@ -916,30 +900,17 @@ async def submit_operation(
             )
     except Exception:
         logger.exception("Failed to persist SCM publish metadata for scan %s", scan_id)
-        if state:
-            get_operation_registry().transition(
-                state.operation_id,
-                OperationStatus.COMPLETED,
-                error="Failed to persist SCM publish metadata",
-            )
+        _complete_live_operation_for_submit(state, error="Failed to persist SCM publish metadata")
         raise HTTPException(status_code=500, detail="Failed to persist SCM publish metadata") from None
     if not record.found:
-        if state:
-            get_operation_registry().transition(
-                state.operation_id,
-                OperationStatus.COMPLETED,
-                error="Activity not found",
-            )
+        _complete_live_operation_for_submit(state, error="Activity not found")
         raise HTTPException(status_code=404, detail="Activity not found")
     pr_url = record.pr_url
     if pr_url:
         if state:
             get_operation_registry().set_pr_url(state.operation_id, pr_url)
-    elif state:
-        get_operation_registry().transition(
-            state.operation_id,
-            OperationStatus.COMPLETED,
-        )
+    else:
+        _complete_live_operation_for_submit(state)
 
     return SubmitResponse(
         branch_name=branch_name,
@@ -1201,8 +1172,8 @@ async def finalize_operation_scan(
     The engine commits the scan via ``ReportFixCompleted`` asynchronously. If
     the gateway tries to insert ``scan_patches`` before that row exists, PostgreSQL
     raises a foreign-key error. Live proposal stubs may create an early Scan
-    row (ADR-062 Phase 2); poll until ``ReportFixCompleted`` has replaced the
-    placeholder session id (not ``op-*``) or timeout.
+    row (ADR-062 Phase 2); wait until ``ReportFixCompleted`` has replaced the
+    placeholder session id (not ``op-*``), then finalize all updates atomically.
 
     Args:
         project_id: Owning project UUID.
@@ -1217,37 +1188,39 @@ async def finalize_operation_scan(
     Raises:
         TimeoutError: When the reporting servicer never persisted the scan row.
     """
-    deadline = time.monotonic() + _SCAN_PERSIST_WAIT_S
+    from apme_gateway.db.persist_events import wait_for_scan_persisted  # noqa: PLC0415
 
-    while time.monotonic() < deadline:
+    deadline = asyncio.get_running_loop().time() + _SCAN_PERSIST_WAIT_S
+
+    while True:
+        ready = False
         async with get_session() as db:
             scan = await q.get_scan(db, scan_id)
             # Stub rows from ProposalsReady use session_id ``op-<scan>``;
             # ReportFixCompleted rewrites session_id to the real hash.
             if scan is not None and not str(scan.session_id or "").startswith("op-"):
-                if clone_commit:
-                    await q.update_project_commit(db, project_id, clone_commit)
-                await q.link_scan_to_project(
+                await q.finalize_operation_scan(
                     db,
-                    scan_id,
-                    project_id,
-                    trigger="ui",
+                    project_id=project_id,
+                    scan_id=scan_id,
                     scan_type=scan_type,
-                    source="gateway",
+                    clone_commit=clone_commit,
+                    captured_patches=captured_patches,
+                    ai_proposed_count=ai_proposed_count,
+                    ai_declined_count=ai_declined_count,
+                    ai_accepted_count=ai_accepted_count,
                 )
-                await q.update_ai_counts(
-                    db,
-                    scan_id,
-                    ai_proposed=ai_proposed_count,
-                    ai_declined=ai_declined_count,
-                    ai_accepted=ai_accepted_count,
-                )
-                if captured_patches and not scan.patches:
-                    await q.store_patches(db, scan_id, captured_patches)
-                await q.update_project_health(db, project_id)
-                return
+                ready = True
+        if ready:
+            return
 
-        await asyncio.sleep(_SCAN_PERSIST_POLL_S)
+        remaining = deadline - asyncio.get_running_loop().time()
+        if remaining <= 0:
+            break
+        try:
+            await wait_for_scan_persisted(scan_id, remaining)
+        except TimeoutError:
+            break
 
     raise TimeoutError(
         f"Scan {scan_id} was not persisted within {_SCAN_PERSIST_WAIT_S:.0f}s (ReportFixCompleted may have failed)"
@@ -1279,6 +1252,69 @@ def _operation_finding(violation: Violation) -> OperationFinding:
         "co_fixes": list(violation.co_fixes),
         "node_line_start": violation.node_line_start or None,
     }
+
+
+async def _run_approval_bridge(
+    registry: Any,
+    operation_id: str,
+    *,
+    approval_queue: OperatorAnswerQueue[list[str]] | None,
+    begin_remediate_queue: OperatorAnswerQueue[None] | None,
+    escalate_ai_queue: OperatorAnswerQueue[list[dict[str, object]]] | None,
+) -> None:
+    """Bridge registry futures to the driver's operator command queues.
+
+    Args:
+        registry: Operation registry owning the operation.
+        operation_id: Operation identifier to bridge.
+        approval_queue: Queue receiving operator approval decisions.
+        begin_remediate_queue: Queue receiving begin-remediate confirmations.
+        escalate_ai_queue: Queue receiving AI escalation target selections.
+    """
+    while True:
+        op = registry.get(operation_id)
+        if op is None or op.status in TERMINAL_STATUSES:
+            break
+        if (
+            op.status == OperationStatus.ASSESSED
+            and op.begin_remediate_future is not None
+            and begin_remediate_queue is not None
+        ):
+            try:
+                await op.begin_remediate_future
+            except asyncio.CancelledError:
+                break
+            # Re-check after wake — cancel may have raced the future.
+            op = registry.get(operation_id)
+            if op is None or op.status in TERMINAL_STATUSES:
+                break
+            await begin_remediate_queue.put(None)
+            op.begin_remediate_future = None
+        elif op.escalate_ai_future is not None and escalate_ai_queue is not None:
+            # Drain even if POST already moved status to APPLYING
+            # (race with the wait_changed branch below).
+            fut = op.escalate_ai_future
+            try:
+                if fut.done():
+                    if fut.cancelled():
+                        break
+                    targets = fut.result()
+                elif op.status == OperationStatus.AWAITING_AI_TRIAGE:
+                    targets = await fut
+                else:
+                    await op.wait_changed()
+                    continue
+                await escalate_ai_queue.put(targets)
+                op.escalate_ai_future = None
+            except asyncio.CancelledError:
+                break
+        elif op.status == OperationStatus.AWAITING_APPROVAL and op.approval_gate is not None:
+            try:
+                await _forward_approval_gate_result(op, approval_queue)
+            except asyncio.CancelledError:
+                break
+        else:
+            await op.wait_changed()
 
 
 async def _drive_operation(
@@ -1522,54 +1558,15 @@ async def _drive_operation(
             if enable_ai:
                 escalate_ai_queue = OperatorAnswerQueue()
 
-            async def _approval_bridge() -> None:
-                """Bridge registry futures to the driver's command queues."""
-                while True:
-                    op = registry.get(operation_id)
-                    if op is None or op.status in TERMINAL_STATUSES:
-                        break
-                    if (
-                        op.status == OperationStatus.ASSESSED
-                        and op.begin_remediate_future is not None
-                        and begin_remediate_queue is not None
-                    ):
-                        try:
-                            await op.begin_remediate_future
-                        except asyncio.CancelledError:
-                            break
-                        # Re-check after wake — cancel may have raced the future.
-                        op = registry.get(operation_id)
-                        if op is None or op.status in TERMINAL_STATUSES:
-                            break
-                        await begin_remediate_queue.put(None)
-                        op.begin_remediate_future = None
-                    elif op.escalate_ai_future is not None and escalate_ai_queue is not None:
-                        # Drain even if POST already moved status to APPLYING
-                        # (race with the sleep branch below).
-                        fut = op.escalate_ai_future
-                        try:
-                            if fut.done():
-                                if fut.cancelled():
-                                    break
-                                targets = fut.result()
-                            elif op.status == OperationStatus.AWAITING_AI_TRIAGE:
-                                targets = await fut
-                            else:
-                                await asyncio.sleep(0.1)
-                                continue
-                            await escalate_ai_queue.put(targets)
-                            op.escalate_ai_future = None
-                        except asyncio.CancelledError:
-                            break
-                    elif op.status == OperationStatus.AWAITING_APPROVAL and op.approval_gate is not None:
-                        try:
-                            await _forward_approval_gate_result(op, approval_queue)
-                        except asyncio.CancelledError:
-                            break
-                    else:
-                        await asyncio.sleep(0.1)
-
-            bridge_task = asyncio.create_task(_approval_bridge())
+            bridge_task = asyncio.create_task(
+                _run_approval_bridge(
+                    registry,
+                    operation_id,
+                    approval_queue=approval_queue,
+                    begin_remediate_queue=begin_remediate_queue,
+                    escalate_ai_queue=escalate_ai_queue,
+                )
+            )
 
         def _on_begin_timeout() -> None:
             """Mirror POST /begin-remediate when the begin wait auto-begins.

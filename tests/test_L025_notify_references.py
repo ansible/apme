@@ -642,7 +642,7 @@ async def test_engine_remediation_records_baseline_and_splices_notify(tmp_path: 
     handler = next(node for node in graph.nodes(NodeType.HANDLER) if node.name == "restart service")
     task = next(node for node in graph.nodes(NodeType.TASK) if node.name == "Install packages")
     registry = TransformRegistry()
-    registry.register("L025", node=fix_name_casing)
+    registry.register_context("L025", fix_name_casing)
 
     async def rescan(_graph: ContentGraph, _dirty: frozenset[str]) -> list[dict[str, object]]:
         return []
@@ -693,7 +693,7 @@ async def test_interactive_remediation_groups_rename_and_notify(tmp_path: Path) 
         graph = GraphBuilder({"root": {"definitions": definitions}}, {}).build()
         handler = next(node for node in graph.nodes(NodeType.HANDLER) if node.name == "restart service")
         registry = TransformRegistry()
-        registry.register("L025", node=fix_name_casing)
+        registry.register_context("L025", fix_name_casing)
 
         async def rescan(_graph: ContentGraph, _dirty: frozenset[str]) -> list[dict[str, object]]:
             return []
@@ -883,7 +883,7 @@ async def test_gate1_proposal_shows_coupled_notify_diff_and_path(tmp_path: Path)
     graph = GraphBuilder({"root": {"definitions": definitions}}, {}).build()
     handler = next(node for node in graph.nodes(NodeType.HANDLER) if node.name == "restart service")
     registry = TransformRegistry()
-    registry.register("L025", node=fix_name_casing)
+    registry.register_context("L025", fix_name_casing)
 
     async def rescan(_graph: ContentGraph, _dirty: frozenset[str]) -> list[dict[str, object]]:
         return []

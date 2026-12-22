@@ -436,18 +436,7 @@ class SessionProtocolMixin(EngineServicerState):
             )
             supplied_paths = {file.path for file in rel_files}
             rel_files.extend(file for file in formatted_files if file.path not in supplied_paths)
-            (
-                violations,
-                session_diag,
-                _,
-                validator_logs,
-                _hierarchy_payload,
-                venv_sess,
-                req_files,
-                specified_fqcns,
-                learned_fqcns,
-                graph_obj,
-            ) = await self._scan_pipeline(
+            outcome = await self._scan_pipeline(
                 temp_dir,
                 rel_files,
                 scan_id,
@@ -466,15 +455,16 @@ class SessionProtocolMixin(EngineServicerState):
             # First full-project pass owns the aggregate diagnostics surfaced on
             # SessionResult / FixCompletedEvent (issue #512); later convergence
             # passes only re-scan mutated files.
-            if session.scan_diagnostics is None and session_diag is not None:
-                session.scan_diagnostics = session_diag
+            if session.scan_diagnostics is None and outcome.diagnostics is not None:
+                session.scan_diagnostics = outcome.diagnostics
 
-            for batch in validator_logs:
+            for batch in outcome.validator_logs:
                 session.progress_logs.extend(batch)
 
-            if graph_obj is not None:
-                captured_graph[0] = graph_obj
+            if outcome.content_graph is not None:
+                captured_graph[0] = outcome.content_graph
 
+            venv_sess = outcome.venv
             if venv_sess is not None and not session.venv_path:
                 session.venv_path = str(venv_sess.venv_root)
 
@@ -486,12 +476,12 @@ class SessionProtocolMixin(EngineServicerState):
                         venv_sess.ansible_version,
                         _classify_collections(
                             list_installed_collections(venv_sess.venv_root),
-                            specified_fqcns,
-                            learned_fqcns,
+                            outcome.specified_fqcns,
+                            outcome.learned_fqcns,
                         ),
                         list_installed_packages(venv_sess.venv_root),
                         get_dependency_tree(venv_sess.venv_root),
-                        req_files,
+                        outcome.requirements_files,
                         list_collection_repositories(venv_sess.venv_root),
                     ),
                 )
@@ -502,7 +492,7 @@ class SessionProtocolMixin(EngineServicerState):
                 session.dependency_tree = tree
                 session.requirements_files = reqs
 
-            return violations  # type: ignore[no-any-return]
+            return outcome.violations
 
         return async_scan_fn
 

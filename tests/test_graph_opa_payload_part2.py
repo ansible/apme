@@ -328,7 +328,14 @@ def test_annotations_and_locations_share_aggregate_work_budget(mode: str, limit:
         detail: Annotation value converted through a nested helper.
     """
     from apme_engine.engine import graph_opa_payload
-    from apme_engine.engine.models import Annotation, Arguments, Location, RiskAnnotation
+    from apme_engine.engine.models import (
+        Arguments,
+        Location,
+    )
+    from apme_engine.engine.risk_models import (
+        Annotation,
+        RiskAnnotation,
+    )
 
     graph = ContentGraph()
     root = _defaults_node(graph, "site.yml", NodeType.PLAYBOOK)

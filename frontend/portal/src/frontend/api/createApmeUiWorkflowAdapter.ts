@@ -14,41 +14,8 @@
  * limitations under the License.
  */
 
-import type { DiscoveryApi, FetchApi } from "@backstage/core-plugin-api";
-import {
-  createDefaultApmeApiAdapter,
-  type ApmeApiAdapter,
+export {
+  createApmeUiWorkflowAdapter,
+  type ApmeWorkflowDiscoveryApi,
+  type ApmeWorkflowFetchApi,
 } from "@apme/ui-workflow";
-
-/**
- * Adapter for `@apme/ui-workflow` that talks to the catalog APME proxy
- * (`…/api/catalog/apme` → Gateway), not the Gateway origin directly.
- *
- * Uses the absolute discovery URL (same as {@link ApmeApiClient}). In
- * `yarn start` / `make react`, the FE origin (:3001) does not proxy `/api/*`
- * — relative `/api/catalog/...` returns the SPA HTML shell, so model list
- * and operation calls silently fail JSON parse.
- */
-function resolveWorkflowOrigin(apiBase: string, catalogBase: string): string {
-  if (apiBase.startsWith("http")) {
-    return new URL(apiBase).origin;
-  }
-  if (typeof window !== "undefined") {
-    return window.location.origin;
-  }
-  return catalogBase;
-}
-
-export async function createApmeUiWorkflowAdapter(options: {
-  discoveryApi: DiscoveryApi;
-  fetchApi: FetchApi;
-}): Promise<ApmeApiAdapter> {
-  const catalogBase = await options.discoveryApi.getBaseUrl("catalog");
-  const apiBase = `${catalogBase.replace(/\/$/, "")}/apme`;
-  return createDefaultApmeApiAdapter({
-    apiBase,
-    fetch: options.fetchApi.fetch.bind(options.fetchApi),
-    // Prefer backend origin for absolute SSE URLs when apiBase is absolute.
-    origin: resolveWorkflowOrigin(apiBase, catalogBase),
-  });
-}

@@ -20,7 +20,7 @@ from sqlalchemy import delete as sa_delete
 from sqlalchemy import select as sa_select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from apme.v1 import common_pb2, reporting_pb2, reporting_pb2_grpc
+from apme.v1 import common_pb2, engine_pb2, reporting_pb2, reporting_pb2_grpc
 from apme_engine.graph.audit_metadata import AI_TRIAGE_SKIPPED, build_audit_metadata_blob
 from apme_engine.graph.severity import severity_from_proto, severity_to_label
 from apme_gateway.db import get_session
@@ -59,7 +59,7 @@ MAX_STREAM_CHUNKS = 4096
 MAX_STREAM_CHUNK_BYTES = 50 * 1024 * 1024
 
 
-def _diagnostics_to_json(diag: object) -> str | None:
+def _diagnostics_to_json(diag: engine_pb2.ScanDiagnostics) -> str | None:
     """Serialise ScanDiagnostics to a JSON string for storage.
 
     Args:
@@ -72,14 +72,14 @@ def _diagnostics_to_json(diag: object) -> str | None:
         return None
     return json.dumps(
         {
-            "engine_parse_ms": diag.engine_parse_ms,  # type: ignore[attr-defined]
-            "engine_annotate_ms": diag.engine_annotate_ms,  # type: ignore[attr-defined]
-            "engine_total_ms": diag.engine_total_ms,  # type: ignore[attr-defined]
-            "files_scanned": diag.files_scanned,  # type: ignore[attr-defined]
-            "graph_nodes_built": diag.graph_nodes_built,  # type: ignore[attr-defined]
-            "total_violations": diag.total_violations,  # type: ignore[attr-defined]
-            "fan_out_ms": diag.fan_out_ms,  # type: ignore[attr-defined]
-            "total_ms": diag.total_ms,  # type: ignore[attr-defined]
+            "engine_parse_ms": diag.engine_parse_ms,
+            "engine_annotate_ms": diag.engine_annotate_ms,
+            "engine_total_ms": diag.engine_total_ms,
+            "files_scanned": diag.files_scanned,
+            "graph_nodes_built": diag.graph_nodes_built,
+            "total_violations": diag.total_violations,
+            "fan_out_ms": diag.fan_out_ms,
+            "total_ms": diag.total_ms,
         }
     )
 
@@ -320,6 +320,9 @@ class ReportingServicer(reporting_pb2_grpc.ReportingServicer):
                 _add_manifest(db, request.scan_id, request.manifest)
                 _add_graph(db, request.scan_id, request.content_graph_json)
                 await db.commit()
+            from apme_gateway.db.persist_events import mark_scan_persisted  # noqa: PLC0415
+
+            mark_scan_persisted(request.scan_id)
         except Exception:
             logger.exception("Failed to persist remediate event %s", request.scan_id)
             await context.abort(grpc.StatusCode.INTERNAL, "Persistence failure")
@@ -376,7 +379,7 @@ class ReportingServicer(reporting_pb2_grpc.ReportingServicer):
 
 async def _reconcile_rules(
     db: AsyncSession,
-    incoming: Sequence[object],
+    incoming: Sequence[reporting_pb2.RuleDefinition],
 ) -> tuple[int, int, int]:
     """Full reconciliation: add new, remove absent, update changed.
 
@@ -388,7 +391,7 @@ async def _reconcile_rules(
         Tuple of (added, removed, unchanged) counts.
     """
     now = _now_iso()
-    incoming_map: dict[str, object] = {r.rule_id: r for r in incoming}  # type: ignore[attr-defined]
+    incoming_map: dict[str, reporting_pb2.RuleDefinition] = {r.rule_id: r for r in incoming}
 
     result = await db.execute(sa_select(Rule))
     existing_rules = {r.rule_id: r for r in result.scalars().all()}
@@ -401,14 +404,14 @@ async def _reconcile_rules(
         rd = incoming_map[rule_id]
         db.add(
             Rule(
-                rule_id=rd.rule_id,  # type: ignore[attr-defined]
-                default_severity=rd.default_severity,  # type: ignore[attr-defined]
-                category=rd.category,  # type: ignore[attr-defined]
-                source=rd.source,  # type: ignore[attr-defined]
-                description=rd.description,  # type: ignore[attr-defined]
-                scope=rd.scope,  # type: ignore[attr-defined]
-                enabled=rd.enabled,  # type: ignore[attr-defined]
-                ansible_core_version=rd.ansible_core_version,  # type: ignore[attr-defined]
+                rule_id=rd.rule_id,
+                default_severity=rd.default_severity,
+                category=rd.category,
+                source=rd.source,
+                description=rd.description,
+                scope=rd.scope,
+                enabled=rd.enabled,
+                ansible_core_version=rd.ansible_core_version,
                 registered_at=now,
             )
         )
@@ -424,13 +427,13 @@ async def _reconcile_rules(
     for rule_id in incoming_ids & existing_ids:
         rd = incoming_map[rule_id]
         existing = existing_rules[rule_id]
-        existing.default_severity = rd.default_severity  # type: ignore[attr-defined]
-        existing.category = rd.category  # type: ignore[attr-defined]
-        existing.source = rd.source  # type: ignore[attr-defined]
-        existing.description = rd.description  # type: ignore[attr-defined]
-        existing.scope = rd.scope  # type: ignore[attr-defined]
-        existing.enabled = rd.enabled  # type: ignore[attr-defined]
-        existing.ansible_core_version = rd.ansible_core_version  # type: ignore[attr-defined]
+        existing.default_severity = rd.default_severity
+        existing.category = rd.category
+        existing.source = rd.source
+        existing.description = rd.description
+        existing.scope = rd.scope
+        existing.enabled = rd.enabled
+        existing.ansible_core_version = rd.ansible_core_version
         existing.registered_at = now
         unchanged += 1
 
@@ -478,7 +481,7 @@ async def _upsert_session(db: AsyncSession, session_id: str, project_path: str) 
         existing.last_seen = now
 
 
-def _add_violations(db: AsyncSession, scan_id: str, violations: Sequence[object]) -> None:
+def _add_violations(db: AsyncSession, scan_id: str, violations: Sequence[common_pb2.Violation]) -> None:
     """Convert proto Violations to ORM rows and add to the session.
 
     Args:
@@ -490,33 +493,33 @@ def _add_violations(db: AsyncSession, scan_id: str, violations: Sequence[object]
         line_val: int | None = None
         oneof = v.WhichOneof("line_oneof")  # type: ignore[attr-defined]
         if oneof == "line":
-            line_val = v.line  # type: ignore[attr-defined]
+            line_val = v.line
         elif oneof == "line_range":
-            line_val = v.line_range.start  # type: ignore[attr-defined]
-        audit_blob = build_audit_metadata_blob(dict(v.metadata))  # type: ignore[attr-defined]
+            line_val = v.line_range.start
+        audit_blob = build_audit_metadata_blob(dict(v.metadata))
         db.add(
             Violation(
                 scan_id=scan_id,
-                rule_id=v.rule_id,  # type: ignore[attr-defined]
-                level=severity_to_label(severity_from_proto(v.severity)),  # type: ignore[attr-defined]
-                message=v.message,  # type: ignore[attr-defined]
-                file=v.file,  # type: ignore[attr-defined]
+                rule_id=v.rule_id,
+                level=severity_to_label(severity_from_proto(v.severity)),
+                message=v.message,
+                file=v.file,
                 line=line_val,
-                path=v.path,  # type: ignore[attr-defined]
-                remediation_class=v.remediation_class,  # type: ignore[attr-defined]
-                remediation_resolution=v.remediation_resolution,  # type: ignore[attr-defined]
-                scope=v.scope,  # type: ignore[attr-defined]
-                validator_source=v.source,  # type: ignore[attr-defined]
-                original_yaml=v.original_yaml,  # type: ignore[attr-defined]
-                fixed_yaml=v.fixed_yaml,  # type: ignore[attr-defined]
-                co_fixes=",".join(v.co_fixes),  # type: ignore[attr-defined]
-                node_line_start=v.node_line_start,  # type: ignore[attr-defined]
-                node_type=getattr(v, "node_type", "") or "",
-                ai_reason=v.metadata.get("ai_reason", ""),  # type: ignore[attr-defined]
-                ai_suggestion=v.metadata.get("ai_suggestion", ""),  # type: ignore[attr-defined]
+                path=v.path,
+                remediation_class=v.remediation_class,
+                remediation_resolution=v.remediation_resolution,
+                scope=v.scope,
+                validator_source=v.source,
+                original_yaml=v.original_yaml,
+                fixed_yaml=v.fixed_yaml,
+                co_fixes=",".join(v.co_fixes),
+                node_line_start=v.node_line_start,
+                node_type=v.node_type,
+                ai_reason=v.metadata.get("ai_reason", ""),
+                ai_suggestion=v.metadata.get("ai_suggestion", ""),
                 review_status=(
                     REVIEW_AI_DECLINED
-                    if v.metadata.get(AI_TRIAGE_SKIPPED) == "true"  # type: ignore[attr-defined]
+                    if v.metadata.get(AI_TRIAGE_SKIPPED) == "true"
                     and v.remediation_resolution == common_pb2.REMEDIATION_RESOLUTION_USER_REJECTED  # type: ignore[attr-defined]
                     else None
                 ),
@@ -529,7 +532,7 @@ async def _persist_grouped_proposals(
     db: AsyncSession,
     *,
     scan_id: str,
-    outcomes: Sequence[object],
+    outcomes: Sequence[reporting_pb2.ProposalOutcome],
 ) -> None:
     """Build ADR-062 working-set proposals from persisted violations.
 
@@ -552,27 +555,27 @@ async def _persist_grouped_proposals(
     if not merged and outcomes:
         fallback: list[GroupedProposal] = []
         for raw in outcomes:
-            status = str(getattr(raw, "status", "") or "pending")
+            status = str(raw.status or "pending")
             if status == "rejected":
                 status = "declined"
-            tier = int(getattr(raw, "tier", 0) or 0)
+            tier = int(raw.tier or 0)
             source = "ai" if tier >= 2 else "outcome"
             gate = "ai" if tier >= 2 else ""
-            rule_id = str(getattr(raw, "rule_id", "") or "")
+            rule_id = str(raw.rule_id or "")
             fallback.append(
                 GroupedProposal(
-                    proposal_id=str(getattr(raw, "proposal_id", "") or ""),
+                    proposal_id=str(raw.proposal_id or ""),
                     rule_id=rule_id,
                     rule_ids=(rule_id,) if rule_id else (),
                     violation_ids=(),
-                    file=str(getattr(raw, "file", "") or ""),
+                    file=str(raw.file or ""),
                     path="",
                     line_start=0,
                     tier=tier,
                     source=source,
                     gate=gate,
                     status=status,
-                    confidence=float(getattr(raw, "confidence", 0.0) or 0.0),
+                    confidence=float(raw.confidence or 0.0),
                     coupled=False,
                 )
             )
@@ -608,7 +611,7 @@ async def _persist_grouped_proposals(
             if violation is None or violation.review_status is not None:
                 continue
             if stamp_rules:
-                v_rule = str(getattr(violation, "rule_id", "") or "")
+                v_rule = str(violation.rule_id or "")
                 if v_rule not in stamp_rules:
                     continue
             if not violation_accepts_review_status(prop.source, violation, decision=prop.status):
@@ -616,7 +619,7 @@ async def _persist_grouped_proposals(
             violation.review_status = review
 
 
-def _add_logs(db: AsyncSession, scan_id: str, logs: Sequence[object]) -> None:
+def _add_logs(db: AsyncSession, scan_id: str, logs: Sequence[common_pb2.ProgressUpdate]) -> None:
     """Convert proto ProgressUpdate to ORM rows.
 
     Args:
@@ -628,15 +631,15 @@ def _add_logs(db: AsyncSession, scan_id: str, logs: Sequence[object]) -> None:
         db.add(
             ScanLog(
                 scan_id=scan_id,
-                message=entry.message,  # type: ignore[attr-defined]
-                phase=entry.phase,  # type: ignore[attr-defined]
-                progress=entry.progress,  # type: ignore[attr-defined]
-                level=entry.level,  # type: ignore[attr-defined]
+                message=entry.message,
+                phase=entry.phase,
+                progress=entry.progress,
+                level=entry.level,
             )
         )
 
 
-def _add_patches(db: AsyncSession, scan_id: str, patches: Sequence[object]) -> None:
+def _add_patches(db: AsyncSession, scan_id: str, patches: Sequence[engine_pb2.FilePatch]) -> None:
     """Convert proto FilePatch messages to ORM rows.
 
     Also stores full patched file content in ``patched_files`` for async
@@ -648,27 +651,27 @@ def _add_patches(db: AsyncSession, scan_id: str, patches: Sequence[object]) -> N
         patches: Proto FilePatch messages.
     """
     for p in patches:
-        diff = p.diff  # type: ignore[attr-defined]
+        diff = p.diff
         if diff:
             db.add(
                 ScanPatch(
                     scan_id=scan_id,
-                    file=p.path,  # type: ignore[attr-defined]
+                    file=p.path,
                     diff=diff,
                 )
             )
-        patched_bytes: bytes = p.patched  # type: ignore[attr-defined]
+        patched_bytes: bytes = p.patched
         if patched_bytes:
             db.add(
                 PatchedFile(
                     scan_id=scan_id,
-                    path=p.path,  # type: ignore[attr-defined]
+                    path=p.path,
                     content=patched_bytes,
                 )
             )
 
 
-def _add_manifest(db: AsyncSession, scan_id: str, manifest: object) -> None:
+def _add_manifest(db: AsyncSession, scan_id: str, manifest: common_pb2.ProjectManifest) -> None:
     """Persist ProjectManifest data from a scan event (ADR-040).
 
     Args:
@@ -676,20 +679,20 @@ def _add_manifest(db: AsyncSession, scan_id: str, manifest: object) -> None:
         scan_id: Owning scan UUID.
         manifest: Proto ProjectManifest message (may be empty).
     """
-    if manifest.ByteSize() == 0:  # type: ignore[attr-defined]
+    if manifest.ByteSize() == 0:
         return
 
-    requirements = list(manifest.requirements_files)  # type: ignore[attr-defined]
+    requirements = list(manifest.requirements_files)
     db.add(
         ScanManifest(
             scan_id=scan_id,
-            ansible_core_version=manifest.ansible_core_version,  # type: ignore[attr-defined]
+            ansible_core_version=manifest.ansible_core_version,
             requirements_files_json=json.dumps(requirements),
-            dependency_tree=manifest.dependency_tree,  # type: ignore[attr-defined]
+            dependency_tree=manifest.dependency_tree,
         )
     )
     seen_fqcns: set[str] = set()
-    for c in manifest.collections:  # type: ignore[attr-defined]
+    for c in manifest.collections:
         if c.fqcn in seen_fqcns:
             logger.debug("Skipping duplicate collection FQCN '%s' for scan '%s'", c.fqcn, scan_id)
             continue
@@ -706,7 +709,7 @@ def _add_manifest(db: AsyncSession, scan_id: str, manifest: object) -> None:
             )
         )
     seen_pkg_names: set[str] = set()
-    for p in manifest.python_packages:  # type: ignore[attr-defined]
+    for p in manifest.python_packages:
         if p.name in seen_pkg_names:
             logger.debug("Skipping duplicate python package '%s' for scan '%s'", p.name, scan_id)
             continue

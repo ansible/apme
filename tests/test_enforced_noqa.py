@@ -160,7 +160,7 @@ async def test_scan_pipeline_opa_noqa_respects_enforcement(
             rule_configs=[RuleConfig(rule_id="L068", enabled=True, enforced=enforced)],
         )
 
-    violations = outcome[0]
+    violations = outcome.violations
     assert len(violations) == expected
     if expected:
         assert violations[0]["rule_id"] == "L068"

@@ -83,4 +83,3 @@ export type {
 } from "./portalGalaxyServers";
 // FRONTEND-ONLY — import by path, NOT from this index:
 //   import { apmeApiRef } from '../api/ApmeApi'
-//   import { useApmeEnabled } from '../hooks/useApmeEnabled'

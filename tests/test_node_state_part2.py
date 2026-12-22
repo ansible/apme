@@ -10,11 +10,15 @@ from apme_engine.graph.content_graph import (
     ContentNode,
     NodeIdentity,
     NodeType,
+)
+from apme_engine.graph.content_model import (
     _detect_indent,
-    _node_from_dict,
-    _node_to_dict,
     _reindent,
     _violation_key,
+)
+from apme_engine.graph.node_codec import (
+    _node_from_dict,
+    _node_to_dict,
 )
 
 _TASK_YAML = """\

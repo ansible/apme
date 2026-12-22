@@ -35,44 +35,44 @@ def build_default_registry() -> TransformRegistry:
     reg = TransformRegistry()
 
     # Node transforms (CommentedMap task, used via ContentGraph.apply_transform)
-    reg.register("L007", node=fix_shell_to_command)
-    reg.register("L008", node=fix_local_action)
-    reg.register("L009", node=fix_empty_string)
-    reg.register("L010", node=fix_ignore_errors)
-    reg.register("L011", node=fix_literal_bool)
-    reg.register("L012", node=fix_latest)
-    reg.register("L013", node=fix_changed_when)
-    reg.register("L015", node=fix_jinja_when)
-    reg.register("L018", node=fix_become)
-    reg.register("L021", node=fix_missing_mode)
-    reg.register("L022", node=fix_pipefail)
-    reg.register("L025", node=fix_name_casing)
-    reg.register("L043", node=fix_bare_vars)
-    reg.register("L046", node=fix_free_form)
-    reg.register("L047", node=fix_no_log)
+    reg.register_node("L007", fix_shell_to_command)
+    reg.register_node("L008", fix_local_action)
+    reg.register_node("L009", fix_empty_string)
+    reg.register_node("L010", fix_ignore_errors)
+    reg.register_node("L011", fix_literal_bool)
+    reg.register_node("L012", fix_latest)
+    reg.register_node("L013", fix_changed_when)
+    reg.register_node("L015", fix_jinja_when)
+    reg.register_node("L018", fix_become)
+    reg.register_node("L021", fix_missing_mode)
+    reg.register_node("L022", fix_pipefail)
+    reg.register_context("L025", fix_name_casing)
+    reg.register_node("L043", fix_bare_vars)
+    reg.register_node("L046", fix_free_form)
+    reg.register_node("L047", fix_no_log)
 
-    reg.register("L020", node=fix_octal_mode)
+    reg.register_node("L020", fix_octal_mode)
 
-    reg.register("L084", node=fix_subtask_prefix)
+    reg.register_node("L084", fix_subtask_prefix)
 
     # Ansible validator findings carry the canonical rewrite target.
-    reg.register("M001", node=fix_fqcn)
-    reg.register("M002", node=fix_fqcn)
-    reg.register("M003", node=fix_fqcn)
-    reg.register("M004", node=fix_fqcn)
+    reg.register_node("M001", fix_fqcn)
+    reg.register_node("M002", fix_fqcn)
+    reg.register_node("M003", fix_fqcn)
+    reg.register_node("M004", fix_fqcn)
 
     # Keep L002 for backward compatibility with older scan results.
-    reg.register("L002", node=fix_fqcn)
+    reg.register_node("L002", fix_fqcn)
 
     # L005 includes the resolved FQCN from the engine hierarchy.
-    reg.register("L005", node=fix_fqcn)
+    reg.register_node("L005", fix_fqcn)
     # L026 is deterministic when its finding has a canonical resolved target.
     # Unresolved short names are held for manual review rather than sent to AI.
-    reg.register("L026", node=fix_fqcn)
+    reg.register_node("L026", fix_fqcn)
 
     # Migration rules
-    reg.register("M006", node=fix_become_unreachable)
-    reg.register("M008", node=fix_bare_include)
-    reg.register("M009", node=fix_with_to_loop)
+    reg.register_node("M006", fix_become_unreachable)
+    reg.register_node("M008", fix_bare_include)
+    reg.register_node("M009", fix_with_to_loop)
 
     return reg

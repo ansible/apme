@@ -22,6 +22,11 @@ export {
 } from './api/apmeApiAdapter';
 
 export { parseSseChunk, readSseStream, type SseEvent } from './api/sseFetch';
+export {
+  createApmeUiWorkflowAdapter,
+  type ApmeWorkflowDiscoveryApi,
+  type ApmeWorkflowFetchApi,
+} from './api/createApmeUiWorkflowAdapter';
 
 export { listAiModels, type AiModelInfo } from './api/listAiModels';
 

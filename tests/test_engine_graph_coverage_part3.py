@@ -12,15 +12,17 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from apme_engine.engine.models import (
-    Annotation,
     Arguments,
     Load,
     LoadType,
     Location,
     Playbook,
-    RiskAnnotation,
     YAMLDict,
     YAMLValue,
+)
+from apme_engine.engine.risk_models import (
+    Annotation,
+    RiskAnnotation,
 )
 
 

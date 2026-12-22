@@ -7,9 +7,6 @@ from typing import TYPE_CHECKING, cast
 
 import networkx as nx  # type: ignore[import-untyped]
 
-if TYPE_CHECKING:
-    pass
-
 from apme_engine.graph.content_model import _POSITIONAL_EDGE_VALUES as _POSITIONAL_EDGE_VALUES
 from apme_engine.graph.content_model import ContentNode as ContentNode
 from apme_engine.graph.content_model import EdgeType as EdgeType

@@ -18,7 +18,6 @@ from apme.v1.common_pb2 import (
     File,
     HealthRequest,
     HealthResponse,
-    ProgressUpdate,
     ServiceHealth,
 )
 from apme.v1.engine_pb2 import (
@@ -37,18 +36,18 @@ from apme_engine.daemon import engine_health, engine_upload
 from apme_engine.daemon.engine_scan import (
     REQUIRED_VALIDATORS,
     VALIDATOR_ENV_VARS,
+    ScanOutcome,
     execute_scan,
 )
 from apme_engine.daemon.engine_server_helpers import _FormatBatchResult as _FormatBatchResult
 from apme_engine.daemon.engine_server_helpers import logger as logger
 from apme_engine.daemon.engine_server_state import EngineServicerState
+from apme_engine.daemon.rule_config_audit import validate_rule_configs
 from apme_engine.daemon.session import (
     SessionStore,
 )
-from apme_engine.engine.models import ViolationDict
 from apme_engine.log_bridge import attach_collector
 from apme_engine.venv_manager.session import (
-    VenvSession,
     VenvSessionManager,
 )
 
@@ -127,18 +126,7 @@ class EngineCoreMixin(EngineServicerState):
         rule_configs: list[object] | None = None,
         rule_configs_complete: bool = False,
         skip_validators: frozenset[str] = frozenset(),
-    ) -> tuple[
-        list[ViolationDict],
-        ScanDiagnostics | None,
-        str,
-        list[list[ProgressUpdate]],
-        Mapping[str, object] | None,
-        VenvSession | None,
-        list[str],
-        set[str],
-        set[str],
-        object | None,
-    ]:
+    ) -> ScanOutcome:
         """Core scan pipeline: engine → collection discovery → venv → validators.
 
         Reused by FixSession (as scan_fn for remediation).
@@ -188,20 +176,15 @@ class EngineCoreMixin(EngineServicerState):
                 recorded as ``status=error`` metrics before re-raise.
 
         Returns:
-            Tuple of (violations, ScanDiagnostics or None, resolved session_id,
-            merged pipeline logs, hierarchy_payload Mapping or None,
-            VenvSession or None, requirements file paths found,
-            specified collection FQCNs, learned collection FQCNs,
-            ContentGraph or None).
+            Typed scan outcome carrying violations, diagnostics, session state,
+            validator logs, collections, and the content graph.
         """
-        from apme_engine.daemon.engine_server import _validate_rule_configs
-
         scan_t0 = time.monotonic()
         try:
             return await execute_scan(
                 self._get_venv_manager,
                 self._activate_galaxy_proxy_config,
-                _validate_rule_configs,
+                validate_rule_configs,
                 temp_dir,
                 files,
                 scan_id,
@@ -307,6 +290,7 @@ class EngineCoreMixin(EngineServicerState):
                 same admission policy as FixSession uploads.
         """  # noqa: DOC502 -- the raise lives in _normalize_upload_path
         all_files: list[File] = []
+        files_by_path: dict[str, File] = {}
         total_bytes = 0
         max_files = engine_upload._SESSION_MAX_UPLOAD_FILES
         max_bytes = engine_upload._SESSION_MAX_UPLOAD_BYTES
@@ -332,16 +316,14 @@ class EngineCoreMixin(EngineServicerState):
                 normalized_path = engine_upload._normalize_upload_path(f.path)  # type: ignore[attr-defined]
                 staged[normalized_path] = File(path=normalized_path, content=f.content)  # type: ignore[attr-defined]
             for normalized in staged.values():
-                existing = next(
-                    (i for i, ef in enumerate(all_files) if ef.path == normalized.path),
-                    None,
-                )
+                existing = files_by_path.get(normalized.path)
                 if existing is None:
                     all_files.append(normalized)
                     total_bytes += len(normalized.content)
                 else:
-                    total_bytes += len(normalized.content) - len(all_files[existing].content)
-                    all_files[existing] = normalized
+                    total_bytes += len(normalized.content) - len(existing.content)
+                    all_files[all_files.index(existing)] = normalized
+                files_by_path[normalized.path] = normalized
                 if len(all_files) > max_files:
                     raise ValueError(f"Upload file limit exceeded: {len(all_files)} files (max {max_files})")
                 if total_bytes > max_bytes:

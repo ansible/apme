@@ -246,6 +246,7 @@ class OperationRegistry:
         self._terminal_times.pop(operation_id, None)
         if self._by_project.get(op.project_id) == operation_id:
             del self._by_project[op.project_id]
+        op.notify_changed()
         for q in op.sse_subscribers:
             with contextlib.suppress(asyncio.QueueFull):
                 q.put_nowait({"_close": True})
@@ -257,26 +258,34 @@ class OperationRegistry:
         self,
         operation_id: str,
         new_status: OperationStatus,
-        **extra: Any,
+        *,
+        error: str | None = None,
+        error_code: str | None = None,
     ) -> None:
         """Move an operation to a new status and broadcast the change.
-
-        Extra keyword arguments are set on the ``OperationState`` (e.g.
-        ``error="some message"``).
 
         Args:
             operation_id: The operation to transition.
             new_status: Target status.
-            **extra: Additional attributes to set on the state.
+            error: Optional failure message stored on the state.
+            error_code: Optional machine-readable failure code.
         """
         op = self._ops.get(operation_id)
         if op is None:
             return
         old_status = op.status
         op.status = new_status
-        for k, v in extra.items():
-            if hasattr(op, k):
-                setattr(op, k, v)
+        op.notify_changed()
+        payload: dict[str, Any] = {
+            "status": new_status.value,
+            "previous": old_status.value,
+        }
+        if error is not None:
+            op.error = error
+            payload["error"] = error
+        if error_code is not None:
+            op.error_code = error_code
+            payload["error_code"] = error_code
         if new_status in TERMINAL_STATUSES:
             self._terminal_times[operation_id] = time.monotonic()
         logger.info(
@@ -286,12 +295,6 @@ class OperationRegistry:
             new_status.value,
             op.project_id[:12],
         )
-        payload: dict[str, Any] = {
-            "status": new_status.value,
-            "previous": old_status.value,
-        }
-        if extra:
-            payload.update(extra)
         self._broadcast(op, SSEEventType.STATUS_CHANGED, payload)
 
     def set_operation_budget(self, operation_id: str, budget_seconds: int) -> None:
@@ -305,6 +308,7 @@ class OperationRegistry:
         if op is None or budget_seconds <= 0:
             return
         op.operation_budget_seconds = budget_seconds
+        op.notify_changed()
         self._broadcast(
             op,
             SSEEventType.STATUS_CHANGED,
@@ -326,6 +330,7 @@ class OperationRegistry:
         if op is None:
             return
         op.progress.append(entry)
+        op.notify_changed()
         self._broadcast(
             op,
             SSEEventType.PROGRESS,
@@ -495,6 +500,7 @@ class OperationRegistry:
         if op is None:
             return
         op.result = result
+        op.notify_changed()
         self._broadcast(
             op,
             SSEEventType.RESULT,

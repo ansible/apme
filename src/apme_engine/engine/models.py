@@ -14,51 +14,25 @@ import jsonpickle
 from rapidfuzz.distance import Levenshtein
 from ruamel.yaml.scalarstring import DoubleQuotedScalarString
 
+# ADR-059: shared types live in apme_engine.graph.types. Re-exported here as
+# part of the legacy engine model API; third-party consumers still import many
+# of these names from this module.
+from apme_engine.graph.types import ExecutableType as ExecutableType
+from apme_engine.graph.types import RemediationClass as RemediationClass
+from apme_engine.graph.types import RemediationResolution as RemediationResolution
+from apme_engine.graph.types import RuleMetadata as RuleMetadata
+from apme_engine.graph.types import RuleScope as RuleScope
+from apme_engine.graph.types import RuleTag as RuleTag
+from apme_engine.graph.types import Severity as Severity
+from apme_engine.graph.types import ViolationDict as ViolationDict
+from apme_engine.graph.types import YAMLDict as YAMLDict
+from apme_engine.graph.types import YAMLList as YAMLList
+from apme_engine.graph.types import YAMLScalar as YAMLScalar
+from apme_engine.graph.types import YAMLValue as YAMLValue
 
-def _plain_table(headers: list[str], rows: list[list[str]]) -> str:
-    """Column-aligned plain text table (no ANSI, no external deps).
-
-    Args:
-        headers: Column header strings.
-        rows: Row data as lists of cell strings.
-
-    Returns:
-        Formatted multi-line table string.
-    """
-    num_cols = len(headers)
-    widths = [len(h) for h in headers]
-    for row in rows:
-        for i, cell in enumerate(row):
-            if i < num_cols:
-                widths[i] = max(widths[i], len(cell))
-    lines = ["  ".join(h.ljust(widths[i]) for i, h in enumerate(headers))]
-    lines.append("  ".join("-" * w for w in widths))
-    for row in rows:
-        cells = [(row[i] if i < len(row) else "").ljust(widths[i]) for i in range(num_cols)]
-        lines.append("  ".join(cells))
-    return "\n".join(lines)
-
-
-plain_table = _plain_table
-
-
-# ADR-059: Shared types now live in apme_engine.graph.types.
-# Re-exported here so all existing consumers continue to work.
-# Explicit ``as X`` form makes mypy treat these as public re-exports.
-from apme_engine.graph.types import RemediationClass as RemediationClass  # noqa: E402
-from apme_engine.graph.types import RemediationResolution as RemediationResolution  # noqa: E402
-from apme_engine.graph.types import RuleScope as RuleScope  # noqa: E402
-from apme_engine.graph.types import ViolationDict as ViolationDict  # noqa: E402
-from apme_engine.graph.types import YAMLDict as YAMLDict  # noqa: E402
-from apme_engine.graph.types import YAMLList as YAMLList  # noqa: E402
-from apme_engine.graph.types import YAMLScalar as YAMLScalar  # noqa: E402
-from apme_engine.graph.types import YAMLValue as YAMLValue  # noqa: E402
-
-from . import yaml as ariyaml  # noqa: E402
-from .finder import (  # noqa: E402
-    identify_lines_with_jsonpath,
-)
-from .keyutil import (  # noqa: E402
+from . import yaml as ariyaml
+from .finder import identify_lines_with_jsonpath
+from .keyutil import (
     set_call_object_key,
     set_collection_key,
     set_file_key,
@@ -69,10 +43,9 @@ from .keyutil import (  # noqa: E402
     set_task_key,
     set_taskfile_key,
 )
-from .utils import (  # noqa: E402
-    parse_bool,
-    recursive_copy_dict,
-)
+from .table_format import _plain_table as _plain_table
+from .table_format import plain_table as plain_table
+from .utils import parse_bool, recursive_copy_dict
 
 
 class PlaybookFormatError(Exception):
@@ -2519,41 +2492,3 @@ class Inventory(JSONSerializable):
     group_name: str = ""
     host_name: str = ""
     variables: YAMLDict = field(default_factory=dict)
-
-
-# ADR-059: Severity, RuleTag, RuleMetadata now live in apme_engine.graph.types.
-# Re-exported here so all existing consumers continue to work.
-from apme_engine.engine.metadata_models import ActionGroupMetadata as ActionGroupMetadata  # noqa: E402
-from apme_engine.engine.metadata_models import GalaxyArtifact as GalaxyArtifact  # noqa: E402
-from apme_engine.engine.metadata_models import ModuleMetadata as ModuleMetadata  # noqa: E402
-from apme_engine.engine.metadata_models import Repository as Repository  # noqa: E402
-from apme_engine.engine.metadata_models import RepositoryCall as RepositoryCall  # noqa: E402
-from apme_engine.engine.metadata_models import RoleMetadata as RoleMetadata  # noqa: E402
-from apme_engine.engine.metadata_models import TaskFileMetadata as TaskFileMetadata  # noqa: E402
-from apme_engine.engine.risk_models import Annotation as Annotation  # noqa: E402
-from apme_engine.engine.risk_models import AnnotationCondition as AnnotationCondition  # noqa: E402
-from apme_engine.engine.risk_models import AnnotationDetail as AnnotationDetail  # noqa: E402
-from apme_engine.engine.risk_models import AttributeCondition as AttributeCondition  # noqa: E402
-from apme_engine.engine.risk_models import CommandExecDetail as CommandExecDetail  # noqa: E402
-from apme_engine.engine.risk_models import DefaultRiskType as DefaultRiskType  # noqa: E402
-from apme_engine.engine.risk_models import FileChangeDetail as FileChangeDetail  # noqa: E402
-from apme_engine.engine.risk_models import FindCondition as FindCondition  # noqa: E402
-from apme_engine.engine.risk_models import FunctionCondition as FunctionCondition  # noqa: E402
-from apme_engine.engine.risk_models import InboundTransferDetail as InboundTransferDetail  # noqa: E402
-from apme_engine.engine.risk_models import KeyConfigChangeDetail as KeyConfigChangeDetail  # noqa: E402
-from apme_engine.engine.risk_models import NetworkTransferDetail as NetworkTransferDetail  # noqa: E402
-from apme_engine.engine.risk_models import OutboundTransferDetail as OutboundTransferDetail  # noqa: E402
-from apme_engine.engine.risk_models import PackageInstallDetail as PackageInstallDetail  # noqa: E402
-from apme_engine.engine.risk_models import RiskAnnotation as RiskAnnotation  # noqa: E402
-from apme_engine.engine.risk_models import RiskAnnotationList as RiskAnnotationList  # noqa: E402
-from apme_engine.engine.risk_models import RiskType as RiskType  # noqa: E402
-from apme_engine.engine.risk_models import VariableAnnotation as VariableAnnotation  # noqa: E402
-from apme_engine.engine.risk_models import _convert_to_bool as _convert_to_bool  # noqa: E402
-from apme_engine.engine.risk_models import _RiskAnnotationChecker as _RiskAnnotationChecker  # noqa: E402
-from apme_engine.engine.risk_models import filter_annotations_by_type as filter_annotations_by_type  # noqa: E402
-from apme_engine.engine.risk_models import get_annotations_after as get_annotations_after  # noqa: E402
-from apme_engine.engine.risk_models import search_risk_annotations as search_risk_annotations  # noqa: E402
-from apme_engine.graph.types import ExecutableType as ExecutableType  # noqa: E402
-from apme_engine.graph.types import RuleMetadata as RuleMetadata  # noqa: E402
-from apme_engine.graph.types import RuleTag as RuleTag  # noqa: E402
-from apme_engine.graph.types import Severity as Severity  # noqa: E402

@@ -724,7 +724,7 @@ class TestDiagnosticsAggregation:
         requests_by_address = {call.args[0]: call.args[1] for call in mock_call.call_args_list}
         assert [file.path for file in requests_by_address["stub:native"].files] == ["play.yml"]
         assert {file.path for file in requests_by_address["stub:ansible"].files} == {"play.yml", "ansible.cfg"}
-        scan_diag = outcome[1]
+        scan_diag = outcome.diagnostics
         assert scan_diag is not None
         assert {entry.validator_name for entry in scan_diag.validators} == {"native", "opa", "ansible"}
         assert {entry.request_id for entry in scan_diag.validators} == {"agg-real"}

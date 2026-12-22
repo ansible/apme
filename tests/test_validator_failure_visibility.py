@@ -929,7 +929,7 @@ async def test_initial_infra_failure_is_reconciled_on_recovery(tmp_path: Path) -
             temp_dir=work_dir,
             max_passes=5,
             progress_queue=progress_queue,
-            progress_callback=lambda *a: None,
+            progress_callback=lambda *a, **kwargs: None,
             _heartbeat=noop_heartbeat,
             format_content=noop_format,
             format_diffs=[],

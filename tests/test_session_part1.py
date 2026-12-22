@@ -63,13 +63,13 @@ async def test_pipeline_explicit_native_skip_does_not_call_native(
     monkeypatch.setattr(engine_server.EngineServicer, "_get_venv_manager", MagicMock(return_value=manager))
     dispatch = AsyncMock(return_value=engine_scan._ValidatorResult())
     monkeypatch.setattr(engine_scan, "_call_validator", dispatch)
-    findings, *_ = await engine_server.EngineServicer()._scan_pipeline(
+    outcome = await engine_server.EngineServicer()._scan_pipeline(
         tmp_path,
         [File(path="molecule/default/molecule.yml", content=b"---")],
         "skip-native",
         skip_validators=frozenset({"native"}),
     )
-    assert not findings
+    assert not outcome.violations
     assert {call.args[0] for call in dispatch.await_args_list} == {"opa", "ansible"}
 
 

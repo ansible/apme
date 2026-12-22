@@ -59,7 +59,7 @@ _NATIVE_RULE_ID = re.compile(r'rule_id:\s*str\s*=\s*"([^"]+)"')
 _OPA_RULE_ID = re.compile(r'"rule_id":\s*"([^"]+)"')
 _ANSIBLE_CONST = re.compile(r'RULE_ID\s*=\s*"([^"]+)"')
 _ANSIBLE_INLINE = re.compile(r'"rule_id":\s*"([^"]+)"')
-_REG_CALL = re.compile(r'reg\.register\(\s*"([^"]+)"')
+_REG_CALL = re.compile(r'reg\.register(?:_node|_context)?\(\s*"([^"]+)"')
 
 _SKIP_NATIVE_STEMS = {
     "__init__",

@@ -9,33 +9,9 @@ import {
   severityDisplayLabel,
 } from '../shared/severity';
 import type { OperationProposal } from '../types/operation';
+import { parseViolationLine } from './proposalReviewModel';
 
-/** Parse ``[rule|severity]: message`` (or ``[rule]: message``) explanation lines. */
-export function parseViolationLine(line: string): {
-  ruleId: string;
-  severity: string;
-  message: string;
-} {
-  const closeMarker = ']:';
-  if (!line.startsWith('[')) {
-    return { ruleId: '', severity: '', message: line };
-  }
-  const closeIdx = line.indexOf(closeMarker);
-  if (closeIdx === -1) {
-    return { ruleId: '', severity: '', message: line };
-  }
-  const header = line.slice(1, closeIdx);
-  const message = line.slice(closeIdx + closeMarker.length).trimStart();
-  const pipeIdx = header.indexOf('|');
-  if (pipeIdx === -1) {
-    return { ruleId: header, severity: '', message };
-  }
-  return {
-    ruleId: header.slice(0, pipeIdx),
-    severity: header.slice(pipeIdx + 1).trim(),
-    message,
-  };
-}
+export { parseViolationLine } from './proposalReviewModel';
 
 export function renderProposalFindings(
   proposal: OperationProposal,

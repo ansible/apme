@@ -9,6 +9,7 @@ import json
 import os
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from apme.v1.common_pb2 import (
     ProgressUpdate,
@@ -66,6 +67,9 @@ from apme_engine.daemon.engine_server_helpers import _scan_rule_audit_inputs as 
 from apme_engine.daemon.engine_server_helpers import _write_session_galaxy_cfg as _write_session_galaxy_cfg
 from apme_engine.daemon.engine_server_helpers import logger as logger
 from apme_engine.daemon.engine_server_state import EngineServicerState
+
+if TYPE_CHECKING:
+    from apme_engine.remediation.graph_engine import ProgressCallback
 from apme_engine.daemon.session import (
     SessionState,
 )
@@ -559,7 +563,7 @@ class SessionRemediationMixin(EngineServicerState):
         temp_dir: Path,
         max_passes: int,
         progress_queue: asyncio.Queue[ProgressUpdate | None],
-        progress_callback: Callable[[str, str, float, int], None],
+        progress_callback: ProgressCallback,
         _heartbeat: Callable[[], Awaitable[None]],
         format_content: Callable[..., object],
         format_diffs: Sequence[object],

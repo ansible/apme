@@ -561,7 +561,3 @@ def _node_from_dict(d: dict[str, object]) -> ContentNode:
                 node.violation_ledger[rec.key] = rec
 
     return node
-
-
-if TYPE_CHECKING:
-    pass

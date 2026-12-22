@@ -140,11 +140,6 @@ disallow_any_explicit = false
 module = ["apme_gateway", "apme_gateway.*"]
 disallow_any_explicit = false
 
-# httpx stubs type Response.content as bytes; ignore is for ambiguous/alternate stubs.
-[[tool.mypy.overrides]]
-module = "galaxy_proxy.galaxy_client"
-disable_error_code = ["unused-ignore"]
-
 [[tool.mypy.overrides]]
 module = [
     "pytest",
