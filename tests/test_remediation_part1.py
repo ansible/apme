@@ -84,14 +84,14 @@ class TestTransformRegistry:
     def test_register_and_contains(self) -> None:
         """Verifies register adds rule and contains checks membership."""
         reg = TransformRegistry()
-        reg.register("L021", node=lambda t, v: False)
+        reg.register_node("L021", lambda t, v: False)
         assert "L021" in reg
         assert "L999" not in reg
 
     def test_apply_node_known_rule(self) -> None:
         """Verifies apply_node calls the transform and returns True."""
         reg = TransformRegistry()
-        reg.register("TEST", node=lambda t, v: True)
+        reg.register_node("TEST", lambda t, v: True)
         task = CommentedMap({"name": "test", "ansible.builtin.debug": {"msg": "hi"}})
         assert reg.apply_node("TEST", task, {}) is True
 
@@ -104,16 +104,16 @@ class TestTransformRegistry:
     def test_len_and_iter(self) -> None:
         """Verifies len and iteration over registered rule IDs."""
         reg = TransformRegistry()
-        reg.register("A", node=lambda t, v: False)
-        reg.register("B", node=lambda t, v: False)
+        reg.register_node("A", lambda t, v: False)
+        reg.register_node("B", lambda t, v: False)
         assert len(reg) == 2
         assert set(reg) == {"A", "B"}
 
     def test_rule_ids_sorted(self) -> None:
         """Verifies rule_ids returns sorted list of registered IDs."""
         reg = TransformRegistry()
-        reg.register("Z", node=lambda t, v: False)
-        reg.register("A", node=lambda t, v: False)
+        reg.register_node("Z", lambda t, v: False)
+        reg.register_node("A", lambda t, v: False)
         assert reg.rule_ids == ["A", "Z"]
 
 
@@ -123,7 +123,7 @@ class TestPartition:
     def test_is_finding_resolvable(self) -> None:
         """Verifies resolvable when rule_id in registry, not otherwise."""
         reg = TransformRegistry()
-        reg.register("L021", node=lambda t, v: False)
+        reg.register_node("L021", lambda t, v: False)
         assert is_finding_resolvable({"rule_id": "L021"}, reg) is True
         assert is_finding_resolvable({"rule_id": "L999"}, reg) is False
 
@@ -137,14 +137,14 @@ class TestPartition:
     def test_is_finding_resolvable_with_native_prefix(self) -> None:
         """Verifies native:L021 is resolvable when L021 is registered."""
         reg = TransformRegistry()
-        reg.register("L021", node=lambda t, v: False)
+        reg.register_node("L021", lambda t, v: False)
         assert is_finding_resolvable({"rule_id": "native:L021"}, reg) is True
         assert is_finding_resolvable({"rule_id": "native:L999"}, reg) is False
 
     def test_partition_native_prefix_to_tier1(self) -> None:
         """Verifies native:-prefixed violations partition into Tier 1."""
         reg = TransformRegistry()
-        reg.register("L021", node=lambda t, v: False)
+        reg.register_node("L021", lambda t, v: False)
 
         violations: list[ViolationDict] = [
             {"rule_id": "native:L021"},
@@ -159,7 +159,7 @@ class TestPartition:
     def test_partition_three_tiers(self) -> None:
         """Verifies partition_violations splits into resolvable, AI, manual tiers."""
         reg = TransformRegistry()
-        reg.register("L021", node=lambda t, v: False)
+        reg.register_node("L021", lambda t, v: False)
 
         violations: list[ViolationDict] = [
             {"rule_id": "L021"},
@@ -205,7 +205,7 @@ class TestPartition:
     def test_manual_review_survives_routing_and_classification(self) -> None:
         """Explicit manual findings remain manual even with a registered transform."""
         registry = TransformRegistry()
-        registry.register("L058", node=lambda task, violation: False)
+        registry.register_node("L058", lambda task, violation: False)
         findings: list[ViolationDict] = [
             {"rule_id": "L058", "remediation_class": "manual-review"},
             {"rule_id": "L059", "remediation_class": RemediationClass.MANUAL_REVIEW},
@@ -386,8 +386,8 @@ class TestPartition:
     def test_cross_file_rules_beat_registry(self) -> None:
         """Verifies L006/L080 stay Tier 3 even if a transform is registered."""
         reg = TransformRegistry()
-        reg.register("L006", node=lambda t, v: False)
-        reg.register("L080", node=lambda t, v: False)
+        reg.register_node("L006", lambda t, v: False)
+        reg.register_node("L080", lambda t, v: False)
         violations: list[ViolationDict] = [
             {"rule_id": "L006", "scope": RuleScope.TASK},
             {"rule_id": "L080", "scope": "task"},

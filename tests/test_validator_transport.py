@@ -196,7 +196,7 @@ async def test_full_scan_dispatches_complete_backend_inputs_with_real_grpc_limit
     files = [File(path="extensionless", content=b"f" * 300)]
     config = File(path="ansible.cfg", content=b"[defaults]\n")
     outcome = await pipeline._scan_pipeline(tmp_path, files, "wire", ansible_context_files=[config])
-    diagnostics = outcome[1]
+    diagnostics = outcome.diagnostics
     assert diagnostics is not None
     assert {entry.validator_name for entry in diagnostics.validators} == set(validators)
     requests = {name: recorder.requests[0] for name, recorder in validators.items()}

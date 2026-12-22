@@ -21,7 +21,7 @@ import logging
 from collections import defaultdict
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, NamedTuple, Protocol
 
 from ruamel.yaml.error import YAMLError
 from ruamel.yaml.events import (
@@ -63,7 +63,34 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("apme.remediation.graph")
 
-ProgressCallback = Callable[[str, str, float, int], None]
+
+class ProgressCallback(Protocol):
+    """Progress sink accepting phase, message, fraction, level, and AI counters."""
+
+    def __call__(
+        self,
+        phase: str,
+        message: str,
+        fraction: float,
+        level: int,
+        /,
+        *,
+        ai_completed: int = 0,
+        ai_total: int = 0,
+    ) -> None:
+        """Report one remediation progress update.
+
+        Args:
+            phase: Progress phase label.
+            message: Human-readable progress text.
+            fraction: Completion fraction in ``[0, 1]``.
+            level: Progress verbosity/severity level.
+            ai_completed: Completed AI node calls in this phase.
+            ai_total: Total AI node calls in this phase.
+        """
+        ...
+
+
 AiPhaseStartCallback = Callable[[list[ViolationDict]], Awaitable[None] | None]
 
 
@@ -294,33 +321,19 @@ class GraphRemediationEngine:
         ai_completed: int = 0,
         ai_total: int = 0,
     ) -> None:
-        if self._progress_cb is not None:
-            wants_ai_meta = bool(ai_completed or ai_total)
-            try:
-                if wants_ai_meta:
-                    self._progress_cb(
-                        phase,
-                        message,
-                        fraction,
-                        level,
-                        ai_completed=ai_completed,
-                        ai_total=ai_total,
-                    )  # type: ignore[call-arg]
-                else:
-                    self._progress_cb(phase, message, fraction, level)
-            except TypeError:
-                if not wants_ai_meta:
-                    logger.warning(
-                        "Progress callback raised TypeError; ignoring",
-                        exc_info=True,
-                    )
-                    return
-                try:
-                    self._progress_cb(phase, message, fraction, level)
-                except Exception:
-                    logger.warning("Progress callback raised; ignoring", exc_info=True)
-            except Exception:
-                logger.warning("Progress callback raised; ignoring", exc_info=True)
+        if self._progress_cb is None:
+            return
+        try:
+            self._progress_cb(
+                phase,
+                message,
+                fraction,
+                level,
+                ai_completed=ai_completed,
+                ai_total=ai_total,
+            )
+        except Exception:
+            logger.warning("Progress callback raised; ignoring", exc_info=True)
 
     async def remediate(
         self,
@@ -673,7 +686,12 @@ class GraphRemediationEngine:
                 skipped_no_transform += 1
                 continue
 
-            applied = await graph.apply_transform(node_id, transform_fn, v)
+            applied = await graph.apply_transform(
+                node_id,
+                transform_fn,
+                v,
+                accepts_context=registry.is_context_transform(rule_id),
+            )
             if applied:
                 applied_this_pass += 1
             else:

@@ -21,11 +21,13 @@ import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from urllib.parse import urlsplit
 
 from galaxy_proxy.collection_repository import downloaded_repositories
+from galaxy_proxy.url_labels import safe_server_label
 
 logger = logging.getLogger(__name__)
+
+_safe_server_label = safe_server_label
 
 
 def read_server_validate_certs(parser: configparser.ConfigParser, name: str) -> bool | None:
@@ -62,24 +64,6 @@ def read_server_validate_certs(parser: configparser.ConfigParser, name: str) -> 
     if parser.has_option("galaxy", "ignore_certs"):
         return not parse(parser.get("galaxy", "ignore_certs"), "[galaxy] ignore_certs")
     return None
-
-
-def _safe_server_label(raw_url: str) -> str:
-    """Return an upstream server label without credentials or URL details.
-
-    Args:
-        raw_url: Upstream server URL.
-
-    Returns:
-        Host and port label suitable for operational logs.
-    """
-    parsed = urlsplit(raw_url)
-    if not parsed.hostname:
-        return "unknown"
-    try:
-        return f"{parsed.hostname}:{parsed.port}" if parsed.port else parsed.hostname
-    except ValueError:
-        return "unknown"
 
 
 @dataclass

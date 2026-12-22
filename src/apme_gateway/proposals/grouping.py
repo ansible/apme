@@ -68,6 +68,8 @@ class GroupedProposal:
             ``review_status`` stamps (set from matched outcome rule list).
         node_type: ContentGraph NodeType value (task, block, play, …).
         line_end: Last line of the finding/node (0 when unknown).
+        engine_proposal_id: Engine proposal id bridged from a live stub.
+        draft: Non-zero when a live interactive draft row was attached.
     """
 
     proposal_id: str
@@ -91,6 +93,8 @@ class GroupedProposal:
     stamp_rule_ids: tuple[str, ...] = ()
     node_type: str = ""
     line_end: int = 0
+    engine_proposal_id: str | None = None
+    draft: int = 0
 
 
 @dataclass

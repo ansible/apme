@@ -8,10 +8,12 @@ from typing import cast
 from unittest.mock import patch
 
 from apme_engine.engine.findings import Findings
+from apme_engine.engine.metadata_models import (
+    ModuleMetadata,
+)
 from apme_engine.engine.models import (
     Collection,
     Module,
-    ModuleMetadata,
     ObjectList,
     Role,
     Task,

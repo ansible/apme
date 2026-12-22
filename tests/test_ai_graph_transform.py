@@ -173,7 +173,7 @@ def _build_registry_with_fqcn() -> TransformRegistry:
         TransformRegistry with M001 registered.
     """
     reg = TransformRegistry()
-    reg.register("M001", node=_fqcn_transform)
+    reg.register_node("M001", _fqcn_transform)
     return reg
 
 

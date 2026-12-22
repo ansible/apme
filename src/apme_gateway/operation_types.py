@@ -254,6 +254,7 @@ class OperationState:
         escalate_ai_future: Resolved by ``POST /escalate-ai`` with target dicts.
         sse_subscribers: One queue per connected SSE client.
         start_request_id: Optional client request identifier for matching the accepted operation.
+        changed: Event signalled on operation state changes.
     """
 
     operation_id: str
@@ -279,6 +280,17 @@ class OperationState:
     escalate_ai_future: asyncio.Future[list[dict[str, Any]]] | None = field(default=None, repr=False)
     sse_subscribers: list[asyncio.Queue[dict[str, Any]]] = field(default_factory=list, repr=False)
     start_request_id: str | None = None
+    changed: asyncio.Event = field(default_factory=asyncio.Event, repr=False)
+
+    def notify_changed(self) -> None:
+        """Wake consumers waiting for a lifecycle change on this operation."""
+        self.changed.set()
+
+    async def wait_changed(self) -> None:
+        """Wait until this operation changes, then clear the notification."""
+        event = self.changed
+        await event.wait()
+        event.clear()
 
     def to_snapshot(self) -> dict[str, Any]:
         """Serialise the full state for an SSE ``snapshot`` event or REST ``GET /``.

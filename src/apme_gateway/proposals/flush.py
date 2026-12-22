@@ -12,6 +12,7 @@ from apme_gateway.db import get_in_clause_chunk_size
 from apme_gateway.db.dialect import dialect_insert
 from apme_gateway.db.models import Proposal, ProposalRuleAnalytics, Scan, Violation
 from apme_gateway.proposals.grouping import (
+    GroupedProposal,
     _coerce_violation_ids,
     _safe_float,
     _to_int,
@@ -290,7 +291,7 @@ async def replace_scan_proposals(
     db: AsyncSession,
     *,
     scan_id: str,
-    proposals: Sequence[object],
+    proposals: Sequence[GroupedProposal],
 ) -> None:
     """Delete existing proposals for ``scan_id`` and insert ``proposals``.
 
@@ -300,22 +301,11 @@ async def replace_scan_proposals(
         proposals: :class:`~apme_gateway.proposals.grouping.GroupedProposal` objects.
     """
     from apme_gateway.proposals.grouping import (  # noqa: PLC0415
-        GroupedProposal,
         serialize_rule_ids,
         serialize_violation_ids,
     )
 
-    typed = [p for p in proposals if isinstance(p, GroupedProposal)]
-    if proposals and not typed:
-        # Refuse to wipe the working set when the caller passed items that
-        # are not GroupedProposal (programming error / empty after filter).
-        logger.error(
-            "replace_scan_proposals: refusing delete for scan %s — %s items, 0 GroupedProposal",
-            scan_id,
-            len(proposals),
-        )
-        return
-
+    typed = list(proposals)
     prior_rows = list((await db.execute(select(Proposal).where(Proposal.scan_id == scan_id))).scalars().all())
     await db.execute(delete(Proposal).where(Proposal.scan_id == scan_id))
     # Bridge live stubs → archival groups. Key by file+source+primary_rule+
@@ -396,27 +386,15 @@ async def replace_scan_proposals(
         status = prop.status
         if status == "pending" and prop.source == "deterministic" and prop.fixed_yaml:
             status = "approved"
-        key = _bridge_key(
-            prop.file or "",
-            prop.source,
-            prop.rule_id or "",
-            getattr(prop, "line_start", 0),
-            getattr(prop, "line_end", 0),
-        )
+        key = _bridge_key(prop.file or "", prop.source, prop.rule_id or "", prop.line_start, prop.line_end)
         bridge = prior.get(key)
         if bridge is None:
             bridge = prior.get(
-                _bridge_key(
-                    prop.file or "",
-                    prop.source,
-                    prop.rule_id or "",
-                    getattr(prop, "line_start", 0),
-                    0,
-                ),
+                _bridge_key(prop.file or "", prop.source, prop.rule_id or "", prop.line_start, 0),
                 (None, 0, 0, "", "[]"),
             )
-        engine_id = getattr(prop, "engine_proposal_id", None) or bridge[0]
-        draft_flag = _to_int(getattr(prop, "draft", 0) or bridge[1] or 0)
+        engine_id = prop.engine_proposal_id or bridge[0]
+        draft_flag = _to_int(prop.draft or bridge[1] or 0)
         flushed = _to_int(bridge[2] or 0)
         bridged_status = str(bridge[3] or "")
         if bridged_status in {"approved", "declined"} and status in {"pending", "proposed", ""}:
@@ -434,13 +412,13 @@ async def replace_scan_proposals(
                 confidence=_safe_float(prop.confidence, 0.0),
                 status=status,
                 path=prop.path,
-                node_type=getattr(prop, "node_type", "") or "",
+                node_type=prop.node_type or "",
                 source=prop.source,
                 gate=prop.gate,
                 rule_ids_json=serialize_rule_ids(prop.rule_ids),
                 violation_ids_json=serialize_violation_ids(_coerce_violation_ids(list(prop.violation_ids))),
                 line_start=_to_int(prop.line_start, 0),
-                line_end=_to_int(getattr(prop, "line_end", 0), 0),
+                line_end=_to_int(prop.line_end, 0),
                 diff_hunk=prop.diff_hunk,
                 explanation=prop.explanation,
                 suggestion=prop.suggestion,

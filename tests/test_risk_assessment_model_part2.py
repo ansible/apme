@@ -8,15 +8,17 @@ from typing import cast
 from unittest.mock import patch
 
 from apme_engine.engine.findings import Findings
-from apme_engine.engine.models import (
+from apme_engine.engine.metadata_models import (
     ActionGroupMetadata,
+    RoleMetadata,
+    TaskFileMetadata,
+)
+from apme_engine.engine.models import (
     Collection,
     Module,
     Role,
-    RoleMetadata,
     Task,
     TaskFile,
-    TaskFileMetadata,
     YAMLDict,
     YAMLList,
 )

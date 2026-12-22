@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import cast
 
 from . import logger
+from .metadata_models import Repository
 from .model_loader import (
     load_collection,
     load_file,
@@ -27,7 +28,6 @@ from .models import (
     Play,
     Playbook,
     PlaybookFormatError,
-    Repository,
     Role,
     Task,
     TaskFile,

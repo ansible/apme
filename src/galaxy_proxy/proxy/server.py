@@ -47,6 +47,7 @@ from packaging.utils import InvalidWheelFilename, parse_wheel_filename
 from packaging.version import Version
 from pydantic import BaseModel, Field
 
+from galaxy_proxy.admin_auth import ADMIN_TOKEN_ENV, ADMIN_TOKEN_HEADER
 from galaxy_proxy.collection_downloader import (
     GalaxyServerConfig,
     download_collections,
@@ -64,23 +65,15 @@ from galaxy_proxy.naming import (
 )
 from galaxy_proxy.proxy.cache import ProxyCache
 from galaxy_proxy.proxy.passthrough import PyPIPassthrough
+from galaxy_proxy.url_labels import safe_server_label
 
 logger = logging.getLogger(__name__)
 
-_ADMIN_TOKEN_ENV = "APME_PROXY_ADMIN_TOKEN"
+_ADMIN_TOKEN_ENV = ADMIN_TOKEN_ENV
+_ADMIN_TOKEN_HEADER = ADMIN_TOKEN_HEADER
+_safe_server_label = safe_server_label
+
 _ALLOW_UNAUTH_ADMIN_ENV = "APME_PROXY_ALLOW_UNAUTH_ADMIN"
-# Must match _PROXY_ADMIN_TOKEN_HEADER in
-# apme_gateway/_galaxy_proxy_sync.py — the two services deploy
-# independently, so a one-side rename 403s config pushes.
-# Admin auth is fail-closed: when no token is configured, admin routes
-# reject every request unless the operator explicitly opts out with
-# APME_PROXY_ALLOW_UNAUTH_ADMIN=1 (single-host local daemon only).
-# Rollout order matters: enable the token on the gateway first, then on the
-# proxy. Gateway-first is hitless because an old proxy ignores the extra
-# header (open only when it also opts out); proxy-first 403s pushes from
-# old gateways while the envs disagree — Gateway logs the failed push and
-# reports the proxy component degraded via /health.
-_ADMIN_TOKEN_HEADER = "x-apme-proxy-token"
 
 _UNAUTH_TRUTHY = frozenset({"1", "true", "yes", "on"})
 _ON_DEMAND_WHEEL_TTL_S = 300.0
@@ -185,24 +178,6 @@ def _require_admin_token(request: Request) -> None:
         raise HTTPException(status_code=403, detail="Invalid admin token") from None
     if not hmac.compare_digest(provided, expected):
         raise HTTPException(status_code=403, detail="Invalid admin token")
-
-
-def _safe_server_label(raw_url: str) -> str:
-    """Return an upstream URL label without query, fragment, or credentials.
-
-    Args:
-        raw_url: Upstream server URL.
-
-    Returns:
-        Sanitized host and port label.
-    """
-    parsed = urlsplit(raw_url)
-    if not parsed.hostname:
-        return "unknown"
-    try:
-        return f"{parsed.hostname}:{parsed.port}" if parsed.port else parsed.hostname
-    except ValueError:
-        return "unknown"
 
 
 def _validate_galaxy_server_url(raw_url: str, *, allow_empty: bool = False, field: str = "url") -> None:

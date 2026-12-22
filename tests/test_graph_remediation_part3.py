@@ -220,7 +220,7 @@ def _fqcn_transform(task: CommentedMap, violation: ViolationDict) -> bool:
 
 def _build_registry_with_fqcn() -> TransformRegistry:
     reg = TransformRegistry()
-    reg.register("M001", node=_fqcn_transform)
+    reg.register_node("M001", _fqcn_transform)
     return reg
 
 

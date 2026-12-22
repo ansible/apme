@@ -36,8 +36,8 @@ from apme_engine.graph.content_graph import (
     NodeType,
     ViolationKey,
     ViolationRecord,
-    _violation_key,
 )
+from apme_engine.graph.content_model import _violation_key
 from apme_engine.graph.types import ViolationDict
 from apme_engine.remediation import partition
 from apme_engine.venv_manager import session as venv_session

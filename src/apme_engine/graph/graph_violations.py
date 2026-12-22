@@ -3,17 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import TYPE_CHECKING
 
 from apme_engine.graph.audit_metadata import AI_TRIAGE_SKIPPED
-from apme_engine.graph.types import RemediationResolution, ViolationDict
-
-if TYPE_CHECKING:
-    pass
-
 from apme_engine.graph.content_model import GraphState as GraphState
 from apme_engine.graph.content_model import ViolationRecord as ViolationRecord
 from apme_engine.graph.content_model import _violation_key as _violation_key
+from apme_engine.graph.types import RemediationResolution, ViolationDict
 
 
 class GraphViolationMixin(GraphState):

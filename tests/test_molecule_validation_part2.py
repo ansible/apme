@@ -127,7 +127,7 @@ async def test_l115_preserved_in_full_assessment_result_with_empty_graph(tmp_pat
             temp_dir=tmp_path,
             max_passes=1,
             progress_queue=asyncio.Queue(),
-            progress_callback=lambda *args: None,
+            progress_callback=lambda *args, **kwargs: None,
             _heartbeat=heartbeat,
             format_content=lambda *args, **kwargs: SimpleNamespace(changed=False),
             format_diffs=[],
@@ -513,7 +513,7 @@ async def test_fix_session_passes_non_yaml_reference_targets() -> None:
 
     async def pipeline(
         _self: EngineServicer, root: Path, files: list[common_pb2.File], scan_id: str, **options: object
-    ) -> tuple[object, ...]:
+    ) -> object:
         """Exercise Native against precisely the files dispatched by the session.
 
         Args:
@@ -527,8 +527,21 @@ async def test_fix_session_passes_non_yaml_reference_targets() -> None:
             Empty pipeline metadata with real Native file findings.
         """
         seen.extend(file.path for file in files)
+        from apme_engine.daemon.engine_scan import ScanOutcome
+
         findings = _run_native(validate_pb2.ValidateRequest(files=files)).violations
-        return findings, None, None, [], {}, None, [], set(), set(), None
+        return ScanOutcome(
+            violations=list(findings),
+            diagnostics=None,
+            session_id="",
+            validator_logs=[],
+            hierarchy_payload={},
+            venv=None,
+            requirements_files=[],
+            specified_fqcns=set(),
+            learned_fqcns=set(),
+            content_graph=None,
+        )
 
     async def assess(_self: EngineServicer, **options: object) -> AsyncIterator[SessionEvent]:
         """Invoke the real scan closure without graph remediation machinery.

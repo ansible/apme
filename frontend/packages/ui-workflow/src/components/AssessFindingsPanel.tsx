@@ -15,8 +15,6 @@ import { ReviewInventoryRow } from './ReviewInventoryRow';
 import { RuleFilterInput } from './RuleFilterInput';
 import { toggleInFilterSet, type ReviewFilterGroup } from './ReviewFilterBar';
 import {
-  SEVERITY_LABELS,
-  SEVERITY_ORDER,
   severityClass,
   severityDisplayLabel,
 } from '../shared/severity';
@@ -25,14 +23,19 @@ import {
   type AssessFinding,
 } from '../hooks/useProjectOperationState';
 import {
+  countBy,
   effectiveFixType,
   filterByRuleKeepingNodeContext,
+  findingsPhrase,
   fixMethodLabel,
+  nodeTypeFilterGroup,
   nodeTypeLabel,
   normalizeFindingNodeType,
-  orderPresentNodeTypes,
+  presentNodeTypeOptions,
   presentRuleIds,
+  presentSeverityOptions,
   resolveInitialRuleFilterApply,
+  severityFilterGroup,
   type FindingNodeType,
   type FixType,
 } from '../remediation';
@@ -135,10 +138,6 @@ function uniqueNodeCount(items: AssessFinding[]): number {
     else hasSingleton = true;
   }
   return paths.size + (hasSingleton ? 1 : 0);
-}
-
-function findingsPhrase(n: number): string {
-  return `${n} finding${n !== 1 ? 's' : ''}`;
 }
 
 function FindingRow({
@@ -307,25 +306,12 @@ function findingsToNodeItem(
   };
 }
 
-function presentSeverityOptions(findings: AssessFinding[]): string[] {
-  const present = new Set(
-    findings.map((f) => severityClass(f.severity || 'info', f.rule_id)),
-  );
-  return SEVERITY_ORDER.filter((s) => present.has(s));
-}
-
 function presentFixTypeOptions(
   findings: AssessFinding[],
   enableAi: boolean,
 ): FixType[] {
   const present = new Set(findings.map((f) => findingFixType(f, enableAi)));
   return FIX_FILTER_ORDER.filter((t) => present.has(t));
-}
-
-function presentNodeTypeOptions(findings: AssessFinding[]): FindingNodeType[] {
-  return orderPresentNodeTypes(
-    findings.map((f) => normalizeFindingNodeType(f.node_type)),
-  );
 }
 
 export function AssessFindingsPanel({
@@ -412,32 +398,21 @@ export function AssessFindingsPanel({
 
   const ruleFilterSet = useMemo(() => new Set(ruleFilters), [ruleFilters]);
 
-  const severityCounts = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const f of findings) {
-      const sev = severityClass(f.severity || 'info', f.rule_id);
-      counts.set(sev, (counts.get(sev) ?? 0) + 1);
-    }
-    return counts;
-  }, [findings]);
+  const severityCounts = useMemo(
+    () =>
+      countBy(findings, (f) => severityClass(f.severity || 'info', f.rule_id)),
+    [findings],
+  );
 
-  const fixTypeCounts = useMemo(() => {
-    const counts = new Map<FixType, number>();
-    for (const f of findings) {
-      const fix = findingFixType(f, enableAi);
-      counts.set(fix, (counts.get(fix) ?? 0) + 1);
-    }
-    return counts;
-  }, [findings, enableAi]);
+  const fixTypeCounts = useMemo(
+    () => countBy(findings, (f) => findingFixType(f, enableAi)),
+    [findings, enableAi],
+  );
 
-  const nodeTypeCounts = useMemo(() => {
-    const counts = new Map<FindingNodeType, number>();
-    for (const f of findings) {
-      const nt = normalizeFindingNodeType(f.node_type);
-      counts.set(nt, (counts.get(nt) ?? 0) + 1);
-    }
-    return counts;
-  }, [findings]);
+  const nodeTypeCounts = useMemo(
+    () => countBy(findings, (f) => normalizeFindingNodeType(f.node_type)),
+    [findings],
+  );
 
   const presentSevKey = presentSeverities.join(',');
   const presentFixKey = presentFixTypes.join(',');
@@ -559,18 +534,13 @@ export function AssessFindingsPanel({
           },
         ],
       },
-      {
-        label: 'Severity',
-        ariaLabel: 'Filter by severity',
-        options: presentSeverities.map((sev) => ({
-          id: sev,
-          label: SEVERITY_LABELS[sev] ?? sev,
-          count: severityCounts.get(sev) ?? 0,
-          color: severityColor(severityClass(sev)),
-          selected: sevFilters.has(sev),
-          onToggle: () => setSevFilters((prev) => toggleInFilterSet(prev, sev)),
-        })),
-      },
+      severityFilterGroup({
+        options: presentSeverities,
+        counts: severityCounts,
+        selected: sevFilters,
+        onToggle: (sev) =>
+          setSevFilters((prev) => toggleInFilterSet(prev, sev)),
+      }),
       {
         label: 'Fix type',
         ariaLabel: 'Filter by fix type',
@@ -583,19 +553,13 @@ export function AssessFindingsPanel({
           onToggle: () => setFixFilters((prev) => toggleInFilterSet(prev, fix)),
         })),
       },
-      {
-        label: 'Kind',
-        ariaLabel: 'Filter by kind',
-        options: presentNodeTypes.map((nt) => ({
-          id: nt,
-          label: nodeTypeLabel(nt),
-          count: nodeTypeCounts.get(nt) ?? 0,
-          color: nodeColor(nt),
-          selected: nodeTypeFilters.has(nt),
-          onToggle: () =>
-            setNodeTypeFilters((prev) => toggleInFilterSet(prev, nt)),
-        })),
-      },
+      nodeTypeFilterGroup({
+        options: presentNodeTypes,
+        counts: nodeTypeCounts,
+        selected: nodeTypeFilters,
+        onToggle: (nt) =>
+          setNodeTypeFilters((prev) => toggleInFilterSet(prev, nt)),
+      }),
     ],
     [
       view,

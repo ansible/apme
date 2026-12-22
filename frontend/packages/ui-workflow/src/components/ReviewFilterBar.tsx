@@ -4,36 +4,13 @@
 
 import { Flex, ToggleButton } from '@backstage/ui';
 import type { CSSProperties } from 'react';
+import type { ReviewFilterGroup } from '../remediation';
 
-export interface ReviewFilterOption {
-  id: string;
-  label: string;
-  count?: number;
-  color?: string;
-  selected: boolean;
-  onToggle: () => void;
-}
-
-export interface ReviewFilterGroup {
-  label: string;
-  ariaLabel: string;
-  options: ReviewFilterOption[];
-}
+export type { ReviewFilterGroup, ReviewFilterOption } from '../remediation';
+export { toggleInFilterSet } from '../remediation';
 
 export interface ReviewFilterBarProps {
   groups: ReviewFilterGroup[];
-}
-
-/** Toggle membership; refuse to clear the last selected value (avoids empty lists). */
-export function toggleInFilterSet<T>(prev: Set<T>, value: T): Set<T> {
-  const next = new Set(prev);
-  if (next.has(value)) {
-    if (next.size <= 1) return prev;
-    next.delete(value);
-  } else {
-    next.add(value);
-  }
-  return next;
 }
 
 export function ReviewFilterBar({ groups }: ReviewFilterBarProps) {

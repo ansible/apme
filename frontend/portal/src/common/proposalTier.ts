@@ -16,6 +16,7 @@
 
 import type { Proposal, Violation } from "./types";
 import { effectiveFixType } from "./severity";
+export { proposalHasVisibleDiff } from "@apme/ui-workflow/remediation";
 
 type RawProposal = Omit<Partial<Proposal>, "status"> & {
   line_start?: number;
@@ -111,16 +112,6 @@ export function normalizeProposals(
   violations: Violation[],
 ): Proposal[] {
   return raw.map((p) => normalizeGatewayProposal(p, violations));
-}
-
-/** True when the review UI can show a meaningful code change for this proposal. */
-export function proposalHasVisibleDiff(proposal: Proposal): boolean {
-  if (proposal.diff_hunk?.trim()) {
-    return true;
-  }
-  const before = proposal.original_yaml?.trim() ?? "";
-  const after = proposal.fixed_yaml?.trim() ?? "";
-  return Boolean(before && after && before !== after);
 }
 
 /** True when the engine could not produce an automated fix for this proposal. */

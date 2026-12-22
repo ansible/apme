@@ -83,13 +83,22 @@ export function isAiRemediationProposal(proposal: OperationProposal): boolean {
   return Boolean(proposal.explanation?.trim());
 }
 
+/** Text fields that can carry a proposed code change in either host shape. */
+export interface ProposalDiffFields {
+  diff_hunk?: string;
+  before_text?: string;
+  after_text?: string;
+  original_yaml?: string;
+  fixed_yaml?: string;
+}
+
 /** True when the review UI can show a meaningful code change. */
-export function proposalHasVisibleDiff(proposal: OperationProposal): boolean {
+export function proposalHasVisibleDiff(proposal: ProposalDiffFields): boolean {
   if (proposal.diff_hunk?.trim()) {
     return true;
   }
-  const before = proposal.before_text?.trim() ?? '';
-  const after = proposal.after_text?.trim() ?? '';
+  const before = (proposal.before_text ?? proposal.original_yaml)?.trim() ?? '';
+  const after = (proposal.after_text ?? proposal.fixed_yaml)?.trim() ?? '';
   return Boolean(before && after && before !== after);
 }
 

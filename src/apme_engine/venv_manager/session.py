@@ -65,14 +65,15 @@ from apme_engine.venv_manager.venv_collections import (
 from apme_engine.venv_manager.venv_collections import (
     _requirements_hash as _requirements_hash,
 )
+from galaxy_proxy.admin_auth import ADMIN_TOKEN_ENV as _PROXY_ADMIN_TOKEN_ENV
+from galaxy_proxy.admin_auth import ADMIN_TOKEN_HEADER as _PROXY_ADMIN_TOKEN_HEADER
 from galaxy_proxy.collection_repository import COLLECTION_REPOSITORY_FILE, repository_label
 from galaxy_proxy.naming import fqcn_to_python
 
 logger = logging.getLogger("apme.venv")
 
 _PROXY_ENV = "APME_GALAXY_PROXY_URL"
-_PROXY_ADMIN_TOKEN_ENV = "APME_PROXY_ADMIN_TOKEN"
-_PROXY_ADMIN_TOKEN_HEADER = "x-apme-proxy-token"
+
 _PROXY_PREPARE_TIMEOUT_S = 360.0
 
 

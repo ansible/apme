@@ -90,7 +90,7 @@ class TestRuleIdNormalizerAgreement:
     def test_tier1_routing_agrees_on_prefixed_id(self) -> None:
         """Prefixed and bare violations both resolve via a bare-ID transform."""
         registry = TransformRegistry()
-        registry.register("L042", node=lambda _node, _violation: True)
+        registry.register_node("L042", lambda _node, _violation: True)
         assert is_finding_resolvable(_violation("native:L042"), registry)
         assert is_finding_resolvable(_violation("L042"), registry)
         prefixed_tiers = partition_violations([_violation("native:L042")], registry)
@@ -100,10 +100,10 @@ class TestRuleIdNormalizerAgreement:
 
     def test_partition_tier_identity_matches_routed_key(self) -> None:
         """Routed tier carries the violation whose ledger key matches."""
-        from apme_engine.graph.content_graph import _violation_key
+        from apme_engine.graph.content_model import _violation_key
 
         registry = TransformRegistry()
-        registry.register("L042", node=lambda _node, _violation: True)
+        registry.register_node("L042", lambda _node, _violation: True)
         violation = _violation("native:L042")
         tiers = partition_violations([violation], registry)
         assert len(tiers[0]) == 1

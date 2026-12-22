@@ -13,10 +13,14 @@ from apme_engine.graph.content_graph import (
     NodeIdentity,
     NodeState,
     NodeType,
+)
+from apme_engine.graph.content_model import (
     _content_hash,
+    _violation_key,
+)
+from apme_engine.graph.node_codec import (
     _node_from_dict,
     _node_to_dict,
-    _violation_key,
 )
 
 _TASK_YAML = """\
@@ -599,7 +603,7 @@ class TestRegistryNodeTransform:
         from apme_engine.remediation.registry import TransformRegistry
 
         reg = TransformRegistry()
-        reg.register("TEST001", node=lambda t, v: True)
+        reg.register_node("TEST001", lambda t, v: True)
         assert "TEST001" in reg
         assert reg.get_node_transform("TEST001") is not None
 
@@ -610,7 +614,7 @@ class TestRegistryNodeTransform:
         from apme_engine.remediation.registry import TransformRegistry
 
         reg = TransformRegistry()
-        reg.register("TEST001", node=lambda t, v: True)
+        reg.register_node("TEST001", lambda t, v: True)
 
         task = CommentedMap({"name": "test", "ansible.builtin.debug": {"msg": "hi"}})
         assert reg.apply_node("TEST001", task, {}) is True
@@ -630,8 +634,8 @@ class TestRegistryNodeTransform:
         from apme_engine.remediation.registry import TransformRegistry
 
         reg = TransformRegistry()
-        reg.register("A001", node=lambda t, v: True)
-        reg.register("B001", node=lambda t, v: False)
+        reg.register_node("A001", lambda t, v: True)
+        reg.register_node("B001", lambda t, v: False)
         assert "A001" in reg.rule_ids
         assert "B001" in reg.rule_ids
         assert len(reg) == 2

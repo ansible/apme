@@ -17,29 +17,23 @@ from apme_engine.engine.finder import (
     get_task_blocks,
     identify_lines_with_jsonpath,
 )
+from apme_engine.engine.metadata_models import (
+    ModuleMetadata,
+    Repository,
+)
 from apme_engine.engine.models import (
     Arguments,
-    AttributeCondition,
     BecomeInfo,
     CallObject,
     Collection,
-    CommandExecDetail,
-    FileChangeDetail,
-    FunctionCondition,
-    KeyConfigChangeDetail,
     Location,
     Module,
-    ModuleMetadata,
     Object,
     ObjectList,
-    PackageInstallDetail,
     Play,
     Playbook,
-    Repository,
     Resolvable,
     Resolver,
-    RiskAnnotation,
-    RiskAnnotationList,
     Role,
     RoleInPlay,
     Task,
@@ -48,8 +42,18 @@ from apme_engine.engine.models import (
     VariableDict,
     VariableType,
     YAMLDict,
-    _convert_to_bool,
     _plain_table,
+)
+from apme_engine.engine.risk_models import (
+    AttributeCondition,
+    CommandExecDetail,
+    FileChangeDetail,
+    FunctionCondition,
+    KeyConfigChangeDetail,
+    PackageInstallDetail,
+    RiskAnnotation,
+    RiskAnnotationList,
+    _convert_to_bool,
     filter_annotations_by_type,
     get_annotations_after,
     search_risk_annotations,
@@ -435,7 +439,10 @@ class TestDetailExtras:
 
     def test_inbound_outbound_init(self) -> None:
         """Inbound/outbound delegate to base post_init."""
-        from apme_engine.engine.models import InboundTransferDetail, OutboundTransferDetail
+        from apme_engine.engine.risk_models import (
+            InboundTransferDetail,
+            OutboundTransferDetail,
+        )
 
         a = InboundTransferDetail(_src_arg=Arguments(raw="/s"))
         assert a.src is not None
@@ -454,7 +461,9 @@ class TestRiskAnnotationExtra:
 
     def test_find_condition_raises(self) -> None:
         """Base FindCondition.check raises."""
-        from apme_engine.engine.models import FindCondition
+        from apme_engine.engine.risk_models import (
+            FindCondition,
+        )
 
         with pytest.raises(NotImplementedError):
             FindCondition().check(RiskAnnotation())
@@ -675,7 +684,11 @@ class TestStructuralModels:
             is True
         )
         r = Role(name="r", fqcn="ns.col.r")
-        from apme_engine.engine.models import ActionGroupMetadata, RoleMetadata, TaskFileMetadata
+        from apme_engine.engine.metadata_models import (
+            ActionGroupMetadata,
+            RoleMetadata,
+            TaskFileMetadata,
+        )
 
         rm = RoleMetadata.from_role(r, {"type": "t", "name": "n", "version": "v", "hash": "h"})
         assert rm.fqcn == "ns.col.r"

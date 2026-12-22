@@ -1,4 +1,4 @@
-import { fixColor, nodeColor, severityColor } from '../shared/colors';
+import { fixColor, nodeColor } from '../shared/colors';
 import {
   useCallback,
   useContext,
@@ -19,7 +19,7 @@ import {
 } from './NodeReviewList';
 import { toggleInFilterSet, type ReviewFilterGroup } from './ReviewFilterBar';
 import { ReviewStepShell } from './ReviewStepShell';
-import { parseViolationLine, renderProposalFindings } from './ProposalFindings';
+import { renderProposalFindings } from './ProposalFindings';
 import type { AssessFinding } from '../hooks/useProjectOperationState';
 import { ReviewInventoryRow } from './ReviewInventoryRow';
 import {
@@ -35,85 +35,47 @@ import {
   type ProposalLocationItem,
 } from './ProposalLocationGroups';
 import {
-  SEVERITY_LABELS,
-  SEVERITY_ORDER,
-  severityClass,
-  severityOrder,
-} from '../shared/severity';
-import {
+  REVIEW_DECISION_FILTER_ORDER,
+  countBy,
+  decisionFilterGroup,
   descendantProposalIds,
+  effectiveDecision,
   filterByRuleKeepingNodeContext,
+  findingsPhrase,
+  nodeTypeFilterGroup,
   nodeTypeLabel,
   normalizeFindingNodeType,
-  orderPresentNodeTypes,
+  presentNodeTypeOptions,
   presentRuleIds,
+  presentSeverityOptions,
   proposalHasVisibleDiff,
   proposalNodeTitle,
   proposalsGateKey,
   resolveProposalReviewGate,
+  severityFilterGroup,
   type FindingNodeType,
   type ProposalReviewGate,
+  type ReviewDecisionFilter,
 } from '../remediation';
+import {
+  buildProposalInventory,
+  decisionToDraft,
+  isAiCouldNotFix,
+  isInReviewQueue,
+  proposalFindingCount,
+  proposalSeverity,
+  type ProposalDraftUpdate,
+} from './proposalReviewModel';
+
+export type { ProposalDraftUpdate } from './proposalReviewModel';
 import { RuleFilterInput } from './RuleFilterInput';
 
-type DecisionFilter = 'pending' | 'accepted' | 'declined';
-const DECISION_FILTER_ORDER: DecisionFilter[] = [
-  'pending',
-  'accepted',
-  'declined',
-];
+type DecisionFilter = ReviewDecisionFilter;
 const DECISION_FILTER_LABELS: Record<DecisionFilter, string> = {
   pending: 'Undecided',
   accepted: 'Accepted',
   declined: 'Declined',
 };
-
-/** Highest severity present on a proposal (from explanation lines or rule id). */
-function proposalSeverity(p: OperationProposal): string {
-  const found: string[] = [];
-  if (p.explanation) {
-    for (const line of p.explanation.split('\n').filter(Boolean)) {
-      const { ruleId, severity } = parseViolationLine(line);
-      found.push(severityClass(severity || 'info', ruleId || undefined));
-    }
-  }
-  if (found.length === 0) {
-    for (const rid of p.rule_id
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean)) {
-      found.push(severityClass('info', rid));
-    }
-  }
-  if (found.length === 0) return 'info';
-  return found.sort((a, b) => severityOrder(a) - severityOrder(b))[0]!;
-}
-
-function effectiveDecision(
-  id: string,
-  decisions: Map<string, NodeDecision>,
-): DecisionFilter {
-  const d = decisions.get(id);
-  if (d === 'accepted') return 'accepted';
-  if (d === 'declined' || d === 'ignored') return 'declined';
-  return 'pending';
-}
-
-/** Count bundled findings on a node proposal (comma rules, else explanation lines). */
-function proposalFindingCount(p: OperationProposal): number {
-  const rules = p.rule_id
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
-  if (rules.length > 0) return rules.length;
-  const lines = (p.explanation || '').split('\n').filter(Boolean);
-  return Math.max(lines.length, 1);
-}
-
-export interface ProposalDraftUpdate {
-  proposal_id: string;
-  status: 'approved' | 'declined' | 'pending';
-}
 
 export interface ProposalReviewPanelProps {
   proposals: OperationProposal[];
@@ -129,32 +91,6 @@ export interface ProposalReviewPanelProps {
   scanId?: string;
   /** Cancel the in-flight operation (not a soft dismiss). */
   onCancel?: () => void;
-}
-
-/**
- * Rows the user can Accept / Decline. Draft PATCH sets status to approved/declined
- * optimistically — those must stay in the list (collapsed + green/red border).
- * Only engine "could not fix" rows (declined/rejected with no applyable diff) leave
- * the queue for the separate Declined-by-AI section.
- */
-function isInReviewQueue(p: OperationProposal): boolean {
-  if (proposalHasVisibleDiff(p)) {
-    return true;
-  }
-  return p.status !== 'declined' && p.status !== 'rejected';
-}
-
-function isAiCouldNotFix(p: OperationProposal): boolean {
-  return (
-    (p.status === 'declined' || p.status === 'rejected') &&
-    !proposalHasVisibleDiff(p)
-  );
-}
-
-function decisionToDraft(d: NodeDecision): ProposalDraftUpdate['status'] {
-  if (d === 'accepted') return 'approved';
-  if (d === 'declined' || d === 'ignored') return 'declined';
-  return 'pending';
 }
 
 export function ProposalReviewPanel({
@@ -199,19 +135,13 @@ export function ProposalReviewPanel({
     () => new Map(),
   );
   const [decisionFilters, setDecisionFilters] = useState<Set<DecisionFilter>>(
-    () => new Set(DECISION_FILTER_ORDER),
+    () => new Set(REVIEW_DECISION_FILTER_ORDER),
   );
-  const [sevFilters, setSevFilters] = useState<Set<string>>(() => {
-    const present = new Set(actionable.map(proposalSeverity));
-    return new Set(SEVERITY_ORDER.filter((s) => present.has(s)));
-  });
+  const [sevFilters, setSevFilters] = useState<Set<string>>(
+    () => new Set(presentSeverityOptions(actionable, proposalSeverity)),
+  );
   const [nodeTypeFilters, setNodeTypeFilters] = useState<Set<FindingNodeType>>(
-    () =>
-      new Set(
-        orderPresentNodeTypes(
-          actionable.map((p) => normalizeFindingNodeType(p.node_type)),
-        ),
-      ),
+    () => new Set(presentNodeTypeOptions(actionable)),
   );
   const [ruleFilters, setRuleFilters] = useState<string[]>([]);
   const [showDeclined, setShowDeclined] = useState(false);
@@ -220,16 +150,13 @@ export function ProposalReviewPanel({
   const draftTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const prevGateKey = useRef<string>('');
 
-  const presentSeverities = useMemo(() => {
-    const present = new Set(actionable.map(proposalSeverity));
-    return SEVERITY_ORDER.filter((s) => present.has(s));
-  }, [actionable]);
+  const presentSeverities = useMemo(
+    () => presentSeverityOptions(actionable, proposalSeverity),
+    [actionable],
+  );
 
   const presentNodeTypes = useMemo(
-    () =>
-      orderPresentNodeTypes(
-        actionable.map((p) => normalizeFindingNodeType(p.node_type)),
-      ),
+    () => presentNodeTypeOptions(actionable),
     [actionable],
   );
 
@@ -253,65 +180,26 @@ export function ProposalReviewPanel({
     );
   }, []);
 
-  const severityCounts = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const p of actionable) {
-      const sev = proposalSeverity(p);
-      counts.set(sev, (counts.get(sev) ?? 0) + 1);
-    }
-    return counts;
-  }, [actionable]);
+  const severityCounts = useMemo(
+    () => countBy(actionable, proposalSeverity),
+    [actionable],
+  );
 
-  const nodeTypeCounts = useMemo(() => {
-    const counts = new Map<FindingNodeType, number>();
-    for (const p of actionable) {
-      const nt = normalizeFindingNodeType(p.node_type);
-      counts.set(nt, (counts.get(nt) ?? 0) + 1);
-    }
-    return counts;
-  }, [actionable]);
+  const nodeTypeCounts = useMemo(
+    () => countBy(actionable, (p) => normalizeFindingNodeType(p.node_type)),
+    [actionable],
+  );
 
-  const inventory = useMemo(() => {
-    const byDecision: Record<
-      DecisionFilter,
-      { findings: number; locations: number }
-    > = {
-      pending: { findings: 0, locations: 0 },
-      accepted: { findings: 0, locations: 0 },
-      declined: { findings: 0, locations: 0 },
-    };
-    let totalFindings = 0;
-    const locations: Record<DecisionFilter, Set<string>> = {
-      pending: new Set(),
-      accepted: new Set(),
-      declined: new Set(),
-    };
-    for (const p of actionable) {
-      const findings = proposalFindingCount(p);
-      totalFindings += findings;
-      const d = effectiveDecision(p.id, decisions);
-      byDecision[d].findings += findings;
-      locations[d].add(groupByLocation ? proposalLocationKey(p) : p.id);
-    }
-    for (const decision of DECISION_FILTER_ORDER) {
-      byDecision[decision].locations = locations[decision].size;
-    }
-    return {
-      totalFindings,
-      totalLocations: new Set([
-        ...locations.pending,
-        ...locations.accepted,
-        ...locations.declined,
-      ]).size,
-      ...byDecision,
-    };
-  }, [actionable, decisions, groupByLocation]);
+  const inventory = useMemo(
+    () => buildProposalInventory(actionable, decisions, groupByLocation),
+    [actionable, decisions, groupByLocation],
+  );
 
   useEffect(() => {
     if (gateKey && gateKey !== prevGateKey.current) {
       prevGateKey.current = gateKey;
       setDecisions(new Map());
-      setDecisionFilters(new Set(DECISION_FILTER_ORDER));
+      setDecisionFilters(new Set(REVIEW_DECISION_FILTER_ORDER));
     }
   }, [gateKey]);
 
@@ -550,7 +438,7 @@ export function ProposalReviewPanel({
 
   const hasNarrowedFilters =
     ruleFilters.length > 0 ||
-    decisionFilters.size < DECISION_FILTER_ORDER.length ||
+    decisionFilters.size < REVIEW_DECISION_FILTER_ORDER.length ||
     (presentSeverities.length > 0 &&
       sevFilters.size < presentSeverities.length) ||
     (presentNodeTypes.length > 0 &&
@@ -692,43 +580,31 @@ export function ProposalReviewPanel({
 
   const filterGroups: ReviewFilterGroup[] = useMemo(
     () => [
-      {
-        label: 'Decision',
-        ariaLabel: 'Filter by decision',
-        options: DECISION_FILTER_ORDER.map((d) => ({
-          id: d,
-          label: DECISION_FILTER_LABELS[d],
-          count: inventory[d].locations,
-          selected: decisionFilters.has(d),
-          onToggle: () =>
-            setDecisionFilters((prev) => toggleInFilterSet(prev, d)),
-        })),
-      },
-      {
-        label: 'Severity',
-        ariaLabel: 'Filter by severity',
-        options: presentSeverities.map((sev) => ({
-          id: sev,
-          label: SEVERITY_LABELS[sev] ?? sev,
-          count: severityCounts.get(sev) ?? 0,
-          color: severityColor(severityClass(sev)),
-          selected: sevFilters.has(sev),
-          onToggle: () => setSevFilters((prev) => toggleInFilterSet(prev, sev)),
-        })),
-      },
-      {
-        label: 'Kind',
-        ariaLabel: 'Filter by kind',
-        options: presentNodeTypes.map((nt) => ({
-          id: nt,
-          label: nodeTypeLabel(nt),
-          count: nodeTypeCounts.get(nt) ?? 0,
-          color: nodeColor(nt),
-          selected: nodeTypeFilters.has(nt),
-          onToggle: () =>
-            setNodeTypeFilters((prev) => toggleInFilterSet(prev, nt)),
-        })),
-      },
+      decisionFilterGroup({
+        labels: DECISION_FILTER_LABELS,
+        counts: {
+          pending: inventory.pending.locations,
+          accepted: inventory.accepted.locations,
+          declined: inventory.declined.locations,
+        },
+        selected: decisionFilters,
+        onToggle: (d) =>
+          setDecisionFilters((prev) => toggleInFilterSet(prev, d)),
+      }),
+      severityFilterGroup({
+        options: presentSeverities,
+        counts: severityCounts,
+        selected: sevFilters,
+        onToggle: (sev) =>
+          setSevFilters((prev) => toggleInFilterSet(prev, sev)),
+      }),
+      nodeTypeFilterGroup({
+        options: presentNodeTypes,
+        counts: nodeTypeCounts,
+        selected: nodeTypeFilters,
+        onToggle: (nt) =>
+          setNodeTypeFilters((prev) => toggleInFilterSet(prev, nt)),
+      }),
     ],
     [
       inventory,
@@ -753,9 +629,7 @@ export function ProposalReviewPanel({
   );
 
   const title = hasNarrowedFilters
-    ? `Showing ${visibleFindingsCount} finding${
-        visibleFindingsCount !== 1 ? 's' : ''
-      } of ${inventory.totalFindings}`
+    ? `Showing ${findingsPhrase(visibleFindingsCount)} of ${inventory.totalFindings}`
     : undefined;
 
   const inventoryDescription = (

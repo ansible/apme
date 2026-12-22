@@ -9,25 +9,31 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, Badge } from '@backstage/ui';
 import type { AssessFinding } from '../hooks/useProjectOperationState';
-import { nodeColor, severityColor } from '../shared/colors';
+import { nodeColor } from '../shared/colors';
 import {
-  normalizeFindingNodeType,
+  REVIEW_DECISION_FILTER_ORDER,
+  countBy,
+  decisionFilterGroup,
+  effectiveDecision,
+  filterByRuleKeepingNodeContext,
+  findingsPhrase,
+  nodeTypeFilterGroup,
   nodeTypeLabel,
-  orderPresentNodeTypes,
+  normalizeFindingNodeType,
+  presentNodeTypeOptions,
+  presentRuleIds,
+  presentSeverityOptions,
+  severityFilterGroup,
   type FindingNodeType,
-} from '../remediation/nodeType';
-import { filterByRuleKeepingNodeContext, presentRuleIds } from '../remediation';
+  type ReviewDecisionFilter,
+} from '../remediation';
 import { AssessNodeDetail } from './AssessFindingsPanel';
 import { toggleInFilterSet, type ReviewFilterGroup } from './ReviewFilterBar';
 import { ReviewInventoryRow } from './ReviewInventoryRow';
 import { ReviewStepShell } from './ReviewStepShell';
 import { RuleFilterInput } from './RuleFilterInput';
 import type { NodeDecision, NodeReviewItem } from './NodeReviewList';
-import {
-  SEVERITY_LABELS,
-  SEVERITY_ORDER,
-  severityClass,
-} from '../shared/severity';
+import { severityClass } from '../shared/severity';
 
 export interface AiEscalateTarget {
   path: string;
@@ -42,13 +48,8 @@ export interface AiEscalationPanelProps {
   error?: string | null;
 }
 
-type DecisionFilter = 'pending' | 'accepted' | 'declined';
+type DecisionFilter = ReviewDecisionFilter;
 
-const DECISION_FILTER_ORDER: DecisionFilter[] = [
-  'pending',
-  'accepted',
-  'declined',
-];
 const DECISION_FILTER_LABELS: Record<DecisionFilter, string> = {
   pending: 'Undecided',
   accepted: 'Include',
@@ -82,33 +83,6 @@ function locationPath(f: AssessFinding): string {
   return (f.path || '').trim() || (f.file || '').trim() || '(unknown)';
 }
 
-function presentSeverityOptions(findings: AssessFinding[]): string[] {
-  const present = new Set(
-    findings.map((f) => severityClass(f.severity || 'info', f.rule_id)),
-  );
-  return SEVERITY_ORDER.filter((s) => present.has(s));
-}
-
-function presentNodeTypeOptions(findings: AssessFinding[]): FindingNodeType[] {
-  return orderPresentNodeTypes(
-    findings.map((f) => normalizeFindingNodeType(f.node_type)),
-  );
-}
-
-function effectiveDecision(
-  path: string,
-  decisions: Map<string, NodeDecision>,
-): DecisionFilter {
-  const d = decisions.get(path);
-  if (d === 'accepted') return 'accepted';
-  if (d === 'declined' || d === 'ignored') return 'declined';
-  return 'pending';
-}
-
-function findingsPhrase(n: number): string {
-  return `${n} finding${n !== 1 ? 's' : ''}`;
-}
-
 export function AiEscalationPanel({
   candidates,
   onEscalate,
@@ -126,7 +100,7 @@ export function AiEscalationPanel({
     () => new Map(allGroups.map((g) => [g.path, 'pending' as NodeDecision])),
   );
   const [decisionFilters, setDecisionFilters] = useState<Set<DecisionFilter>>(
-    () => new Set(DECISION_FILTER_ORDER),
+    () => new Set(REVIEW_DECISION_FILTER_ORDER),
   );
   const [sevFilters, setSevFilters] = useState<Set<string>>(
     () => new Set(presentSeverityOptions(candidates)),
@@ -169,23 +143,18 @@ export function AiEscalationPanel({
     );
   }, []);
 
-  const severityCounts = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const f of candidates) {
-      const sev = severityClass(f.severity || 'info', f.rule_id);
-      counts.set(sev, (counts.get(sev) ?? 0) + 1);
-    }
-    return counts;
-  }, [candidates]);
+  const severityCounts = useMemo(
+    () =>
+      countBy(candidates, (f) =>
+        severityClass(f.severity || 'info', f.rule_id),
+      ),
+    [candidates],
+  );
 
-  const nodeTypeCounts = useMemo(() => {
-    const counts = new Map<FindingNodeType, number>();
-    for (const f of candidates) {
-      const nt = normalizeFindingNodeType(f.node_type);
-      counts.set(nt, (counts.get(nt) ?? 0) + 1);
-    }
-    return counts;
-  }, [candidates]);
+  const nodeTypeCounts = useMemo(
+    () => countBy(candidates, (f) => normalizeFindingNodeType(f.node_type)),
+    [candidates],
+  );
 
   const decisionCounts = useMemo(() => {
     const counts: Record<DecisionFilter, number> = {
@@ -280,7 +249,7 @@ export function AiEscalationPanel({
 
   const hasNarrowedFilters =
     ruleFilters.length > 0 ||
-    decisionFilters.size < DECISION_FILTER_ORDER.length ||
+    decisionFilters.size < REVIEW_DECISION_FILTER_ORDER.length ||
     presentSeverities.some((s) => !sevFilters.has(s)) ||
     presentNodeTypes.some((t) => !nodeTypeFilters.has(t));
 
@@ -372,43 +341,27 @@ export function AiEscalationPanel({
 
   const filterGroups: ReviewFilterGroup[] = useMemo(
     () => [
-      {
-        label: 'Decision',
-        ariaLabel: 'Filter by decision',
-        options: DECISION_FILTER_ORDER.map((d) => ({
-          id: d,
-          label: DECISION_FILTER_LABELS[d],
-          count: decisionCounts[d],
-          selected: decisionFilters.has(d),
-          onToggle: () =>
-            setDecisionFilters((prev) => toggleInFilterSet(prev, d)),
-        })),
-      },
-      {
-        label: 'Severity',
-        ariaLabel: 'Filter by severity',
-        options: presentSeverities.map((sev) => ({
-          id: sev,
-          label: SEVERITY_LABELS[sev] ?? sev,
-          count: severityCounts.get(sev) ?? 0,
-          color: severityColor(severityClass(sev)),
-          selected: sevFilters.has(sev),
-          onToggle: () => setSevFilters((prev) => toggleInFilterSet(prev, sev)),
-        })),
-      },
-      {
-        label: 'Kind',
-        ariaLabel: 'Filter by kind',
-        options: presentNodeTypes.map((nt) => ({
-          id: nt,
-          label: nodeTypeLabel(nt),
-          count: nodeTypeCounts.get(nt) ?? 0,
-          color: nodeColor(nt),
-          selected: nodeTypeFilters.has(nt),
-          onToggle: () =>
-            setNodeTypeFilters((prev) => toggleInFilterSet(prev, nt)),
-        })),
-      },
+      decisionFilterGroup({
+        labels: DECISION_FILTER_LABELS,
+        counts: decisionCounts,
+        selected: decisionFilters,
+        onToggle: (d) =>
+          setDecisionFilters((prev) => toggleInFilterSet(prev, d)),
+      }),
+      severityFilterGroup({
+        options: presentSeverities,
+        counts: severityCounts,
+        selected: sevFilters,
+        onToggle: (sev) =>
+          setSevFilters((prev) => toggleInFilterSet(prev, sev)),
+      }),
+      nodeTypeFilterGroup({
+        options: presentNodeTypes,
+        counts: nodeTypeCounts,
+        selected: nodeTypeFilters,
+        onToggle: (nt) =>
+          setNodeTypeFilters((prev) => toggleInFilterSet(prev, nt)),
+      }),
     ],
     [
       decisionCounts,

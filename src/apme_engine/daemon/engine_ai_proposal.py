@@ -7,6 +7,7 @@ import contextlib
 import difflib
 import os
 from collections.abc import AsyncIterator, Mapping, Sequence
+from typing import TYPE_CHECKING
 
 from apme.v1.common_pb2 import (
     ProgressUpdate,
@@ -38,6 +39,9 @@ from apme_engine.daemon.engine_server_helpers import (
 )
 from apme_engine.daemon.engine_server_helpers import logger as logger
 from apme_engine.daemon.engine_server_state import EngineServicerState
+
+if TYPE_CHECKING:
+    from apme_engine.remediation.ai_provider import AIProvider
 from apme_engine.daemon.engine_session_stream import EngineSessionStreamMixin
 from apme_engine.daemon.session import (
     SessionState,
@@ -62,7 +66,7 @@ class EngineAiProposalMixin(EngineServicerState):
     """Engine AI escalation and proposal assembly."""
 
     @staticmethod
-    def _resolve_ai_provider(fix_opts: FixOptions | None) -> object | None:
+    def _resolve_ai_provider(fix_opts: FixOptions | None) -> AIProvider | None:
         """Create an AbbenayProvider when AI escalation is requested.
 
         Uses fix_opts.ai_model for the model, falls back to APME_AI_MODEL

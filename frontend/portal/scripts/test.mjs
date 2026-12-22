@@ -60,6 +60,18 @@ try {
                 root,
                 "frontend/packages/ui-workflow/src/shared/colors.ts",
             ),
+            "^@apme/ui-workflow/severity$": join(
+                root,
+                "frontend/packages/ui-workflow/src/shared/severity.ts",
+            ),
+            "^@apme/ui-workflow/remediation$": join(
+                root,
+                "frontend/packages/ui-workflow/src/remediation/index.ts",
+            ),
+            "^@apme/client$": join(
+                root,
+                "frontend/packages/apme-client/src/index.ts",
+            ),
             "^@apme/ui-workflow/graph$": join(
                 root,
                 "frontend/packages/ui-workflow/src/graph/index.ts",

@@ -13,20 +13,22 @@ import jsonpickle
 
 from .findings import Findings
 from .keyutil import get_obj_info_by_key, make_imported_taskfile_key
+from .metadata_models import (
+    ActionGroupMetadata,
+    ModuleMetadata,
+    RoleMetadata,
+    TaskFileMetadata,
+)
 from .model_loader import load_builtin_modules
 from .models import (
-    ActionGroupMetadata,
     Collection,
     ExecutableType,
     LoadType,
     Module,
-    ModuleMetadata,
     ObjectList,
     Role,
-    RoleMetadata,
     Task,
     TaskFile,
-    TaskFileMetadata,
     YAMLDict,
     YAMLValue,
 )

@@ -23,7 +23,8 @@ from apme_engine.argspec_coverage import (
 from apme_engine.cli.output import deduplicate_violations
 from apme_engine.daemon.engine_scan import _apply_rule_configs, _deduplicate_violations, _sort_violations
 from apme_engine.daemon.violation_convert import violation_dict_to_proto, violation_proto_to_dict
-from apme_engine.graph.content_graph import ContentGraph, ContentNode, NodeIdentity, NodeType, _violation_key
+from apme_engine.graph.content_graph import ContentGraph, ContentNode, NodeIdentity, NodeType
+from apme_engine.graph.content_model import _violation_key
 from apme_engine.graph.types import ViolationDict, YAMLDict
 from apme_engine.remediation.graph_engine import GraphRemediationEngine, RescanResult, _resolve_dirty_violations
 from apme_engine.remediation.registry import TransformRegistry

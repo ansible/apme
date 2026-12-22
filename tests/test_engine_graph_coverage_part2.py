@@ -35,12 +35,14 @@ from apme_engine.engine.finder import (
     search_module_files,
     search_taskfiles_for_playbooks,
 )
+from apme_engine.engine.metadata_models import (
+    Repository,
+)
 from apme_engine.engine.models import (
     File,
     Load,
     LoadType,
     Object,
-    Repository,
 )
 
 

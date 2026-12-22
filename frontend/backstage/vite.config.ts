@@ -45,6 +45,14 @@ export default defineConfig({
         replacement: at("../packages/ui-workflow/src/shared/colors.ts"),
       },
       {
+        find: "@apme/ui-workflow/severity",
+        replacement: at("../packages/ui-workflow/src/shared/severity.ts"),
+      },
+      {
+        find: "@apme/ui-workflow/remediation",
+        replacement: at("../packages/ui-workflow/src/remediation/index.ts"),
+      },
+      {
         find: "@apme/ui-workflow",
         replacement: at("../packages/ui-workflow/src/index.ts"),
       },

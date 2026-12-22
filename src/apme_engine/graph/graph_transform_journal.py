@@ -4,11 +4,10 @@ from __future__ import annotations
 
 import difflib
 from collections.abc import Iterable, Mapping
-from typing import TYPE_CHECKING, cast
 
-if TYPE_CHECKING:
-    pass
-
+from apme_engine.graph.content_defaults import _collect_defaults_paths as _collect_defaults_paths
+from apme_engine.graph.content_defaults import _defaults_supply_mode as _defaults_supply_mode
+from apme_engine.graph.content_defaults import _defaults_supply_update_only as _defaults_supply_update_only
 from apme_engine.graph.content_model import CoupledNodeChange as CoupledNodeChange
 from apme_engine.graph.content_model import EdgeType as EdgeType
 from apme_engine.graph.content_model import GraphState as GraphState
@@ -17,22 +16,16 @@ from apme_engine.graph.content_model import NodeType as NodeType
 from apme_engine.graph.content_model import SpliceConflictError as SpliceConflictError
 from apme_engine.graph.content_model import TransformGroup as TransformGroup
 from apme_engine.graph.content_model import TransformNodeEdit as TransformNodeEdit
-from apme_engine.graph.content_model import _collect_defaults_paths as _collect_defaults_paths
 from apme_engine.graph.content_model import _content_hash as _content_hash
-from apme_engine.graph.content_model import _defaults_supply_mode as _defaults_supply_mode
-from apme_engine.graph.content_model import _defaults_supply_update_only as _defaults_supply_update_only
 from apme_engine.graph.content_model import _detect_indent as _detect_indent
 from apme_engine.graph.content_model import _reindent as _reindent
 from apme_engine.graph.node_codec import TransformEditContext as TransformEditContext
 from apme_engine.graph.node_codec import _accepts_transform_context as _accepts_transform_context
 from apme_engine.graph.node_codec import _load_fragment as _load_fragment
-from apme_engine.graph.yaml_codec import _anchored_top_level_keys as _anchored_top_level_keys
-from apme_engine.graph.yaml_codec import _apply_top_level_scalar_changes as _apply_top_level_scalar_changes
-from apme_engine.graph.yaml_codec import _patch_top_level_scalars as _patch_top_level_scalars
-from apme_engine.graph.yaml_codec import _preserve_named_anchors as _preserve_named_anchors
-from apme_engine.graph.yaml_codec import _restore_node_state as _restore_node_state
-from apme_engine.graph.yaml_codec import _sanitize_external_aliases as _sanitize_external_aliases
-from apme_engine.graph.yaml_codec import _top_level_scalar_changes as _top_level_scalar_changes
+from apme_engine.graph.yaml_fields import _restore_node_state as _restore_node_state
+from apme_engine.graph.yaml_sanitize import _anchored_top_level_keys as _anchored_top_level_keys
+from apme_engine.graph.yaml_sanitize import _patch_top_level_scalars as _patch_top_level_scalars
+from apme_engine.graph.yaml_sanitize import _top_level_scalar_changes as _top_level_scalar_changes
 
 
 class TransformJournalMixin(GraphState):
@@ -303,7 +296,7 @@ class TransformJournalMixin(GraphState):
         node = self.get_node(node_id)
         indent_depth = node.indent_depth if node is not None else 0
         base_yaml = chosen[0].edits[node_id].before_yaml
-        return cast(str, self._replay_group_subset(chosen, node_id, selected, base_yaml, indent_depth))
+        return self._replay_group_subset(chosen, node_id, selected, base_yaml, indent_depth)
 
     def apply_yaml(self, node_id: str, yaml_content: str) -> bool:
         """Replace a node's YAML content and mark it dirty.

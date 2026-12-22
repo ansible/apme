@@ -42,6 +42,7 @@ from .finder import (
     search_taskfiles_for_playbooks,
     taskfile_source_context,
 )
+from .metadata_models import Repository
 from .models import (
     BecomeInfo,
     Collection,
@@ -57,7 +58,6 @@ from .models import (
     Play,
     Playbook,
     PlaybookFormatError,
-    Repository,
     Role,
     RoleInPlay,
     Task,

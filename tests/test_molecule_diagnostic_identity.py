@@ -12,7 +12,7 @@ from apme_engine.cli.output import deduplicate_violations
 from apme_engine.daemon.engine_scan import _deduplicate_violations, _sort_violations
 from apme_engine.daemon.native_validator_server import NativeValidatorServicer
 from apme_engine.daemon.violation_convert import violation_dict_to_proto, violation_proto_to_dict
-from apme_engine.graph.content_graph import _violation_key
+from apme_engine.graph.content_model import _violation_key
 from apme_engine.graph.types import ViolationDict
 from apme_engine.violation_identity import diagnostic_discriminator
 

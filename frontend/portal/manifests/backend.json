@@ -36,7 +36,8 @@
     "express-promise-router": "^4.1.1",
     "@backstage/plugin-scaffolder-node": "0.13.6",
     "undici": "^6.26.0",
-    "zod": "^3.25.76 || ^4.0.0"
+    "zod": "^3.25.76 || ^4.0.0",
+    "@apme/client": "*"
   },
   "peerDependencies": {
     "@ansible/portal-plugin-node": "^0.1.0-alpha.2"

@@ -218,7 +218,7 @@ def _fqcn_transform(task: CommentedMap, violation: ViolationDict) -> bool:
 
 def _build_registry_with_fqcn() -> TransformRegistry:
     reg = TransformRegistry()
-    reg.register("M001", node=_fqcn_transform)
+    reg.register_node("M001", _fqcn_transform)
     return reg
 
 
@@ -420,7 +420,15 @@ class TestGraphRemediationEngine:
         """Progress callback is invoked during remediation."""
         messages: list[str] = []
 
-        def on_progress(phase: str, msg: str, frac: float, level: int) -> None:
+        def on_progress(
+            phase: str,
+            msg: str,
+            frac: float,
+            level: int,
+            *,
+            ai_completed: int = 0,
+            ai_total: int = 0,
+        ) -> None:
             messages.append(msg)
 
         graph = ContentGraph()
@@ -460,7 +468,7 @@ class TestGraphRemediationEngine:
         graph = ContentGraph()
         graph.add_node(_make_node(module="apt"))
         registry = TransformRegistry()
-        registry.register("T999", node=_noop_transform)
+        registry.register_node("T999", _noop_transform)
 
         engine = GraphRemediationEngine(registry, graph, [_InfiniteRule()], max_passes=3)
         report = await engine.remediate()
@@ -698,7 +706,7 @@ class TestGraphRemediationEngine:
             return False
 
         registry = TransformRegistry()
-        registry.register("M001", node=_always_fail_transform)
+        registry.register_node("M001", _always_fail_transform)
 
         ai_provider = AsyncMock()
         ai_provider.propose_node_fix = AsyncMock(
@@ -768,7 +776,7 @@ class TestGraphRemediationEngine:
             return False
 
         registry = TransformRegistry()
-        registry.register("M001", node=_always_fail_transform)
+        registry.register_node("M001", _always_fail_transform)
 
         ai_provider = AsyncMock()
         ai_provider.propose_node_fix = AsyncMock(
@@ -870,7 +878,7 @@ class TestGraphRemediationEngine:
             return False
 
         registry = TransformRegistry()
-        registry.register("M001", node=_always_fail_transform)
+        registry.register_node("M001", _always_fail_transform)
 
         violations: list[ViolationDict] = [
             {

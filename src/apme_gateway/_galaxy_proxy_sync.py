@@ -21,16 +21,16 @@ import os
 import time
 
 from apme_gateway.api.schemas import require_https_galaxy_url
+from galaxy_proxy.admin_auth import ADMIN_TOKEN_ENV, ADMIN_TOKEN_HEADER
 
 logger = logging.getLogger(__name__)
+
+_PROXY_ADMIN_TOKEN_ENV = ADMIN_TOKEN_ENV
+_PROXY_ADMIN_TOKEN_HEADER = ADMIN_TOKEN_HEADER
 
 _PROXY_URL_ENV = "APME_GALAXY_PROXY_URL"
 _PROXY_URL_DEFAULT = "http://127.0.0.1:8765"
 
-_PROXY_ADMIN_TOKEN_ENV = "APME_PROXY_ADMIN_TOKEN"
-# Must match _ADMIN_TOKEN_HEADER in galaxy_proxy/proxy/server.py — the two
-# services deploy independently, so a one-side rename 403s config pushes.
-_PROXY_ADMIN_TOKEN_HEADER = "x-apme-proxy-token"
 
 _pending_push: asyncio.Task[None] | None = None
 

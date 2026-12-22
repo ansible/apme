@@ -257,26 +257,33 @@ class OperationRegistry:
         self,
         operation_id: str,
         new_status: OperationStatus,
-        **extra: Any,
+        *,
+        error: str | None = None,
+        error_code: str | None = None,
     ) -> None:
         """Move an operation to a new status and broadcast the change.
-
-        Extra keyword arguments are set on the ``OperationState`` (e.g.
-        ``error="some message"``).
 
         Args:
             operation_id: The operation to transition.
             new_status: Target status.
-            **extra: Additional attributes to set on the state.
+            error: Optional failure message stored on the state.
+            error_code: Optional machine-readable failure code.
         """
         op = self._ops.get(operation_id)
         if op is None:
             return
         old_status = op.status
         op.status = new_status
-        for k, v in extra.items():
-            if hasattr(op, k):
-                setattr(op, k, v)
+        payload: dict[str, Any] = {
+            "status": new_status.value,
+            "previous": old_status.value,
+        }
+        if error is not None:
+            op.error = error
+            payload["error"] = error
+        if error_code is not None:
+            op.error_code = error_code
+            payload["error_code"] = error_code
         if new_status in TERMINAL_STATUSES:
             self._terminal_times[operation_id] = time.monotonic()
         logger.info(
@@ -286,12 +293,6 @@ class OperationRegistry:
             new_status.value,
             op.project_id[:12],
         )
-        payload: dict[str, Any] = {
-            "status": new_status.value,
-            "previous": old_status.value,
-        }
-        if extra:
-            payload.update(extra)
         self._broadcast(op, SSEEventType.STATUS_CHANGED, payload)
 
     def set_operation_budget(self, operation_id: str, budget_seconds: int) -> None:
@@ -305,6 +306,7 @@ class OperationRegistry:
         if op is None or budget_seconds <= 0:
             return
         op.operation_budget_seconds = budget_seconds
+        op.notify_changed()
         self._broadcast(
             op,
             SSEEventType.STATUS_CHANGED,
@@ -326,6 +328,7 @@ class OperationRegistry:
         if op is None:
             return
         op.progress.append(entry)
+        op.notify_changed()
         self._broadcast(
             op,
             SSEEventType.PROGRESS,
@@ -396,6 +399,7 @@ class OperationRegistry:
             loop = asyncio.get_running_loop()
             op.escalate_ai_future = loop.create_future()
         self.transition(operation_id, OperationStatus.AWAITING_AI_TRIAGE)
+        op.notify_changed()
         self._broadcast(
             op,
             SSEEventType.AI_TRIAGE,
@@ -441,6 +445,7 @@ class OperationRegistry:
         # Compute openness at broadcast time: /approve can resolve the fresh
         # gate between lock release and this broadcast.
         gate_open = gate is not None and not gate.future.done()
+        op.notify_changed()
         self._broadcast(
             op,
             SSEEventType.PROPOSALS,
@@ -495,6 +500,7 @@ class OperationRegistry:
         if op is None:
             return
         op.result = result
+        op.notify_changed()
         self._broadcast(
             op,
             SSEEventType.RESULT,

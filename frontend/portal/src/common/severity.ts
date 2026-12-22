@@ -21,9 +21,26 @@ import {
   severityColorTokens,
 } from "@apme/ui-workflow/colors";
 import type { SeverityLevel, ThemeMode } from "@apme/ui-workflow/colors";
+import {
+  effectiveFixType,
+  fixMethodLabel,
+  type FixType,
+} from "@apme/ui-workflow/remediation";
+import {
+  SEVERITY_LABELS,
+  SEVERITY_ORDER,
+} from "@apme/ui-workflow/severity";
 import type { Severity } from "./types";
 
 export type { SeverityLevel, ThemeMode };
+export type { FixType } from "@apme/ui-workflow/remediation";
+export {
+  effectiveFixType,
+  fixMethodLabel,
+  normalizeRemediationClass,
+  remediationClassToFixType,
+} from "@apme/ui-workflow/remediation";
+export { SEVERITY_LABELS, SEVERITY_ORDER } from "@apme/ui-workflow/severity";
 
 export interface ViolationCountsBySeverity {
   critical: number;
@@ -33,27 +50,6 @@ export interface ViolationCountsBySeverity {
   low: number;
   info: number;
 }
-
-export type FixType = "auto" | "ai" | "manual";
-
-/** ADR-043 severity order (worst first) for filters and summaries. */
-export const SEVERITY_ORDER: SeverityLevel[] = [
-  "critical",
-  "error",
-  "high",
-  "medium",
-  "low",
-  "info",
-];
-
-const SEVERITY_LABELS: Record<SeverityLevel, string> = {
-  critical: "Critical",
-  error: "Error",
-  high: "High",
-  medium: "Medium",
-  low: "Low",
-  info: "Info",
-};
 
 const FIX_TYPE_TOOLTIPS: Record<FixType, string> = {
   auto: "Rule-based fix available at scan — applied when you run Generate fixes",
@@ -207,18 +203,6 @@ const APME_TO_PORTAL_SEVERITY: Record<string, SeverityLevel> = {
   unspecified: "medium",
 };
 
-const REMEDIATION_CLASS_TO_FIX_TYPE: Record<number, FixType> = {
-  1: "auto",
-  2: "ai",
-  3: "manual",
-};
-
-const REMEDIATION_CLASS_STRING_TO_NUMBER: Record<string, number> = {
-  "auto-fixable": 1,
-  "ai-candidate": 2,
-  "manual-review": 3,
-};
-
 // Category labels as shown in the live portal prototype
 export const APME_CATEGORY_MAP: Record<string, string> = {
   lint: "Lint",
@@ -360,46 +344,6 @@ export function severitySortOrder(level: string): number {
   return SEVERITY_ORDER.indexOf(normalizeSeverity(level));
 }
 
-/** Normalizes gateway remediation class (proto int or engine string) to portal 1/2/3. */
-export function normalizeRemediationClass(value: unknown): number {
-  if (typeof value === "number" && !Number.isNaN(value)) {
-    if (value >= 1 && value <= 3) {
-      return value;
-    }
-    return 3;
-  }
-  if (typeof value === "string") {
-    const trimmed = value.trim().toLowerCase();
-    const mapped = REMEDIATION_CLASS_STRING_TO_NUMBER[trimmed];
-    if (mapped !== undefined) {
-      return mapped;
-    }
-    const parsed = Number.parseInt(trimmed, 10);
-    if (!Number.isNaN(parsed) && parsed >= 1 && parsed <= 3) {
-      return parsed;
-    }
-  }
-  return 3;
-}
-
-export function remediationClassToFixType(
-  remClass: number,
-): FixType | undefined {
-  return REMEDIATION_CLASS_TO_FIX_TYPE[normalizeRemediationClass(remClass)];
-}
-
-/** Maps engine remediation class to UI fix type, respecting portal AI toggle. */
-export function effectiveFixType(
-  remClass: number,
-  enableAi: boolean,
-): FixType | undefined {
-  const base = remediationClassToFixType(normalizeRemediationClass(remClass));
-  if (base === "ai" && !enableAi) {
-    return "manual";
-  }
-  return base;
-}
-
 /** True when scan classification allows auto or AI proposal generation in the UI. */
 export function isFixableViolation(
   remClass: number,
@@ -417,16 +361,6 @@ export function proposalNeedsManualApproval(
   return effectiveFixType(remClass, enableAi) === "ai";
 }
 
-export function fixMethodLabel(fixType: FixType | undefined): string {
-  if (fixType === "auto") {
-    return "Rule-based fix";
-  }
-  if (fixType === "ai") {
-    return "AI fix";
-  }
-  return "Manual review";
-}
-
 /** Tooltip for fix-method column (scan classification, not post-remediate status). */
 export function fixMethodTooltip(fixType: FixType | undefined): string {
   return FIX_TYPE_TOOLTIPS[fixType ?? "manual"];
@@ -434,14 +368,7 @@ export function fixMethodTooltip(fixType: FixType | undefined): string {
 
 /** Short fix-tier label for fleet repo rows (design: QualityOverviewContent). */
 export function fixTierShortLabel(remClass: number, enableAi: boolean): string {
-  const fixType = effectiveFixType(remClass, enableAi);
-  if (fixType === "auto") {
-    return "Rule-based fix";
-  }
-  if (fixType === "ai") {
-    return "AI fix";
-  }
-  return "Manual review";
+  return fixMethodLabel(effectiveFixType(remClass, enableAi));
 }
 
 export function categoryLabel(apmeCategory: string): string {

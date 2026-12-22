@@ -25,7 +25,8 @@ from apme_engine.graph.content_graph import ContentGraph, ContentNode, EdgeType,
 from apme_engine.graph.rules._module_risk_mapping import get_risk_profile, resolve_field
 from apme_engine.graph.sensitivity import redact_urls_in_text
 
-from .models import Annotation, Location, RiskAnnotation, YAMLDict, YAMLValue
+from .models import Location, YAMLDict, YAMLValue
+from .risk_models import Annotation, RiskAnnotation
 
 
 class OpaPayloadSerializationError(RuntimeError):
