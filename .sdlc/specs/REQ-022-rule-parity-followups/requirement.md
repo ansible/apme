@@ -107,7 +107,7 @@ for this delivery and will remain documented gaps.
 
 ## References
 
-- [APME ansible-lint and ARI review](../../../docs/rules/APME_ANSIBLE_LINT_ARI_REVIEW.md)
+- [APME ansible-lint and ARI review](../../../docs/contributor/rules/APME_ANSIBLE_LINT_ARI_REVIEW.md)
 - [ansible-lint v26.10.1 source](https://github.com/ansible/ansible-lint/tree/v26.10.1/src/ansiblelint/rules)
 - [ARI rule source](https://github.com/ansible/ansible-risk-insight/tree/18cbf07185a4b9cf209b40b470a92ac2393db1b6/ansible_risk_insight/rules)
 

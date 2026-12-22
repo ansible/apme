@@ -2,7 +2,7 @@
 
 Thank you for your interest in contributing to APME! This document provides guidelines and best practices for contributing.
 
-For full local development setup, tooling reference, and tox environments, see [docs/guides/DEVELOPMENT.md](docs/guides/DEVELOPMENT.md).
+For full local development setup, tooling reference, and tox environments, see [docs/contributor/DEVELOPMENT.md](docs/contributor/DEVELOPMENT.md).
 
 ## Table of Contents
 
@@ -163,8 +163,8 @@ tox -e unit
 tox -e openapi
 ```
 
-See [docs/guides/DEVELOPMENT.md](docs/guides/DEVELOPMENT.md) for the full tox environment reference and pod lifecycle commands.
-The public REST contract lives at [docs/api/openapi.v1.json](docs/api/openapi.v1.json) (ADR-060).
+See [docs/contributor/DEVELOPMENT.md](docs/contributor/DEVELOPMENT.md) for the full tox environment reference and pod lifecycle commands.
+The public REST contract lives at [docs/user/api/openapi.v1.json](docs/user/api/openapi.v1.json) (ADR-060).
 
 ### Container Environment
 

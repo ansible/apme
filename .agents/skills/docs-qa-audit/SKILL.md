@@ -26,7 +26,7 @@ Use when:
 
 ## Output
 
-Markdown report written by default to `docs/reports/docs-qa-audit-YYYY-MM-DD.md`.
+Markdown report written by default to `docs/contributor/reports/docs-qa-audit-YYYY-MM-DD.md`.
 If invoked with `--output path/to/report.md`, write the report to that path
 instead. The report contains:
 1. **Coverage Matrix** — Questions with status (✓ covered / ⚠ partial / ✗ gap)
@@ -100,16 +100,16 @@ See [procedure.md](procedure.md) for the detailed step-by-step implementation gu
    - Create DR for each gap (if not already exists)
    - Draft answer stub based on code/ADR research
    - Suggest target doc file for the answer
-7. **Output Report** — Write to `docs/reports/docs-qa-audit-YYYY-MM-DD.md`
+7. **Output Report** — Write to `docs/contributor/reports/docs-qa-audit-YYYY-MM-DD.md`
 
 ## Search Locations
 
 | Content Type | Locations |
 |--------------|-----------|
-| User guides | `docs/guides/*.md` |
+| User guides | `docs/user/*.md`, `docs/admin/*.md` |
 | README | `README.md` |
-| Rule docs | `docs/rules/*.md`, `src/**/rules/*.md` |
-| API docs | `docs/architecture/*.md`, `docs/design/*.md`, `src/apme_gateway/api/` |
+| Rule docs | `docs/user/rules/*.md`, `docs/contributor/rules/*.md`, `src/**/rules/*.md` |
+| API docs | `docs/contributor/architecture/*.md`, `docs/contributor/design/*.md`, `src/apme_gateway/api/` |
 | ADRs | `.sdlc/adrs/*.md` |
 | CLI help | `src/apme_engine/cli/*.py` |
 | Config | `src/apme_engine/cli/_rules_yml.py`, `.apme/` patterns |
@@ -128,8 +128,8 @@ See [procedure.md](procedure.md) for the detailed step-by-step implementation gu
 
 | # | Question | Status | Source |
 |---|----------|--------|--------|
-| 1 | What is APME? | ✓ | [README.md#overview](../../README.md#overview) |
-| 2 | How do I install? | ✓ | [README.md#quick-start](../../README.md#quick-start) |
+| 1 | What is APME? | ✓ | [README.md#overview](../../../README.md#overview) |
+| 2 | How do I install? | ✓ | [README.md#quick-start](../../../README.md#quick-start) |
 | 3 | How do I write custom OPA rules? | ⚠ | ADR-042 (not user-facing) |
 | 4 | How do I use with Backstage? | ✗ | — |
 
@@ -138,7 +138,7 @@ See [procedure.md](procedure.md) for the detailed step-by-step implementation gu
 ### Gap: Backstage Integration
 - **Question**: How do I use APME with Backstage?
 - **DR Created**: DR-018-backstage-integration-guide
-- **Suggested Location**: `docs/guides/BACKSTAGE_INTEGRATION.md`
+- **Suggested Location**: `docs/user/BACKSTAGE_INTEGRATION.md`
 - **Draft Answer**: [See PR #XXX]
 ```
 
@@ -147,4 +147,4 @@ See [procedure.md](procedure.md) for the detailed step-by-step implementation gu
 - Run periodically before releases or customer engagements
 - Output is designed to feed presentation decks or release-readiness reviews
 - Gaps with DRs can be tracked via `/sdlc-status`
-- **Link format**: When the report lives in `docs/reports/`, use `../../` prefix for repo-root links
+- **Link format**: When the report lives in `docs/contributor/reports/`, use `../../../` prefix for repo-root links

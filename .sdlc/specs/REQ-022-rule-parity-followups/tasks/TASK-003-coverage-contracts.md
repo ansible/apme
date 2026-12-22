@@ -32,7 +32,7 @@ and identify broad schema/YAML/sanity gaps as explicitly deferred.
 |------|--------|---------|
 | `src/apme_engine/graph/rules/P001_*.md`–`P004_*.md` | Modify | Correct delegated behavior claims |
 | `src/apme_engine/graph/rules/L088_*.md` | Modify | State README existence behavior accurately |
-| `docs/rules/` | Modify | Keep coverage and mapping current |
+| `docs/user/rules/`, `docs/contributor/rules/` | Modify | Keep coverage and mapping current |
 
 ## Verification
 

@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Generate docs/rules/RULE_CATALOG.md and REMEDIATION_TIER_REPORT.md.
+"""Generate the rule catalog and remediation tier report.
+
+Outputs (regenerated in CI and by the ``rule-catalog`` prek hook):
+
+  - docs/user/rules/RULE_CATALOG.md
+  - docs/contributor/rules/REMEDIATION_TIER_REPORT.md
 
 Discovers rules from OPA (.rego), Native (GraphRule subclasses), Ansible
 (explicit imports), and Gitleaks.  For each rule, reports:
@@ -13,8 +18,8 @@ Run from repo root:  python tools/generate_rule_catalog.py
 Or via prek hook:    triggered on rule source changes.
 
 Outputs:
-  - docs/rules/RULE_CATALOG.md
-  - docs/rules/REMEDIATION_TIER_REPORT.md
+  - docs/user/rules/RULE_CATALOG.md
+  - docs/contributor/rules/REMEDIATION_TIER_REPORT.md
 """
 
 from __future__ import annotations
@@ -37,8 +42,8 @@ GITLEAKS_DIR = REPO_ROOT / "src" / "apme_engine" / "validators" / "gitleaks"
 TESTS_DIR = REPO_ROOT / "tests"
 INTEGRATION_TEST = TESTS_DIR / "rule_doc_integration_test.py"
 TRANSFORMS_INIT = REPO_ROOT / "src" / "apme_engine" / "remediation" / "transforms" / "__init__.py"
-OUTPUT = REPO_ROOT / "docs" / "rules" / "RULE_CATALOG.md"
-REMEDIATION_OUTPUT = REPO_ROOT / "docs" / "rules" / "REMEDIATION_TIER_REPORT.md"
+OUTPUT = REPO_ROOT / "docs" / "user" / "rules" / "RULE_CATALOG.md"
+REMEDIATION_OUTPUT = REPO_ROOT / "docs" / "contributor" / "rules" / "REMEDIATION_TIER_REPORT.md"
 
 sys.path.insert(0, str(REPO_ROOT / "tools"))
 from rule_analysis import (  # noqa: E402
@@ -654,7 +659,7 @@ def _prefix_section() -> list[str]:
         "## Rule ID Conventions",
         "",
         "Rule IDs identify the **type of check**, not the validator that runs it.",
-        "The prefix is orthogonal to severity — see [ADR-043](../../.sdlc/adrs/ADR-043-default-severity-assignment.md).",
+        "The prefix is orthogonal to severity — see [ADR-043](../../../.sdlc/adrs/ADR-043-default-severity-assignment.md).",
         "",
         "| Prefix | Category | ID ranges |",
         "|--------|----------|-----------|",
@@ -708,7 +713,7 @@ def _remediation_section(meta: list[RuleMetadata]) -> list[str]:
         f"| 2 | ai | {ai} | Task/block scope, no fixer — AI proposes patch (Abbenay) |",
         f"| 3 | manual | {manual} | Play/role/collection scope, cross-file, or info severity |",
         "",
-        "Full analysis and promotion candidates: [REMEDIATION_TIER_REPORT.md](REMEDIATION_TIER_REPORT.md).",
+        "Full analysis and promotion candidates: [REMEDIATION_TIER_REPORT.md](../../contributor/rules/REMEDIATION_TIER_REPORT.md).",
         "",
     ]
 
@@ -828,7 +833,7 @@ def generate() -> str:
     """Collect all rules and return RULE_CATALOG.md content.
 
     Returns:
-        Full markdown content for docs/rules/RULE_CATALOG.md.
+        Full markdown content for docs/user/rules/RULE_CATALOG.md.
     """
     all_rules = _collect_all_rules()
     meta = _enrich_all(all_rules)
@@ -1043,7 +1048,7 @@ def generate_remediation_report() -> str:
 
 
 def main() -> None:
-    """Write RULE_CATALOG.md and REMEDIATION_TIER_REPORT.md to docs/rules/."""
+    """Write RULE_CATALOG.md and REMEDIATION_TIER_REPORT.md to the docs tree."""
     catalog = generate()
     OUTPUT.write_text(catalog, encoding="utf-8")
     print(f"Wrote {OUTPUT} ({catalog.count(chr(10))} lines)")

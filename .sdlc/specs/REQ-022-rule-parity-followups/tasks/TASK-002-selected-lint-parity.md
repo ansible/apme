@@ -29,7 +29,7 @@ format validation, and collection `galaxy.yml` version validity.
 | File | Action | Purpose |
 |------|--------|---------|
 | `src/apme_engine/graph/rules/` | Modify | Add selected parity rules |
-| `docs/rules/` | Modify | Document new rules and parity status |
+| `docs/user/rules/` | Modify | Document new rules and parity status |
 | `src/apme_engine/graph/rules/rule_versions.json` | Modify | Register upstream lineage where applicable |
 
 ## Verification

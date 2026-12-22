@@ -278,7 +278,7 @@ alongside content violations.
 - [ADR-072: Unified Supply Chain SBOM/CVE/CWE](../../adrs/ADR-072-unified-supply-chain-sbom-cve-cwe.md)
 - [ADR-051: Dependency Health Scanning](../../adrs/ADR-051-dependency-health-scanning.md)
 - [DR-002: SBOM Format and Scope](../../decisions/closed/deferred/DR-002-sbom-format.md)
-- [docs/guides/CLI.md](../../../docs/guides/CLI.md) — `apme sbom`, `apme check`
+- [docs/user/CLI.md](../../../docs/user/CLI.md) — `apme sbom`, `apme check`
 - [Industry gap analysis](../../research/industry-gap-analysis.md) — SBOM/CVE compliance gaps
 
 ---

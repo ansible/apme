@@ -837,13 +837,13 @@ Check whether your changes affect areas covered by existing docs. Update any tha
 
 | Doc | When to update |
 |-----|----------------|
-| `docs/guides/DEVELOPMENT.md` | New dev workflows, setup changes, new rule patterns |
-| `docs/architecture/` | Container topology, gRPC contract changes, new services |
-| `docs/architecture/` | Request lifecycle, serialization, payload shape changes |
-| `docs/guides/DEPLOYMENT.md` | Podman pod spec, container config, env vars |
-| `docs/rules/LINT_RULE_MAPPING.md` | New or renamed rule IDs |
-| `docs/design/DESIGN_VALIDATORS.md` | Validator abstraction changes |
-| `docs/design/DESIGN_REMEDIATION.md` | Remediation engine changes |
+| `docs/contributor/DEVELOPMENT.md` | New dev workflows, setup changes, new rule patterns |
+| `docs/contributor/architecture/` | Container topology, gRPC contract changes, new services |
+| `docs/contributor/architecture/` | Request lifecycle, serialization, payload shape changes |
+| `docs/admin/DEPLOYMENT.md` | Podman pod spec, container config, env vars |
+| `docs/user/rules/LINT_RULE_MAPPING.md` | New or renamed rule IDs |
+| `docs/contributor/design/DESIGN_VALIDATORS.md` | Validator abstraction changes |
+| `docs/contributor/design/DESIGN_REMEDIATION.md` | Remediation engine changes |
 
 If a new rule was added, regenerate the catalog:
 

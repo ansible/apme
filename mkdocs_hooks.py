@@ -79,7 +79,7 @@ def _rewrite_match(match: re.Match[str], base_dir: str) -> str:
 
 def on_page_markdown(markdown: str, *, page, config, files) -> str:
     """Rewrite out-of-docs relative links to absolute GitHub URLs."""
-    # src_uri is docs-relative, e.g. 'guides/CLI.md' → base dir 'guides'.
+    # src_uri is docs-relative, e.g. 'user/CLI.md' → base dir 'user'.
     base_dir = page.file.src_uri.rpartition("/")[0]
     markdown = _MD_LINK_RE.sub(lambda m: _rewrite_match(m, base_dir), markdown)
     markdown = _HTML_ATTR_RE.sub(lambda m: _rewrite_match(m, base_dir), markdown)

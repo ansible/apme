@@ -15,7 +15,7 @@ import tempfile
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-ARTIFACT = REPO_ROOT / "docs" / "api" / "openapi.v1.json"
+ARTIFACT = REPO_ROOT / "docs" / "user" / "api" / "openapi.v1.json"
 
 
 def _canonical_openapi_json() -> str:
@@ -31,7 +31,7 @@ def _canonical_openapi_json() -> str:
 
 
 def export_openapi(*, check: bool) -> int:
-    """Write or verify ``docs/api/openapi.v1.json``.
+    """Write or verify ``docs/user/api/openapi.v1.json``.
 
     Args:
         check: When True, compare against the committed file and exit 1

@@ -162,7 +162,7 @@ incrementally.
   date, migration link) and injects `Deprecation`, `Sunset`, and
   `Link` headers into responses for registered endpoints
 - **OpenAPI baseline (implemented):** FastAPI-generated schema is
-  checked in at [`docs/api/openapi.v1.json`](../../docs/api/openapi.v1.json).
+  checked in at [`docs/user/api/openapi.v1.json`](../../docs/user/api/openapi.v1.json).
   Regenerate with `tox -e openapi`. CI/prek enforce **freshness**
   (committed file == current `create_app().openapi()`), not semantic
   breaking-change detection — additive `/api/v1` discipline remains a
