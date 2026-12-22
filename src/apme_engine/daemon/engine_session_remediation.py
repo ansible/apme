@@ -633,23 +633,32 @@ class SessionRemediationMixin(EngineServicerState):
         # A graph-only rescan cannot establish that they have been fixed.
         session.file_violations = [dict(v) for v in initial_violations if _is_file_finding(v)]
         initial_violations = [v for v in initial_violations if not _is_file_finding(v)]
-        # Findings that locate neither a source position nor a node describe the
-        # run itself. Infrastructure failures can be reassessed by a later
-        # validator rescan, while other unattached findings are retained for
-        # every report because neither the graph ledger nor a file rescan can
-        # reproduce them.
-        run_level_violations = [v for v in initial_violations if not str(v.get("path", ""))]
+        # Findings the graph ledger cannot hold are kept for every report:
+        # run-level findings with no path, and findings whose path is not a
+        # graph node (for example a validator hit in a vars file outside the
+        # playbook graph). ``register_violations`` silently drops unknown node
+        # IDs, and a file rescan only reproduces findings the file validators
+        # can re-derive. Infrastructure failures can be reassessed by a later
+        # validator rescan; other unattached findings have no other source.
+        unledgered_violations: list[ViolationDict] = []
+        ledgered_violations: list[ViolationDict] = []
+        for violation in initial_violations:
+            path = str(violation.get("path", ""))
+            if path and graph.get_node(path) is not None:
+                ledgered_violations.append(violation)
+            else:
+                unledgered_violations.append(violation)
+        initial_violations = ledgered_violations
         session.unattached_violations = [
             dict(v)
-            for v in run_level_violations
+            for v in unledgered_violations
             if normalize_rule_id(str(v.get("rule_id", ""))) not in _INFRASTRUCTURE_RULES
         ]
         session.infrastructure_violations = [
             dict(v)
-            for v in run_level_violations
+            for v in unledgered_violations
             if normalize_rule_id(str(v.get("rule_id", ""))) in _INFRASTRUCTURE_RULES
         ]
-        initial_violations = [v for v in initial_violations if str(v.get("path", ""))]
 
         loop = asyncio.get_running_loop()
         originals = await loop.run_in_executor(None, _load_yaml_originals, yaml_paths, temp_dir)

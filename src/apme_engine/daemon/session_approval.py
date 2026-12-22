@@ -551,14 +551,17 @@ def _enrich_violations_from_graph(
             v["co_fixes"] = co_fixes  # type: ignore[assignment]
 
 
-def _unattached_key(violation: ViolationDict) -> tuple[str, str, object, str, str]:
+def _unattached_key(violation: ViolationDict) -> tuple[str, str, object, str, str, str]:
     """Identify one run-level finding for merge decisions.
 
     Args:
-        violation: Finding without a source position or graph node.
+        violation: Finding the graph ledger cannot hold.
 
     Returns:
         Comparable identity for the finding's reported content and source.
+        ``path`` is part of the identity: off-graph findings (for example
+        Gitleaks hits) locate themselves by path with an empty ``file``, so
+        two findings can agree on every other field and still be distinct.
     """
     line = violation.get("line")
     return (
@@ -567,6 +570,7 @@ def _unattached_key(violation: ViolationDict) -> tuple[str, str, object, str, st
         tuple(line) if isinstance(line, list) else line,
         str(violation.get("message", "")),
         str(violation.get("source", "")),
+        str(violation.get("path", "")),
     )
 
 

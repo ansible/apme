@@ -274,7 +274,8 @@ function UploadContent() {
             <ul>
               {session.result.remaining_violations.map((item, index) => (
                 <li key={index}>
-                  {item.rule_id} · {item.file} · {item.message}
+                  {item.rule_id} · {item.path || item.file}
+                  {item.line ? `:${item.line}` : ""} · {item.message}
                 </li>
               ))}
             </ul>
