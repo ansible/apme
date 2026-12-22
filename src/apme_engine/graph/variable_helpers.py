@@ -21,6 +21,17 @@ from apme_engine.graph.content_graph import (
 )
 from apme_engine.graph.sensitivity import var_looks_sensitive
 
+try:
+    from jinja2 import Environment as _JinjaEnvironment  # type: ignore[import-not-found]
+    from jinja2 import nodes as _jinja_nodes
+    from jinja2.exceptions import TemplateSyntaxError as _JinjaTemplateSyntaxError  # type: ignore[import-not-found]
+
+    _JINJA_ENV = _JinjaEnvironment()
+except ImportError:  # pragma: no cover - jinja2 ships with ansible-core
+    _JINJA_ENV = None
+    _jinja_nodes = None
+    _JinjaTemplateSyntaxError = None
+
 TASK_TYPES: frozenset[NodeType] = frozenset({NodeType.TASK, NodeType.HANDLER})
 
 _JINJA_VAR_RE = re.compile(r"\{\{(.*?)\}\}", re.DOTALL)
@@ -186,6 +197,165 @@ def extract_jinja_refs(texts: list[str]) -> set[str]:
         for m in _JINJA_VAR_RE.findall(text):
             refs.update(extract_bare_refs([m.strip()]))
     return refs
+
+
+def extract_default_guarded_refs(
+    templates: list[str],
+    bare_expressions: list[str] | None = None,
+) -> set[str]:
+    """Return identifiers whose every reference is protected by a Jinja ``default`` filter.
+
+    A reference is protected when it is the value consumed by a ``default``
+    filter (``optional | default('fallback')``, also spelled ``d``) without an
+    intermediate filter or operation evaluating it first.  Arguments of the
+    filter are evaluated eagerly, so identifiers used there stay exposed.
+    ``templates`` are parsed as full Jinja templates so statement-level uses
+    (``{% if flag %}``, ``{% for x in items %}``) are classified alongside
+    ``{{ ... }}`` expressions.  A template that cannot be parsed exposes every
+    reference found by the legacy extractor.  ``bare_expressions`` (``when`` /
+    ``changed_when``) are implicit Jinja, so text outside embedded ``{{ ... }}``
+    blocks is classified too.
+
+    Args:
+        templates: Jinja template strings (``{{ ... }}`` and ``{% ... %}``).
+        bare_expressions: Strings evaluated wholly as Jinja expressions.
+
+    Returns:
+        Names referenced at least once and never outside a ``default`` input.
+    """
+    if _JINJA_ENV is None or _jinja_nodes is None or _JinjaTemplateSyntaxError is None:
+        return set()
+    guarded: set[str] = set()
+    exposed: set[str] = set()
+    for text in templates:
+        _collect_default_guarded_template_names(text, guarded, exposed)
+    for text in bare_expressions or []:
+        _collect_bare_default_guarded_names(text, guarded, exposed)
+    return guarded - exposed
+
+
+def _collect_default_guarded_template_names(text: str, guarded: set[str], exposed: set[str]) -> None:
+    """Classify identifiers in one full Jinja template as guarded or exposed.
+
+    Malformed templates cannot be proven guarded, so every reference found by
+    the legacy ``{{ ... }}`` extractor is recorded as exposed.  This keeps a
+    malformed statement or expression from being excused by another use of the
+    same name under ``default``.
+
+    Args:
+        text: Jinja template text, including ``{% ... %}`` statements.
+        guarded: Accumulator for identifiers seen only under a ``default`` input.
+        exposed: Accumulator for identifiers seen outside one.
+    """
+    if not text or _JINJA_ENV is None or _jinja_nodes is None or _JinjaTemplateSyntaxError is None:
+        return
+    try:
+        template = _JINJA_ENV.parse(text)
+    except _JinjaTemplateSyntaxError:
+        exposed.update(extract_jinja_refs([text]))
+        return
+    _walk_default_guarded_names(template, protected=False, guarded=guarded, exposed=exposed)
+
+
+def _collect_bare_default_guarded_names(text: str, guarded: set[str], exposed: set[str]) -> None:
+    """Classify one bare Jinja expression, including text around ``{{ }}`` blocks.
+
+    Args:
+        text: Implicit-Jinja expression (``when`` / ``changed_when``).
+        guarded: Accumulator for identifiers seen only under a ``default`` input.
+        exposed: Accumulator for identifiers seen outside one.
+    """
+    blocks = list(_JINJA_VAR_RE.finditer(text))
+    if not blocks:
+        _collect_default_guarded_names(text.strip(), guarded, exposed)
+        return
+    placeholders: set[str] = set()
+    for match in blocks:
+        _collect_default_guarded_names(match.group(1).strip(), guarded, exposed)
+    parts: list[str] = []
+    last = 0
+    for index, match in enumerate(blocks):
+        placeholder = f"_apme_template_block_{index}"
+        placeholders.add(placeholder)
+        parts.append(text[last : match.start()])
+        parts.append(f" {placeholder} ")
+        last = match.end()
+    parts.append(text[last:])
+    _collect_default_guarded_names("".join(parts).strip(), guarded, exposed)
+    guarded.difference_update(placeholders)
+    exposed.difference_update(placeholders)
+
+
+def _collect_default_guarded_names(expression: str, guarded: set[str], exposed: set[str]) -> None:
+    """Classify identifiers in one Jinja expression as guarded or exposed.
+
+    Malformed expressions cannot be proven guarded, so the legacy extractor's
+    references are recorded as exposed.
+
+    Args:
+        expression: Jinja expression without ``{{ }}`` delimiters.
+        guarded: Accumulator for identifiers seen only under a ``default`` input.
+        exposed: Accumulator for identifiers seen outside one.
+    """
+    if not expression or _JINJA_ENV is None or _jinja_nodes is None or _JinjaTemplateSyntaxError is None:
+        return
+    try:
+        template = _JINJA_ENV.parse("{{ " + expression + " }}")
+    except _JinjaTemplateSyntaxError:
+        exposed.update(extract_bare_refs([expression]))
+        return
+    _walk_default_guarded_names(template, protected=False, guarded=guarded, exposed=exposed)
+
+
+def _walk_default_guarded_names(
+    node: object,
+    *,
+    protected: bool,
+    guarded: set[str],
+    exposed: set[str],
+) -> None:
+    """Walk a Jinja AST marking names reached directly through a ``default`` input.
+
+    Only a name (or a nested ``default``) that reaches ``default`` without an
+    intermediate filter or operation stays protected; anything evaluated first
+    is exposed.
+
+    Args:
+        node: Current Jinja AST node.
+        protected: Whether the node is the direct input of a ``default`` filter.
+        guarded: Accumulator for protected identifiers.
+        exposed: Accumulator for unprotected identifiers.
+    """
+    if _jinja_nodes is None:
+        return
+    if not isinstance(node, _jinja_nodes.Node):
+        return
+    if isinstance(node, _jinja_nodes.Filter) and node.name.split(".")[-1] in {"default", "d"}:
+        _walk_default_guarded_names(node.node, protected=True, guarded=guarded, exposed=exposed)
+        for arg in node.args:
+            _walk_default_guarded_names(arg, protected=False, guarded=guarded, exposed=exposed)
+        for kwarg in node.kwargs:
+            _walk_default_guarded_names(kwarg.value, protected=False, guarded=guarded, exposed=exposed)
+        if node.dyn_args is not None:
+            _walk_default_guarded_names(node.dyn_args, protected=False, guarded=guarded, exposed=exposed)
+        if node.dyn_kwargs is not None:
+            _walk_default_guarded_names(node.dyn_kwargs, protected=False, guarded=guarded, exposed=exposed)
+        return
+    if isinstance(node, _jinja_nodes.Name):
+        # Store/param targets (``{% set x = ... %}``, loop variables) bind a
+        # name instead of reading it, so only load contexts are references.
+        if getattr(node, "ctx", "load") == "load":
+            (guarded if protected else exposed).add(node.name)
+        return
+    if isinstance(node, (_jinja_nodes.Getattr, _jinja_nodes.Getitem)):
+        # Ansible's undefined value self-propagates through attribute and item
+        # access, so the object side keeps an enclosing default's protection.
+        _walk_default_guarded_names(node.node, protected=protected, guarded=guarded, exposed=exposed)
+        if isinstance(node, _jinja_nodes.Getitem):
+            _walk_default_guarded_names(node.arg, protected=False, guarded=guarded, exposed=exposed)
+        return
+    for child in node.iter_child_nodes():
+        _walk_default_guarded_names(child, protected=False, guarded=guarded, exposed=exposed)
 
 
 def sensitive_root_refs(texts: list[str]) -> set[str]:

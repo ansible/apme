@@ -37,7 +37,27 @@ Variable use may be undefined.
     - name: Use defined var
       ansible.builtin.debug:
         msg: "{{ my_var }}"
+    - name: Use an optional var with an explicit fallback
+      ansible.builtin.debug:
+        msg: "{{ optional_var | default('blue') }}"
 ```
+
+An explicit fallback protects the value it filters directly: ``optional_var``
+is not reported in ``{{ optional_var | default('blue') }}``. The fallback
+expression is still analyzed, so ``{{ optional_var | default(other_var) }}``
+reports ``other_var`` when it is undefined. A filter or operation between the
+value and ``default`` evaluates the value first, so
+``{{ optional_var | upper | default('BLUE') }}`` still reports
+``optional_var``. Attribute and item access keep the protection because
+Ansible's undefined value propagates through them, while index expressions are
+still analyzed. Statement-level uses (``{% if optional_var %}``,
+``{% for x in optional_var %}``) are classified alongside ``{{ ... }}``
+expressions, so a ``default`` in one block does not hide an unguarded use in a
+statement (and a malformed template keeps all its references exposed). In
+``when`` conditions, an unguarded use outside a ``{{ ... }}`` block is checked
+even when another use is guarded, so
+``when: "{{ optional_var | default(false) }} and optional_var"`` reports
+``optional_var``.
 
 ``register`` is in scope for ``changed_when`` / ``failed_when`` on the
 same task (those clauses run after the module). It is **not** in scope
