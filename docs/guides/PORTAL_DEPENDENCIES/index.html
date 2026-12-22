@@ -1,0 +1,662 @@
+<!DOCTYPE html>
+<html class="writer-html5" lang="en" >
+<head>
+    <meta charset="utf-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><link rel="canonical" href="https://ansible.github.io/apme/docs/guides/PORTAL_DEPENDENCIES/" />
+      <link rel="shortcut icon" href="../../img/favicon.ico" />
+    <title>Portal Dependencies Tab - APME — Ansible Policy & Modernization Engine</title>
+    <link rel="stylesheet" href="../../css/theme.css" />
+    <link rel="stylesheet" href="../../css/theme_extra.css" />
+        <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/styles/github.min.css" />
+    
+      <script>
+        // Current page data
+        var mkdocs_page_name = "Portal Dependencies Tab";
+        var mkdocs_page_input_path = "guides/PORTAL_DEPENDENCIES.md";
+        var mkdocs_page_url = "/apme/docs/guides/PORTAL_DEPENDENCIES/";
+      </script>
+    
+    <!--[if lt IE 9]>
+      <script src="../../js/html5shiv.min.js"></script>
+    <![endif]-->
+      <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/highlight.min.js"></script>
+      <script>hljs.highlightAll();</script> 
+</head>
+
+<body class="wy-body-for-nav" role="document">
+
+  <div class="wy-grid-for-nav">
+    <nav data-toggle="wy-nav-shift" class="wy-nav-side stickynav">
+    <div class="wy-side-scroll">
+      <div class="wy-side-nav-search">
+          <a href="../.." class="icon icon-home"> APME — Ansible Policy & Modernization Engine
+        </a><div role="search">
+  <form id ="rtd-search-form" class="wy-form" action="../../search.html" method="get">
+      <input type="text" name="q" placeholder="Search docs" aria-label="Search docs" title="Type search term here" />
+  </form>
+</div>
+      </div>
+
+      <div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="Navigation menu">
+              <ul>
+                <li class="toctree-l1"><a class="reference internal" href="../..">Home</a>
+                </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Guides</span></p>
+              <ul class="current">
+                  <li class="toctree-l1"><a class="reference internal" href="../">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../CLI/">CLI</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../DEPLOYMENT/">Deployment</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../DEVELOPMENT/">Development</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../TESTING/">Testing</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../RULE_CONFIGURATION/">Rule Configuration</a>
+                  </li>
+                  <li class="toctree-l1 current"><a class="reference internal current" href="#">Portal Dependencies Tab</a>
+    <ul class="current">
+    <li class="toctree-l2"><a class="reference internal" href="#what-this-tab-answers">What this tab answers</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#where-the-data-comes-from">Where the data comes from</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#the-tab-at-a-glance">The tab at a glance</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#header-row">Header row</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#the-collections-table">The Collections table</a>
+        <ul>
+    <li class="toctree-l3"><a class="reference internal" href="#source-where-the-collection-came-from">Source: where the collection came from</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#included-via-declared-vs-detected-vs-dependency">Included via: Declared vs Detected vs Dependency</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#license">License</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#review-findings">Review findings</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#the-python-packages-table">The Python packages table</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#dependency-tree">Dependency tree</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#error-and-empty-states">Error and empty states</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#why-apme-records-this-at-all">Why APME records this at all</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#further-reading">Further reading</a>
+    </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../MCP_SERVER/">MCP Server</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../ABBENAY_AI/">Abbenay AI Providers</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../GIT_REQUIREMENTS/">Git Requirements</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../SAFE_GIT_FETCH/">Safe Git Fetch</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../MOLECULE/">Molecule Validation</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../PODMAN_OPA_ISSUES/">Podman/OPA Troubleshooting</a>
+                  </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Architecture</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/">Pipeline Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/00-overview/">00 — Pipeline Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/01-initialization-and-ingestion/">01 — Initialization and Ingestion</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/02-session-management/">02 — Session Management</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/03-formatting/">03 — Formatting</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/04-parse-and-graph/">04 — Parse and Graph</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/05-collection-resolution/">05 — Collection Resolution</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/06-validator-fanout/">06 — Validator Fan-out</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/07-tier1-remediation/">07 — Tier 1 Remediation</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/08-ai-remediation/">08 — AI-Assisted Remediation</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/09-post-ai-deterministic/">09 — Post-AI Deterministic Pass</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/10-human-approval/">10 — Human Approval Flow</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/11-result-assembly/">11 — Result Assembly</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/12-output-and-presentation/">12 — CLI Output and Presentation</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/13-gateway-and-persistence/">13 — Gateway and Persistence</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/14-ui-integration/">14 — UI Integration</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/15-concurrency-model/">15 — Concurrency Model</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/16-diagnostics/">16 — Diagnostics</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/17-scaling-and-deployment/">17 — Scaling and Deployment</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/18-shared-ui-workflow-and-hosts/">18 — Shared UI Workflow and Hosts</a>
+                  </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Rules Reference</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../rules/">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../rules/RULE_CATALOG/">Rule Catalog</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../rules/LINT_RULE_MAPPING/">Lint Rule Mapping</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../rules/RULE_DOC_FORMAT/">Rule Doc Format</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../rules/REMEDIATION_TIER_REPORT/">Remediation Tier Report</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../rules/APME_ANSIBLE_LINT_ARI_REVIEW/">ansible-lint / ARI Review</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../rules/ANSIBLELINT_COVERAGE/">ansible-lint Coverage</a>
+                  </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Design</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../design/">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../design/DESIGN_REMEDIATION/">Remediation Engine</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../design/DESIGN_VALIDATORS/">Validators</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../design/DESIGN_AI_ESCALATION/">AI Escalation</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../design/THIRD_PARTY_EXTENSIBILITY_OPTIONS/">Third-Party Extensibility</a>
+                  </li>
+              </ul>
+              <ul>
+                <li class="toctree-l1"><a class="reference internal" href="../../api/">Gateway API</a>
+                </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Reports</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../reports/docs-accuracy-audit-2026-12-21/">Docs Accuracy Audit 2026-12-21</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../reports/docs-qa-audit-2026-06-10/">Docs QA Audit 2026-06-10</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../reports/docs-qa-audit-2026-05-21/">Docs QA Audit 2026-05-21</a>
+                  </li>
+              </ul>
+              <ul>
+                <li class="toctree-l1"><a class="reference internal" href="../../presentations/">Presentations</a>
+                </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Archive</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../archive/">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../archive/ANSIBLE_CORE_MIGRATION/">Ansible Core Migration</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../archive/ARCHITECTURE/">Architecture (legacy)</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../archive/DATA_FLOW/">Data Flow (legacy)</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../archive/DESIGN_DASHBOARD/">Dashboard Design (legacy)</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../archive/RESEARCH_REVIEW/">Research Review</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../archive/research/">Research</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../archive/mockups/">Mockups</a>
+                  </li>
+              </ul>
+      </div>
+    </div>
+    </nav>
+
+    <section data-toggle="wy-nav-shift" class="wy-nav-content-wrap">
+      <nav class="wy-nav-top" role="navigation" aria-label="Mobile navigation menu">
+          <i data-toggle="wy-nav-top" class="fa fa-bars"></i>
+          <a href="../..">APME — Ansible Policy & Modernization Engine</a>
+        
+      </nav>
+      <div class="wy-nav-content">
+        <div class="rst-content"><div role="navigation" aria-label="breadcrumbs navigation">
+  <ul class="wy-breadcrumbs">
+    <li><a href="../.." class="icon icon-home" aria-label="Docs"></a></li>
+          <li class="breadcrumb-item">Guides</li>
+      <li class="breadcrumb-item active">Portal Dependencies Tab</li>
+    <li class="wy-breadcrumbs-aside">
+          <a href="https://github.com/ansible/apme/edit/main/docs/guides/PORTAL_DEPENDENCIES.md">Edit on ansible/apme</a>
+    </li>
+  </ul>
+  <hr/>
+</div>
+          <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
+            <div class="section" itemprop="articleBody">
+              
+                <h1 id="portal-ui-dependencies-tab">Portal UI: Dependencies Tab</h1>
+<p>This guide explains the <strong>Dependencies</strong> tab of a project page in the Portal —
+what every element means, where the data comes from, and why it is worth
+looking at. It is written for users of the UI, not developers; implementation
+references are linked at the end.</p>
+<h2 id="what-this-tab-answers">What this tab answers</h2>
+<p>The Quality tab tells you what is wrong with <em>your</em> content. The Dependencies
+tab tells you what your content <em>leans on</em> — and whether any of that is a
+risk. A project can pass every lint and modernization rule and still break at
+runtime because a collection it uses ships deprecated module options, or carry
+a Python package with a published CVE.</p>
+<p>The tab shows, for the latest quality scan of the repository:</p>
+<ul>
+<li>every <strong>Ansible collection</strong> the project uses, where it came from, and how
+  it got included;</li>
+<li>every <strong>Python package</strong> in the scan's environment;</li>
+<li>the <strong>license</strong> of each dependency;</li>
+<li>open <strong>review findings</strong> (collections) and <strong>CVEs</strong> (Python packages)
+  attached to each dependency;</li>
+<li>a <strong>dependency tree</strong> of the recorded environment.</li>
+</ul>
+<h2 id="where-the-data-comes-from">Where the data comes from</h2>
+<p>When a quality scan runs, the engine builds a session environment for your
+project: it installs the collections your project declares or references,
+plus the Python packages they need. After the scan, the engine reads back
+<em>what actually installed</em> — collections with versions, licenses, and installer
+provenance; Python packages from the environment — and records it as the
+project's dependency manifest in the Gateway
+(<a href="https://github.com/ansible/apme/blob/main/.sdlc/adrs/ADR-040-scan-metadata-enrichment.md">ADR-040</a>). The tab displays
+that manifest; it does not install or contact anything itself.</p>
+<p>Two consequences worth knowing:</p>
+<ul>
+<li>The list reflects the <strong>latest scan</strong>, not the current state of your
+  repository. Change your <code>requirements.yml</code> and the tab still shows the old
+  picture until the next scan runs. The header line "Discovered from latest
+  quality scan · <em>timestamp</em>" tells you how fresh the data is; the underlined
+  <em>quality scan</em> link jumps to the Quality tab filtered to the dependencies
+  category, where you can start a new scan.</li>
+<li><strong>Refresh dependencies</strong> re-fetches what the Gateway already has. It does
+  not run a new scan.</li>
+</ul>
+<p>Before any scan exists, the tab shows <em>No quality scans yet</em> with a <strong>Scan</strong>
+button.</p>
+<h2 id="the-tab-at-a-glance">The tab at a glance</h2>
+<p><img alt="Dependencies tab overview with numbered callouts explained below" src="../../images/screenshots/portal-dependencies-tab.svg" /></p>
+<blockquote>
+<p><strong>TODO (screenshot):</strong> the image above is a placeholder. Replace it with an
+annotated capture of the real tab — the placeholder's caption lists exactly
+which ten elements to capture and mark with callout numbers. The table
+below already documents each numbered element.</p>
+</blockquote>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Element</th>
+<th>What it means</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>Summary counts</td>
+<td>Total collections and Python packages discovered by the latest scan</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Build execution environment</td>
+<td>Hands the dependency list to the EE Builder wizard (see below)</td>
+</tr>
+<tr>
+<td>3</td>
+<td>Refresh dependencies</td>
+<td>Re-fetches the manifest from the Gateway; does not rescan</td>
+</tr>
+<tr>
+<td>4</td>
+<td>Scan provenance line</td>
+<td>When the data was captured; links to the Quality tab's dependencies category</td>
+</tr>
+<tr>
+<td>5</td>
+<td>Collections table</td>
+<td>One row per installed collection, worst findings first</td>
+</tr>
+<tr>
+<td>6</td>
+<td>Included-via pill</td>
+<td>How the collection entered the project: Declared, Detected, or Dependency</td>
+</tr>
+<tr>
+<td>7</td>
+<td>License cell</td>
+<td>Red text means the license is proprietary — see License</td>
+</tr>
+<tr>
+<td>8</td>
+<td>Review findings pill</td>
+<td>Count of open findings for that collection; opens the findings modal</td>
+</tr>
+<tr>
+<td>9</td>
+<td>Python packages table</td>
+<td>One row per Python package in the scan environment</td>
+</tr>
+<tr>
+<td>10</td>
+<td>Dependency tree</td>
+<td>Recorded environment tree as a diagram or text</td>
+</tr>
+</tbody>
+</table>
+<h2 id="header-row">Header row</h2>
+<p><strong>Counts</strong> — "N collections · M Python packages" totals everything the scan
+recorded. This is the inventory's size at a glance; the two tables below
+break it down.</p>
+<p><strong>Build execution environment</strong> — collects everything the tab knows into a
+prefilled <em>Execution Environment Builder</em> wizard: collections (with versions)
+and Python packages (as <code>name==version</code> pins) are passed over, and the wizard
+opens with them already entered. <code>ansible-core</code> is deliberately <em>not</em> pinned,
+because the base image you pick in the wizard supplies the Ansible runtime —
+pinning the scanner's copy would override that choice. The button only
+appears when the EE Builder template is available in the catalog.</p>
+<p><strong>Refresh dependencies</strong> — see above.</p>
+<h2 id="the-collections-table">The Collections table</h2>
+<p>One row per installed collection, sorted with the most open findings first.
+Empty state: <em>No collections detected</em>.</p>
+<table>
+<thead>
+<tr>
+<th>Column</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>FQCN</strong></td>
+<td>Fully Qualified Collection Name, e.g. <code>community.general</code> — the collection's unique identity</td>
+</tr>
+<tr>
+<td><strong>Version</strong></td>
+<td>The version that the scan actually installed</td>
+</tr>
+<tr>
+<td><strong>Source</strong></td>
+<td>Where it was installed from: <strong>Certified</strong>, <strong>Validated</strong>, <strong>Community</strong>, or <strong>Git</strong> (see below)</td>
+</tr>
+<tr>
+<td><strong>Included via</strong></td>
+<td>How it entered the project: <strong>Declared</strong>, <strong>Detected</strong>, or <strong>Dependency</strong> (see below)</td>
+</tr>
+<tr>
+<td><strong>License</strong></td>
+<td>The collection's license, red when proprietary (see below)</td>
+</tr>
+<tr>
+<td><strong>Review findings</strong></td>
+<td>Open findings for this collection; a count pill opens the detail modal, a check mark means none</td>
+</tr>
+</tbody>
+</table>
+<h3 id="source-where-the-collection-came-from">Source: where the collection came from</h3>
+<p>The Galaxy Proxy writes an installer-provenance marker when it installs each
+collection, and the tab reads it back. The label tells you which channel the
+collection was pulled from, which matters for support expectations:</p>
+<ul>
+<li><strong>Certified</strong> — from a Red Hat certified repository (part of a supported
+  Ansible Automation Platform subscription);</li>
+<li><strong>Validated</strong> — from a Red Hat validated repository (partner content,
+  tested with AAP but not certified);</li>
+<li><strong>Community</strong> — from a community Galaxy server;</li>
+<li><strong>Git</strong> — installed directly from a Git repository, typically via a
+  <code>requirements.yml</code> entry with a <code>type: git</code> source (see
+  <a href="../GIT_REQUIREMENTS/">Git Requirements</a>).</li>
+</ul>
+<p>An unrecognized value falls back to <strong>Unknown</strong>.</p>
+<h3 id="included-via-declared-vs-detected-vs-dependency">Included via: Declared vs Detected vs Dependency</h3>
+<p>This is the column that answers <em>"why is this here?"</em> The engine knows two
+things about every collection: whether your project <em>asked</em> for it, and
+whether your content <em>uses</em> it. It classifies each installed collection as:</p>
+<ul>
+<li><strong>Declared</strong> — listed in a requirements file (<code>requirements.yml</code>). You
+  asked for it explicitly, with (usually) a version. This is the contract:
+  what you pinned is what you get.</li>
+<li><strong>Detected</strong> — not in any requirements file, but your playbooks and roles
+  reference it by FQCN. The scan resolved those references and installed the
+  collection so your content could be analyzed. Detected dependencies are
+  the classic silent risk: your project depends on them at runtime, but
+  nothing in the repository pins them, so a future run may resolve a
+  different (or missing) version.</li>
+<li><strong>Dependency</strong> — not declared and not directly referenced: something else
+  pulled it in as a transitive dependency. You did not ask for it and may
+  not use it directly, but it is in your environment.</li>
+</ul>
+<p>The practical value of the distinction:</p>
+<table>
+<thead>
+<tr>
+<th>Inclusion</th>
+<th>You asked</th>
+<th>You use</th>
+<th>Risk the label surfaces</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Declared</td>
+<td>yes</td>
+<td>maybe</td>
+<td>Version pin drift; health of something you committed to</td>
+</tr>
+<tr>
+<td>Detected</td>
+<td>no</td>
+<td>yes</td>
+<td><strong>Unpinned runtime dependency</strong> — consider declaring it in <code>requirements.yml</code></td>
+</tr>
+<tr>
+<td>Dependency</td>
+<td>no</td>
+<td>indirectly</td>
+<td>Supply-chain exposure you did not choose</td>
+</tr>
+</tbody>
+</table>
+<p>A common outcome after reading this tab: collections that show <strong>Detected</strong>
+are candidates for promotion to explicit declarations, so the next scan (and
+every consumer of the project) resolves exactly what you meant.</p>
+<h3 id="license">License</h3>
+<p>The license recorded by the installed collection's metadata, colored by
+its classified status. Three renderings appear in the table:</p>
+<ul>
+<li><strong>red text</strong> — the license status is <code>proprietary</code>. The tooltip reads
+  <em>"This dependency is not open source. Review its license with legal
+  before use."</em> Red is a prompt for a legal review, not a finding — no rule
+  fired, but redistributing or embedding this dependency may carry
+  obligations;</li>
+<li>plain text — the license is recorded and was <strong>not</strong> classified as
+  proprietary. That means one of two things: it was recognized as an
+  open-source license, or it could not be recognized at all (<code>unknown</code>
+  status). Both render identically — only proprietary gets color — so
+  plain text does not by itself confirm an open-source license. If the
+  license matters for your use, read the license string and confirm;</li>
+<li><strong>Not recorded</strong> — the collection ships no license metadata at all.</li>
+</ul>
+<h3 id="review-findings">Review findings</h3>
+<p>The count pill shows <strong>open</strong> findings attached to that collection —
+acknowledged ones are excluded from the count. Selecting the pill opens a
+modal listing every finding: severity chip, rule ID, message, category, and
+file and line, with an acknowledge control. Acknowledged findings are shown
+de-emphasized with an unacknowledge control. A check mark in the table
+means no open findings.</p>
+<p><img alt="Findings detail modal" src="../../images/screenshots/portal-dependencies-findings-modal.svg" /></p>
+<blockquote>
+<p><strong>TODO (screenshot):</strong> placeholder — replace with the real findings modal
+(the caption in the image lists what to capture).</p>
+</blockquote>
+<p>Findings arrive from two directions:</p>
+<ul>
+<li><strong>collection health</strong> — the scan ran a curated subset of APME's own rules
+  <em>against the collection's content</em> installed in the session environment
+  (<a href="https://github.com/ansible/apme/blob/main/.sdlc/adrs/ADR-051-dependency-health-scanning.md">ADR-051</a>). Your project is clean; the collection inside it may not be.</li>
+<li><strong>dependency-category rules</strong> — findings from your own project's rules
+  that reference the collection.</li>
+</ul>
+<p>Acknowledging a finding in the modal hides it from counts — the UI
+counterpart of CLI suppression (see <a href="../RULE_CONFIGURATION/">Rule
+Configuration</a>). Acknowledgement is
+permission-gated.</p>
+<h2 id="the-python-packages-table">The Python packages table</h2>
+<p>One row per Python package recorded in the scan environment — this includes
+<code>ansible-core</code>, collection dependencies, and transitive PyPI packages, with
+the same worst-first ordering and license rendering as collections.</p>
+<table>
+<thead>
+<tr>
+<th>Column</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Package</strong></td>
+<td>PEP 503-normalized distribution name</td>
+</tr>
+<tr>
+<td><strong>Version</strong></td>
+<td>Installed version</td>
+</tr>
+<tr>
+<td><strong>License</strong></td>
+<td>From package metadata; red when proprietary</td>
+</tr>
+<tr>
+<td><strong>CVEs</strong></td>
+<td>Open security findings for that package; count pill opens the modal</td>
+</tr>
+</tbody>
+</table>
+<p>The <strong>CVEs</strong> column is fed by the dependency auditor
+(<a href="https://github.com/ansible/apme/blob/main/.sdlc/adrs/ADR-051-dependency-health-scanning.md">ADR-051</a>): installed
+packages are checked against a vulnerability database, and matching findings
+are attached here. A package with a CVE count deserves attention even when
+your own content is spotless — this is the supply-chain risk the tab exists
+to surface.</p>
+<h2 id="dependency-tree">Dependency tree</h2>
+<p>The bottom section shows the recorded dependency tree of the scan
+environment in two forms, toggled by <strong>Diagram</strong> / <strong>Text tree</strong>:</p>
+<ul>
+<li><strong>Diagram</strong> — installed packages as nodes with recorded relationships as
+  edges. Large graphs are truncated at 500 packages and 2,000 relationships
+  for readability; a warning appears when that happens, and the text tree
+  and the tables above remain complete. When no relationships were recorded,
+  packages are shown without connections.</li>
+<li><strong>Text tree</strong> — the recorded <code>uv pip tree</code> output of the session
+  environment, verbatim.</li>
+</ul>
+<p><img alt="Dependency tree section" src="../../images/screenshots/portal-dependency-tree.svg" /></p>
+<blockquote>
+<p><strong>TODO (screenshot):</strong> placeholder — replace with the real dependency tree
+(the caption in the image lists what to capture).</p>
+</blockquote>
+<h2 id="error-and-empty-states">Error and empty states</h2>
+<table>
+<thead>
+<tr>
+<th>State</th>
+<th>What you see</th>
+<th>What to do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>No scan yet</td>
+<td><em>No quality scans yet</em> + <strong>Scan</strong> button</td>
+<td>Run a scan to discover dependencies</td>
+</tr>
+<tr>
+<td>Scan without manifest</td>
+<td><em>Run a quality scan to discover dependencies.</em></td>
+<td>Rescan</td>
+</tr>
+<tr>
+<td>Gateway unreachable</td>
+<td><em>Ansible content modernization is temporarily unavailable. Check that the modernization service is running, then try again.</em></td>
+<td>Check the Gateway service, then refresh</td>
+</tr>
+<tr>
+<td>No rows in a table</td>
+<td><em>No collections detected</em> / <em>No Python packages detected</em></td>
+<td>Genuine empty inventory, or a scan that installed nothing</td>
+</tr>
+</tbody>
+</table>
+<h2 id="why-apme-records-this-at-all">Why APME records this at all</h2>
+<p>The manifest behind this tab is not just for the UI
+(<a href="https://github.com/ansible/apme/blob/main/.sdlc/adrs/ADR-040-scan-metadata-enrichment.md">ADR-040</a>): the Gateway
+persists it so that consumers — CI/CD gates, the Controller, reports — can
+ask <em>"does this project depend on anything with critical findings?"</em> without
+re-running a scan. The tab is the human window onto that same data.</p>
+<h2 id="further-reading">Further reading</h2>
+<ul>
+<li><a href="https://github.com/ansible/apme/blob/main/.sdlc/adrs/ADR-040-scan-metadata-enrichment.md">ADR-040 — Scan Metadata Enrichment</a> — the dependency manifest contract</li>
+<li><a href="https://github.com/ansible/apme/blob/main/.sdlc/adrs/ADR-051-dependency-health-scanning.md">ADR-051 — Dependency Health Scanning</a> — collection health and CVE auditing</li>
+<li><a href="../GIT_REQUIREMENTS/">Git Requirements</a> — Git-sourced collections</li>
+<li><a href="../RULE_CONFIGURATION/">Rule Configuration</a> — suppression (the CLI counterpart of acknowledgement)</li>
+<li><a href="../CLI/">CLI</a> — scanning from the command line</li>
+</ul>
+              
+            </div>
+          </div><footer>
+    <div class="rst-footer-buttons" role="navigation" aria-label="Footer Navigation">
+        <a href="../RULE_CONFIGURATION/" class="btn btn-neutral float-left" title="Rule Configuration"><span class="icon icon-circle-arrow-left"></span> Previous</a>
+        <a href="../MCP_SERVER/" class="btn btn-neutral float-right" title="MCP Server">Next <span class="icon icon-circle-arrow-right"></span></a>
+    </div>
+
+  <hr/>
+
+  <div role="contentinfo">
+    <!-- Copyright etc -->
+  </div>
+
+  Built with <a href="https://www.mkdocs.org/">MkDocs</a> using a <a href="https://github.com/readthedocs/sphinx_rtd_theme">theme</a> provided by <a href="https://readthedocs.org">Read the Docs</a>.
+</footer>
+          
+        </div>
+      </div>
+
+    </section>
+
+  </div>
+
+  <div class="rst-versions" role="note" aria-label="Versions">
+  <span class="rst-current-version" data-toggle="rst-current-version">
+    
+        <span>
+          <a href="https://github.com/ansible/apme" class="fa fa-code-fork" style="color: #fcfcfc"> ansible/apme</a>
+        </span>
+    
+    
+      <span><a href="../RULE_CONFIGURATION/" style="color: #fcfcfc">&laquo; Previous</a></span>
+    
+    
+      <span><a href="../MCP_SERVER/" style="color: #fcfcfc">Next &raquo;</a></span>
+    
+  </span>
+</div>
+    <script src="../../js/jquery-3.6.0.min.js"></script>
+    <script>var base_url = "../..";</script>
+    <script src="../../js/theme_extra.js"></script>
+    <script src="../../js/theme.js"></script>
+      <script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.3/dist/mermaid.min.js"></script>
+      <script src="../../js/mermaid-init.js"></script>
+      <script src="../../search/main.js"></script>
+    <script>
+        jQuery(function () {
+            SphinxRtdTheme.Navigation.enable(true);
+        });
+    </script>
+
+</body>
+</html>

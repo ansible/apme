@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="360" viewBox="0 0 720 360">
+  <rect x="1" y="1" width="718" height="358" rx="8" fill="#f6f8fa" stroke="#d0d7de" stroke-width="2" stroke-dasharray="8 4"/>
+  <rect x="1" y="1" width="718" height="46" rx="8" fill="#fff8c5"/>
+  <text x="24" y="30" font-family="monospace" font-size="16" font-weight="bold" fill="#1f2328">TODO — screenshot: portal-dependency-tree.png</text>
+  <text x="24" y="76" font-family="sans-serif" font-size="14" fill="#1f2328" font-weight="bold">The Dependency tree section at the bottom of the Dependencies tab:</text>
+  <g font-family="sans-serif" font-size="13" fill="#333">
+    <text x="40" y="104">- Diagram / Text tree toggle, with the text tree showing the recorded</text>
+    <text x="40" y="126">  dependency tree (uv pip tree output) of the scan session</text>
+    <text x="40" y="148">- diagram view: installed packages as nodes, recorded relationships as edges</text>
+  </g>
+  <text x="24" y="190" font-family="sans-serif" font-size="13" fill="#333" font-weight="bold">How to stage the state:</text>
+  <g font-family="sans-serif" font-size="13" fill="#333">
+    <text x="40" y="214">- use a project with a modest dependency graph (10-30 packages) so the</text>
+    <text x="40" y="236">  diagram stays legible at page width</text>
+    <text x="40" y="258">- capture the Text tree view as a second image if space allows</text>
+  </g>
+  <text x="24" y="310" font-family="sans-serif" font-size="12" fill="#57606a">Replace this file with the annotated PNG (same basename, .png) and update the reference in</text>
+  <text x="24" y="328" font-family="sans-serif" font-size="12" fill="#57606a">docs/guides/PORTAL_DEPENDENCIES.md. Delete this SVG once the PNG exists.</text>
+</svg>

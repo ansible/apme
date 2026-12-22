@@ -1,0 +1,840 @@
+<!DOCTYPE html>
+<html class="writer-html5" lang="en" >
+<head>
+    <meta charset="utf-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><link rel="canonical" href="https://ansible.github.io/apme/docs/guides/ABBENAY_AI/" />
+      <link rel="shortcut icon" href="../../img/favicon.ico" />
+    <title>Abbenay AI Providers - APME — Ansible Policy & Modernization Engine</title>
+    <link rel="stylesheet" href="../../css/theme.css" />
+    <link rel="stylesheet" href="../../css/theme_extra.css" />
+        <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/styles/github.min.css" />
+    
+      <script>
+        // Current page data
+        var mkdocs_page_name = "Abbenay AI Providers";
+        var mkdocs_page_input_path = "guides/ABBENAY_AI.md";
+        var mkdocs_page_url = "/apme/docs/guides/ABBENAY_AI/";
+      </script>
+    
+    <!--[if lt IE 9]>
+      <script src="../../js/html5shiv.min.js"></script>
+    <![endif]-->
+      <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/highlight.min.js"></script>
+      <script>hljs.highlightAll();</script> 
+</head>
+
+<body class="wy-body-for-nav" role="document">
+
+  <div class="wy-grid-for-nav">
+    <nav data-toggle="wy-nav-shift" class="wy-nav-side stickynav">
+    <div class="wy-side-scroll">
+      <div class="wy-side-nav-search">
+          <a href="../.." class="icon icon-home"> APME — Ansible Policy & Modernization Engine
+        </a><div role="search">
+  <form id ="rtd-search-form" class="wy-form" action="../../search.html" method="get">
+      <input type="text" name="q" placeholder="Search docs" aria-label="Search docs" title="Type search term here" />
+  </form>
+</div>
+      </div>
+
+      <div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="Navigation menu">
+              <ul>
+                <li class="toctree-l1"><a class="reference internal" href="../..">Home</a>
+                </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Guides</span></p>
+              <ul class="current">
+                  <li class="toctree-l1"><a class="reference internal" href="../">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../CLI/">CLI</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../DEPLOYMENT/">Deployment</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../DEVELOPMENT/">Development</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../TESTING/">Testing</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../RULE_CONFIGURATION/">Rule Configuration</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../PORTAL_DEPENDENCIES/">Portal Dependencies Tab</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../MCP_SERVER/">MCP Server</a>
+                  </li>
+                  <li class="toctree-l1 current"><a class="reference internal current" href="#">Abbenay AI Providers</a>
+    <ul class="current">
+    <li class="toctree-l2"><a class="reference internal" href="#gateway-admin-proxy-adr-070">Gateway admin proxy (ADR-070)</a>
+        <ul>
+    <li class="toctree-l3"><a class="reference internal" href="#memory-secret-store-abbenay-v202685">Memory secret store (Abbenay &gt;= v2026.8.5)</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#file-secret-store-abbenay-v202686">File secret store (Abbenay &gt;= v2026.8.6)</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#writable-config-volume-498">Writable config volume (#498)</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#supported-engines">Supported Engines</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#quick-start-openrouter">Quick Start: OpenRouter</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#direct-anthropic-api">Direct Anthropic API</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#vertex-ai-gcp">Vertex AI (GCP)</a>
+        <ul>
+    <li class="toctree-l3"><a class="reference internal" href="#known-valid-models">Known Valid Models</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#option-a-workload-identity-recommended-for-gkeocp">Option A: Workload Identity (recommended for GKE/OCP)</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#option-b-service-account-key-non-gke-clusters">Option B: Service Account Key (non-GKE clusters)</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#option-c-inline-key-devci-only">Option C: Inline key (dev/CI only)</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#corporate-vertex-proxy">Corporate Vertex Proxy</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#ollama-local-self-hosted">Ollama (Local / Self-Hosted)</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#multiple-providers">Multiple Providers</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#environment-variables-vertex-ai">Environment Variables (Vertex AI)</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#install-upgrade">Install / Upgrade</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#verify">Verify</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#troubleshooting">Troubleshooting</a>
+    </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../GIT_REQUIREMENTS/">Git Requirements</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../SAFE_GIT_FETCH/">Safe Git Fetch</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../MOLECULE/">Molecule Validation</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../PODMAN_OPA_ISSUES/">Podman/OPA Troubleshooting</a>
+                  </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Architecture</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/">Pipeline Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/00-overview/">00 — Pipeline Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/01-initialization-and-ingestion/">01 — Initialization and Ingestion</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/02-session-management/">02 — Session Management</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/03-formatting/">03 — Formatting</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/04-parse-and-graph/">04 — Parse and Graph</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/05-collection-resolution/">05 — Collection Resolution</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/06-validator-fanout/">06 — Validator Fan-out</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/07-tier1-remediation/">07 — Tier 1 Remediation</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/08-ai-remediation/">08 — AI-Assisted Remediation</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/09-post-ai-deterministic/">09 — Post-AI Deterministic Pass</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/10-human-approval/">10 — Human Approval Flow</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/11-result-assembly/">11 — Result Assembly</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/12-output-and-presentation/">12 — CLI Output and Presentation</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/13-gateway-and-persistence/">13 — Gateway and Persistence</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/14-ui-integration/">14 — UI Integration</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/15-concurrency-model/">15 — Concurrency Model</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/16-diagnostics/">16 — Diagnostics</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/17-scaling-and-deployment/">17 — Scaling and Deployment</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/18-shared-ui-workflow-and-hosts/">18 — Shared UI Workflow and Hosts</a>
+                  </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Rules Reference</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../rules/">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../rules/RULE_CATALOG/">Rule Catalog</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../rules/LINT_RULE_MAPPING/">Lint Rule Mapping</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../rules/RULE_DOC_FORMAT/">Rule Doc Format</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../rules/REMEDIATION_TIER_REPORT/">Remediation Tier Report</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../rules/APME_ANSIBLE_LINT_ARI_REVIEW/">ansible-lint / ARI Review</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../rules/ANSIBLELINT_COVERAGE/">ansible-lint Coverage</a>
+                  </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Design</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../design/">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../design/DESIGN_REMEDIATION/">Remediation Engine</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../design/DESIGN_VALIDATORS/">Validators</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../design/DESIGN_AI_ESCALATION/">AI Escalation</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../design/THIRD_PARTY_EXTENSIBILITY_OPTIONS/">Third-Party Extensibility</a>
+                  </li>
+              </ul>
+              <ul>
+                <li class="toctree-l1"><a class="reference internal" href="../../api/">Gateway API</a>
+                </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Reports</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../reports/docs-accuracy-audit-2026-12-21/">Docs Accuracy Audit 2026-12-21</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../reports/docs-qa-audit-2026-06-10/">Docs QA Audit 2026-06-10</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../reports/docs-qa-audit-2026-05-21/">Docs QA Audit 2026-05-21</a>
+                  </li>
+              </ul>
+              <ul>
+                <li class="toctree-l1"><a class="reference internal" href="../../presentations/">Presentations</a>
+                </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Archive</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../archive/">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../archive/ANSIBLE_CORE_MIGRATION/">Ansible Core Migration</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../archive/ARCHITECTURE/">Architecture (legacy)</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../archive/DATA_FLOW/">Data Flow (legacy)</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../archive/DESIGN_DASHBOARD/">Dashboard Design (legacy)</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../archive/RESEARCH_REVIEW/">Research Review</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../archive/research/">Research</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../archive/mockups/">Mockups</a>
+                  </li>
+              </ul>
+      </div>
+    </div>
+    </nav>
+
+    <section data-toggle="wy-nav-shift" class="wy-nav-content-wrap">
+      <nav class="wy-nav-top" role="navigation" aria-label="Mobile navigation menu">
+          <i data-toggle="wy-nav-top" class="fa fa-bars"></i>
+          <a href="../..">APME — Ansible Policy & Modernization Engine</a>
+        
+      </nav>
+      <div class="wy-nav-content">
+        <div class="rst-content"><div role="navigation" aria-label="breadcrumbs navigation">
+  <ul class="wy-breadcrumbs">
+    <li><a href="../.." class="icon icon-home" aria-label="Docs"></a></li>
+          <li class="breadcrumb-item">Guides</li>
+      <li class="breadcrumb-item active">Abbenay AI Providers</li>
+    <li class="wy-breadcrumbs-aside">
+          <a href="https://github.com/ansible/apme/edit/main/docs/guides/ABBENAY_AI.md">Edit on ansible/apme</a>
+    </li>
+  </ul>
+  <hr/>
+</div>
+          <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
+            <div class="section" itemprop="articleBody">
+              
+                <h1 id="abbenay-ai-provider-configuration">Abbenay AI Provider Configuration</h1>
+<p>This guide covers configuring APME's Abbenay AI service for Tier 2
+(AI-assisted) remediation. Abbenay supports multiple LLM backends via the
+Vercel AI SDK.</p>
+<h2 id="gateway-admin-proxy-adr-070">Gateway admin proxy (ADR-070)</h2>
+<p>In the Simple in-pod topology (ADR-070), Abbenay serves HTTP admin
+on <code>:8787</code> and gRPC on loopback (<code>--grpc-host 127.0.0.1 --grpc-port 50057</code>;
+image ≥ v2026.8.0). The operator exposes no cluster Service or hostPort for
+Abbenay. Local Podman
+(<code>tox -e up</code>) publishes HTTP on host port 8787 by default, with <code>hostIP:
+127.0.0.1</code>; if 8787 is occupied, <code>up.sh</code> selects a free port from 8787–8887
+and prints the authoritative URL. gRPC stays loopback.
+<code>pod.yaml</code> sets <code>ABBENAY_HTTP_AUTH=0</code> so the dashboard loads without a Bearer
+token (local dev only — do not disable HTTP auth when exposing Abbenay beyond
+your machine). Gateway HTTP admin still uses <code>127.0.0.1:8787</code> (shared netns).
+Engine
+gRPC uses a shared Unix socket (<code>APME_ABBENAY_ADDR=unix:///tmp/abbenay-run/abbenay/daemon.sock</code>)
+because <code>abbenay-client</code> ≥ 2026.8.7 rejects consumer tokens on plaintext TCP.
+The Gateway reverse-proxies an
+<strong>allowlisted</strong> admin surface:</p>
+<table>
+<thead>
+<tr>
+<th>Gateway</th>
+<th>Abbenay</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>GET/POST /api/v1/ai/config</code></td>
+<td><code>/api/config</code></td>
+</tr>
+<tr>
+<td><code>GET /api/v1/ai/engines</code></td>
+<td><code>/api/engines</code></td>
+</tr>
+<tr>
+<td><code>GET /api/v1/ai/providers</code></td>
+<td><code>/api/providers</code></td>
+</tr>
+<tr>
+<td><code>POST /api/v1/ai/provider/{id}/configure</code></td>
+<td><code>/api/provider/{id}/configure</code></td>
+</tr>
+<tr>
+<td><code>DELETE /api/v1/ai/provider/{id}</code></td>
+<td><code>/api/provider/{id}</code></td>
+</tr>
+<tr>
+<td><code>GET/POST /api/v1/ai/secrets</code></td>
+<td><code>/api/secrets</code></td>
+</tr>
+<tr>
+<td><code>DELETE /api/v1/ai/secrets/{key}</code></td>
+<td><code>/api/secrets/{key}</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>GET /api/v1/ai/models</code> remains Engine → Abbenay gRPC (<code>ListAIModels</code>). Chat
+is <strong>not</strong> proxied. Set <code>APME_ABBENAY_HTTP_URL</code> (default
+<code>http://127.0.0.1:8787</code> for loopback-only Simple topology) and
+<code>APME_ABBENAY_HTTP_TOKEN</code> on the Gateway — must match Abbenay's HTTP server
+token (<code>ABBENAY_API_TOKEN</code> / <code>server.api_token_env</code>). This is separate from
+<code>APME_ABBENAY_TOKEN</code>, the Engine's <code>abbenay-client</code> consumer token (sent as
+<code>x-abbenay-token</code> on gRPC). The two values may match only when configured
+identically (the Podman dev pod uses the same value for convenience). Cleartext
+HTTP is allowed only for loopback hosts
+(<code>127.0.0.1</code>, <code>localhost</code>, <code>::1</code>); any non-loopback URL must use HTTPS, and the
+Gateway proxy keeps TLS certificate validation enabled.</p>
+<h3 id="memory-secret-store-abbenay-v202685">Memory secret store (Abbenay &gt;= v2026.8.5)</h3>
+<p>Abbenay supports a process-lifetime in-memory secret store for containerized
+environments where a system keychain is unavailable. Secrets (API keys) can be
+injected at runtime via the Gateway proxy instead of requiring deploy-time
+Secrets at install time.</p>
+<p><strong>Inject a secret at runtime:</strong></p>
+<pre><code class="language-bash">curl -X POST http://gateway:8080/api/v1/ai/secrets \
+  -H &quot;Content-Type: application/json&quot; \
+  -d '{&quot;key&quot;: &quot;OPENROUTER_API_KEY&quot;, &quot;value&quot;: &quot;sk-or-...&quot;, &quot;secretStore&quot;: &quot;memory&quot;}'
+</code></pre>
+<p><strong>List stored secret names:</strong></p>
+<pre><code class="language-bash">curl http://gateway:8080/api/v1/ai/secrets
+</code></pre>
+<p>The response lists engine API-key slots (name, engine, <code>hasValue</code>, and
+<code>secretStore</code> when a registry backend holds the value). It does <strong>not</strong>
+return secret values. Deploy-time env-injected keys typically show
+<code>hasValue: false</code> here because env is not a registry backend. Custom keys
+that are not an engine's default env var name are not listed.</p>
+<p><strong>Remove a secret:</strong> Abbenay defaults omitted <code>secretStore</code> to <strong>keychain</strong>.
+Always pass the store you used when injecting, or the delete will no-op
+against the wrong backend (and still return success):</p>
+<pre><code class="language-bash">curl -X DELETE 'http://gateway:8080/api/v1/ai/secrets/OPENROUTER_API_KEY?secretStore=memory'
+</code></pre>
+<p>After injecting a secret, configure a provider to use it via
+<code>POST /api/v1/ai/provider/{id}/configure</code> with <code>secretName</code> and
+<code>secretStore: memory</code>. Memory-stored secrets do not survive Abbenay or pod
+restarts. For keys that must survive a restart, use the file store below,
+or Kubernetes Secrets / env vars (<code>secret_store: env</code>).</p>
+<h3 id="file-secret-store-abbenay-v202686">File secret store (Abbenay &gt;= v2026.8.6)</h3>
+<p>For durable API keys in containers (no system keychain), Abbenay persists
+secrets to <code>&lt;configDir&gt;/secrets.json</code> on the <strong>same writable volume</strong> as
+<code>config.yaml</code>. Abbenay writes the file mode <code>0600</code>. On macOS Podman Machine,
+<code>up.sh</code> runs only the Abbenay container as UID 0 and GID 0. Rootless Podman
+maps that UID to the virtiofs owner, so the file store can use owner-only
+permissions without exposing secrets to other host users or changing other
+containers' user namespace. The startup wrapper makes the Abbenay runtime
+directory traversable by group 0 and the Unix socket group-readable and
+writable so Engine and Gateway can use the existing token-authenticated gRPC
+connection.
+Gateway reverse-proxies the JSON body unchanged and does <strong>not</strong> store keys
+(ADR-070). Pair file-store usage with a durable config volume:</p>
+<table>
+<thead>
+<tr>
+<th>Deploy</th>
+<th>Volume</th>
+<th>Survives</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Operator (when enabled)</strong></td>
+<td><code>emptyDir</code> by default</td>
+<td>Abbenay <strong>container</strong> restart; lost on <strong>pod</strong> recycle. Check the operator guide for supported persistence options.</td>
+</tr>
+<tr>
+<td><strong>Podman (Linux)</strong></td>
+<td>RW config <code>${XDG_CONFIG_HOME:-$HOME/.config}/abbenay/</code></td>
+<td><code>tox -e down</code> / container restart / <code>tox -e wipe</code>; <code>secrets.json</code> is preserved.</td>
+</tr>
+<tr>
+<td><strong>Podman (macOS)</strong></td>
+<td>Same hostPath; rootless virtiofs owner mapping</td>
+<td><code>tox -e down</code> / container restart / <code>tox -e wipe</code>; <code>secrets.json</code> is preserved.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Inject a secret into the file store:</strong></p>
+<pre><code class="language-bash">curl -X POST http://gateway:8080/api/v1/ai/secrets \
+  -H &quot;Content-Type: application/json&quot; \
+  -d '{&quot;key&quot;: &quot;OPENROUTER_API_KEY&quot;, &quot;value&quot;: &quot;sk-or-...&quot;, &quot;secretStore&quot;: &quot;file&quot;}'
+</code></pre>
+<p>Then configure the provider with <code>secretName</code> and <code>secretStore: file</code> via
+<code>POST /api/v1/ai/provider/{id}/configure</code>. File-store keys and deploy-time env
+keys (<code>secret_store: env</code> in the seed config) are <strong>separate</strong> backends:
+injecting <code>secretStore: file</code> does not override an env-backed provider until
+you reconfigure <code>secretStore</code>. Deploy-time Secrets / env are unchanged.</p>
+<p><strong>Remove a file-store secret:</strong></p>
+<pre><code class="language-bash">curl -X DELETE 'http://gateway:8080/api/v1/ai/secrets/OPENROUTER_API_KEY?secretStore=file'
+</code></pre>
+<p>If <code>secrets.json</code> exists but is not valid JSON, Abbenay treats reads as empty
+and <strong>refuses writes</strong> (it will not overwrite a corrupt file). Fix or remove
+the file on the config volume, then re-inject.</p>
+<blockquote>
+<p><strong>Security note:</strong> <code>GET /api/v1/ai/secrets</code> returns engine key <strong>names</strong>
+and store metadata (not values) to any client that can reach Gateway
+<code>:8080</code>. The Gateway REST API relies on network-isolation auth (ADR-048)
+— operators must ensure an outer auth layer (Ingress, Route, reverse
+proxy) before exposing <code>:8080</code> outside the cluster. Treat the Abbenay
+config volume as secret material (<code>secrets.json</code>).</p>
+</blockquote>
+<h3 id="writable-config-volume-498">Writable config volume (#498)</h3>
+<p>Runtime admin writes (configure / delete provider) persist on a <strong>writable</strong>
+Abbenay config directory. Deploy-time values seed that directory once; after
+the first write, the runtime file is the source of truth.</p>
+<table>
+<thead>
+<tr>
+<th>Deploy</th>
+<th>Seed</th>
+<th>Writable volume</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Operator</strong></td>
+<td>Operator-managed provider configuration</td>
+<td>Writable config volume; persistence options are documented in <a href="https://github.com/ansible/apme-operator">apme-operator</a></td>
+<td>The same writable volume holds file-store <code>secrets.json</code> (Abbenay ≥ v2026.8.6).</td>
+</tr>
+<tr>
+<td><strong>Podman</strong></td>
+<td><code>containers/abbenay/config/</code> (or legacy <code>config.yaml</code> / <code>.example</code>) on first <code>tox -e up</code></td>
+<td>Config dir <code>${XDG_CONFIG_HOME:-$HOME/.config}/abbenay/</code> → <code>/home/abbenay/.config/abbenay</code></td>
+<td><code>up.sh</code> seeds into the user config path (mode <code>0700</code>/<code>0600</code>) and migrates the legacy cache path once. Rootful chowns the config copy to UID 1001; rootless Linux keeps host ownership and grants UID 1001 a POSIX ACL; macOS requires rootless Podman and runs Abbenay as UID 0 so it maps to the Podman Machine owner. The repo tree is never chowned. <code>tox -e wipe</code> preserves <code>config.yaml</code> and <code>secrets.json</code>.</td>
+</tr>
+</tbody>
+</table>
+<p>See <a href="https://github.com/ansible/apme/blob/main/.sdlc/adrs/ADR-070-gateway-abbenay-admin-proxy.md">ADR-070</a> §6 (config durability) and §7 (secrets remain Abbenay SoT). For operator PVC and persistence options, see <a href="https://github.com/ansible/apme-operator">apme-operator</a>.</p>
+<hr />
+<h2 id="supported-engines">Supported Engines</h2>
+<table>
+<thead>
+<tr>
+<th>Engine</th>
+<th>Auth</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>openrouter</code></td>
+<td>API key</td>
+<td>Multi-model router; supports 200+ models</td>
+</tr>
+<tr>
+<td><code>anthropic</code></td>
+<td>API key</td>
+<td>Direct Anthropic API</td>
+</tr>
+<tr>
+<td><code>vertex-anthropic</code></td>
+<td>GCP ADC or proxy</td>
+<td>Claude on Vertex AI; keyless with workload identity</td>
+</tr>
+<tr>
+<td><code>ollama</code></td>
+<td>None</td>
+<td>Local/self-hosted models; no auth required</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="quick-start-openrouter">Quick Start: OpenRouter</h2>
+<p>The simplest setup — one API key gives access to multiple models:</p>
+<pre><code class="language-yaml">abbenay:
+  enabled: true
+  token: &quot;generate-a-random-token-here&quot;    # e.g. openssl rand -hex 16
+  aiModel: &quot;openrouter/anthropic/claude-sonnet-4-6&quot;
+
+  providers:
+    openrouter:
+      engine: openrouter
+      apiKey: &quot;sk-or-...&quot;
+      models:
+        anthropic/claude-sonnet-4-6: {}
+        anthropic/claude-opus-4-6: {}
+</code></pre>
+<p>For production, use an existing Secret instead of inline keys:</p>
+<pre><code class="language-yaml">  providers:
+    openrouter:
+      engine: openrouter
+      apiKeySecret:
+        name: openrouter-credentials
+        key: api-key
+      models:
+        anthropic/claude-sonnet-4-6: {}
+</code></pre>
+<hr />
+<h2 id="direct-anthropic-api">Direct Anthropic API</h2>
+<pre><code class="language-yaml">abbenay:
+  enabled: true
+  token: &quot;your-token&quot;
+
+  providers:
+    anthropic:
+      engine: anthropic
+      apiKeySecret:
+        name: anthropic-credentials
+        key: api-key
+      models:
+        claude-sonnet-4-6: {}
+        claude-sonnet-4-5: {}
+        claude-haiku-4-5@20251001: {}
+        claude-opus-4-6: {}
+</code></pre>
+<hr />
+<h2 id="vertex-ai-gcp">Vertex AI (GCP)</h2>
+<p>Claude on Vertex AI uses Application Default Credentials (ADC) — no API key
+needed. This is the preferred path for GCP-native deployments.</p>
+<h3 id="known-valid-models">Known Valid Models</h3>
+<table>
+<thead>
+<tr>
+<th>Model ID</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>claude-sonnet-4-6</code></td>
+<td>Latest Sonnet</td>
+</tr>
+<tr>
+<td><code>claude-sonnet-4-5</code></td>
+<td>Previous Sonnet</td>
+</tr>
+<tr>
+<td><code>claude-haiku-4-5@20251001</code></td>
+<td>Fast, cost-effective</td>
+</tr>
+<tr>
+<td><code>claude-opus-4-6</code></td>
+<td>Most capable</td>
+</tr>
+</tbody>
+</table>
+<h3 id="option-a-workload-identity-recommended-for-gkeocp">Option A: Workload Identity (recommended for GKE/OCP)</h3>
+<p>If your cluster uses GKE Workload Identity or OpenShift Workload Identity
+Federation, the pod inherits credentials from the attached service account
+automatically. No Secret is needed:</p>
+<pre><code class="language-yaml">abbenay:
+  enabled: true
+  token: &quot;your-token&quot;
+  aiModel: &quot;vertex-claude/claude-sonnet-4-6&quot;
+
+  providers:
+    vertex-claude:
+      engine: vertex-anthropic
+      models:
+        claude-sonnet-4-6: {}
+        claude-sonnet-4-5: {}
+        claude-haiku-4-5@20251001: {}
+        claude-opus-4-6: {}
+
+  gcp:
+    project: &quot;your-gcp-project-id&quot;
+    location: us-east5
+</code></pre>
+<p>Ensure the Kubernetes service account is annotated for workload identity:</p>
+<pre><code class="language-bash"># GKE example
+gcloud iam service-accounts add-iam-policy-binding \
+  apme-vertex-ai@YOUR_PROJECT.iam.gserviceaccount.com \
+  --role roles/iam.workloadIdentityUser \
+  --member &quot;serviceAccount:YOUR_PROJECT.svc.id.goog[apme/apme]&quot;
+</code></pre>
+<h3 id="option-b-service-account-key-non-gke-clusters">Option B: Service Account Key (non-GKE clusters)</h3>
+<p>For clusters without workload identity, provide a service account key:</p>
+<p><strong>1. Create service account and key:</strong></p>
+<pre><code class="language-bash">export GCP_PROJECT=&quot;your-gcp-project-id&quot;
+export SA_NAME=&quot;apme-vertex-ai&quot;
+
+gcloud iam service-accounts create &quot;$SA_NAME&quot; \
+  --project=&quot;$GCP_PROJECT&quot; \
+  --display-name=&quot;APME Vertex AI&quot;
+
+gcloud projects add-iam-policy-binding &quot;$GCP_PROJECT&quot; \
+  --member=&quot;serviceAccount:${SA_NAME}@${GCP_PROJECT}.iam.gserviceaccount.com&quot; \
+  --role=&quot;roles/aiplatform.user&quot;
+
+gcloud iam service-accounts keys create sa-key.json \
+  --iam-account=&quot;${SA_NAME}@${GCP_PROJECT}.iam.gserviceaccount.com&quot;
+</code></pre>
+<p><strong>2. Create Kubernetes Secret:</strong></p>
+<pre><code class="language-bash">kubectl create secret generic apme-gcp-credentials \
+  --from-file=service-account-key.json=./sa-key.json \
+  -n apme
+</code></pre>
+<p><strong>3. Reference in values:</strong></p>
+<pre><code class="language-yaml">abbenay:
+  enabled: true
+  token: &quot;your-token&quot;
+  aiModel: &quot;vertex-claude/claude-sonnet-4-6&quot;
+
+  providers:
+    vertex-claude:
+      engine: vertex-anthropic
+      models:
+        claude-sonnet-4-6: {}
+
+  gcp:
+    project: &quot;your-gcp-project-id&quot;
+    location: us-east5
+    existingSecret: apme-gcp-credentials
+</code></pre>
+<h3 id="option-c-inline-key-devci-only">Option C: Inline key (dev/CI only)</h3>
+<pre><code class="language-yaml">  gcp:
+    project: &quot;your-gcp-project-id&quot;
+    location: us-east5
+    serviceAccountKey: |
+      {
+        &quot;type&quot;: &quot;service_account&quot;,
+        &quot;project_id&quot;: &quot;your-gcp-project-id&quot;,
+        ...
+      }
+</code></pre>
+<blockquote>
+<p><strong>Security note:</strong> Never commit service account keys. Use <code>existingSecret</code>
+or workload identity in production.</p>
+</blockquote>
+<h3 id="corporate-vertex-proxy">Corporate Vertex Proxy</h3>
+<p>If your organization routes Vertex AI traffic through an API proxy:</p>
+<pre><code class="language-yaml">abbenay:
+  enabled: true
+  token: &quot;your-token&quot;
+
+  providers:
+    corp-vertex:
+      engine: vertex-anthropic
+      baseUrl: &quot;https://your-proxy.example.com/models&quot;
+      apiKeySecret:
+        name: vertex-proxy-credentials
+        key: bearer-token
+      models:
+        claude-sonnet-4-6: {}
+
+  # gcp section not needed — the proxy handles authentication
+</code></pre>
+<hr />
+<h2 id="ollama-local-self-hosted">Ollama (Local / Self-Hosted)</h2>
+<p>For local development or air-gapped environments:</p>
+<pre><code class="language-yaml">abbenay:
+  enabled: true
+  token: &quot;your-token&quot;
+  aiModel: &quot;local-ollama/llama3.2&quot;
+
+  providers:
+    local-ollama:
+      engine: ollama
+      baseUrl: &quot;http://ollama.default.svc:11434/v1&quot;
+      models:
+        llama3.2: {}
+        codellama:13b: {}
+</code></pre>
+<p>No API key or credentials needed — Ollama serves models locally.</p>
+<hr />
+<h2 id="multiple-providers">Multiple Providers</h2>
+<p>You can configure multiple providers simultaneously. Abbenay selects the
+model specified by <code>aiModel</code> (format: <code>&lt;provider-name&gt;/&lt;model-id&gt;</code>):</p>
+<pre><code class="language-yaml">abbenay:
+  enabled: true
+  token: &quot;your-token&quot;
+  aiModel: &quot;vertex-claude/claude-sonnet-4-6&quot;  # default model
+
+  providers:
+    vertex-claude:
+      engine: vertex-anthropic
+      models:
+        claude-sonnet-4-6: {}
+    openrouter:
+      engine: openrouter
+      apiKeySecret:
+        name: openrouter-secret
+        key: api-key
+      models:
+        anthropic/claude-opus-4-6: {}
+    local-ollama:
+      engine: ollama
+      baseUrl: &quot;http://ollama.default.svc:11434/v1&quot;
+      models:
+        llama3.2: {}
+
+  gcp:
+    project: &quot;your-gcp-project-id&quot;
+    location: us-east5
+</code></pre>
+<hr />
+<h2 id="environment-variables-vertex-ai">Environment Variables (Vertex AI)</h2>
+<p>For a <code>vertex-anthropic</code> provider using ADC (no <code>baseUrl</code> or <code>apiKey</code>),
+configure these environment variables on Abbenay. Kubernetes/OpenShift
+configuration is documented in the operator repository:</p>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Source</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>GOOGLE_APPLICATION_CREDENTIALS</code></td>
+<td>Volume mount path</td>
+<td>Points to the mounted SA JSON (only when credentials Secret is set)</td>
+</tr>
+<tr>
+<td><code>GOOGLE_VERTEX_PROJECT</code></td>
+<td><code>abbenay.gcp.project</code></td>
+<td>GCP project for Vertex AI API calls</td>
+</tr>
+<tr>
+<td><code>GOOGLE_VERTEX_LOCATION</code></td>
+<td><code>abbenay.gcp.location</code></td>
+<td>Vertex AI region (e.g. <code>us-east5</code>)</td>
+</tr>
+</tbody>
+</table>
+<p>These are the env var names that Abbenay's Vercel AI SDK integration reads.
+Do not use <code>ANTHROPIC_VERTEX_PROJECT_ID</code> or <code>CLOUD_ML_REGION</code> — those are
+for different SDKs and will be ignored.</p>
+<hr />
+<h2 id="install-upgrade">Install / Upgrade</h2>
+<p>Kubernetes and OpenShift installs use the <a href="https://github.com/ansible/apme-operator">APME Operator</a>.
+Follow the operator repository for install, upgrade, and Abbenay provider configuration.</p>
+<h2 id="verify">Verify</h2>
+<pre><code class="language-bash">kubectl get pods -n apme -l app.kubernetes.io/component=abbenay
+kubectl logs -n apme -l app.kubernetes.io/component=abbenay --tail=50
+</code></pre>
+<p>For Vertex AI, a working URL in the logs looks like:</p>
+<pre><code>https://us-east5-aiplatform.googleapis.com/v1/projects/your-project/locations/us-east5/publishers/anthropic/models/claude-sonnet-4-6:streamRawPredict
+</code></pre>
+<hr />
+<h2 id="troubleshooting">Troubleshooting</h2>
+<table>
+<thead>
+<tr>
+<th>Symptom</th>
+<th>Cause</th>
+<th>Fix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>undefined</code> in Vertex API URL</td>
+<td>Missing <code>gcp.project</code> or <code>gcp.location</code></td>
+<td>Set both in the deployment configuration</td>
+</tr>
+<tr>
+<td><code>PERMISSION_DENIED</code></td>
+<td>SA lacks <code>roles/aiplatform.user</code></td>
+<td>Grant role to the service account</td>
+</tr>
+<tr>
+<td>Pod stuck in <code>ContainerCreating</code></td>
+<td>Credentials Secret missing</td>
+<td>Create Secret or use workload identity</td>
+</tr>
+<tr>
+<td>Engine AI chat fails with token-on-plaintext-TCP</td>
+<td>Token sent on plaintext TCP (<code>abbenay-client</code> ≥ 2026.8.7)</td>
+<td>Use the Unix socket ADDR (operator/Podman default) or TLS</td>
+</tr>
+<tr>
+<td><code>apme-engine: connection refused</code> on Abbenay</td>
+<td>Abbenay not running or socket not shared</td>
+<td>Check <code>abbenay.enabled: true</code>, <code>abbenay-run</code> volume, and pod logs</td>
+</tr>
+<tr>
+<td><code>401 Unauthorized</code> on OpenRouter/Anthropic</td>
+<td>Wrong or expired API key</td>
+<td>Rotate key in Secret</td>
+</tr>
+</tbody>
+</table>
+              
+            </div>
+          </div><footer>
+    <div class="rst-footer-buttons" role="navigation" aria-label="Footer Navigation">
+        <a href="../MCP_SERVER/" class="btn btn-neutral float-left" title="MCP Server"><span class="icon icon-circle-arrow-left"></span> Previous</a>
+        <a href="../GIT_REQUIREMENTS/" class="btn btn-neutral float-right" title="Git Requirements">Next <span class="icon icon-circle-arrow-right"></span></a>
+    </div>
+
+  <hr/>
+
+  <div role="contentinfo">
+    <!-- Copyright etc -->
+  </div>
+
+  Built with <a href="https://www.mkdocs.org/">MkDocs</a> using a <a href="https://github.com/readthedocs/sphinx_rtd_theme">theme</a> provided by <a href="https://readthedocs.org">Read the Docs</a>.
+</footer>
+          
+        </div>
+      </div>
+
+    </section>
+
+  </div>
+
+  <div class="rst-versions" role="note" aria-label="Versions">
+  <span class="rst-current-version" data-toggle="rst-current-version">
+    
+        <span>
+          <a href="https://github.com/ansible/apme" class="fa fa-code-fork" style="color: #fcfcfc"> ansible/apme</a>
+        </span>
+    
+    
+      <span><a href="../MCP_SERVER/" style="color: #fcfcfc">&laquo; Previous</a></span>
+    
+    
+      <span><a href="../GIT_REQUIREMENTS/" style="color: #fcfcfc">Next &raquo;</a></span>
+    
+  </span>
+</div>
+    <script src="../../js/jquery-3.6.0.min.js"></script>
+    <script>var base_url = "../..";</script>
+    <script src="../../js/theme_extra.js"></script>
+    <script src="../../js/theme.js"></script>
+      <script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.3/dist/mermaid.min.js"></script>
+      <script src="../../js/mermaid-init.js"></script>
+      <script src="../../search/main.js"></script>
+    <script>
+        jQuery(function () {
+            SphinxRtdTheme.Navigation.enable(true);
+        });
+    </script>
+
+</body>
+</html>

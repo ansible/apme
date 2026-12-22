@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html class="writer-html5" lang="en" >
+<head>
+    <meta charset="utf-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><link rel="canonical" href="https://ansible.github.io/apme/docs/architecture/08-ai-remediation/" />
+      <link rel="shortcut icon" href="../../img/favicon.ico" />
+    <title>08 — AI-Assisted Remediation - APME — Ansible Policy & Modernization Engine</title>
+    <link rel="stylesheet" href="../../css/theme.css" />
+    <link rel="stylesheet" href="../../css/theme_extra.css" />
+        <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/styles/github.min.css" />
+    
+      <script>
+        // Current page data
+        var mkdocs_page_name = "08 \u2014 AI-Assisted Remediation";
+        var mkdocs_page_input_path = "architecture/08-ai-remediation.md";
+        var mkdocs_page_url = "/apme/docs/architecture/08-ai-remediation/";
+      </script>
+    
+    <!--[if lt IE 9]>
+      <script src="../../js/html5shiv.min.js"></script>
+    <![endif]-->
+      <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/highlight.min.js"></script>
+      <script>hljs.highlightAll();</script> 
+</head>
+
+<body class="wy-body-for-nav" role="document">
+
+  <div class="wy-grid-for-nav">
+    <nav data-toggle="wy-nav-shift" class="wy-nav-side stickynav">
+    <div class="wy-side-scroll">
+      <div class="wy-side-nav-search">
+          <a href="../.." class="icon icon-home"> APME — Ansible Policy & Modernization Engine
+        </a><div role="search">
+  <form id ="rtd-search-form" class="wy-form" action="../../search.html" method="get">
+      <input type="text" name="q" placeholder="Search docs" aria-label="Search docs" title="Type search term here" />
+  </form>
+</div>
+      </div>
+
+      <div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="Navigation menu">
+              <ul>
+                <li class="toctree-l1"><a class="reference internal" href="../..">Home</a>
+                </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Guides</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../guides/">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../guides/CLI/">CLI</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../guides/DEPLOYMENT/">Deployment</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../guides/DEVELOPMENT/">Development</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../guides/TESTING/">Testing</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../guides/RULE_CONFIGURATION/">Rule Configuration</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../guides/PORTAL_DEPENDENCIES/">Portal Dependencies Tab</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../guides/MCP_SERVER/">MCP Server</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../guides/ABBENAY_AI/">Abbenay AI Providers</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../guides/GIT_REQUIREMENTS/">Git Requirements</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../guides/SAFE_GIT_FETCH/">Safe Git Fetch</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../guides/MOLECULE/">Molecule Validation</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../guides/PODMAN_OPA_ISSUES/">Podman/OPA Troubleshooting</a>
+                  </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Architecture</span></p>
+              <ul class="current">
+                  <li class="toctree-l1"><a class="reference internal" href="../">Pipeline Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../00-overview/">00 — Pipeline Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../01-initialization-and-ingestion/">01 — Initialization and Ingestion</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../02-session-management/">02 — Session Management</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../03-formatting/">03 — Formatting</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../04-parse-and-graph/">04 — Parse and Graph</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../05-collection-resolution/">05 — Collection Resolution</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../06-validator-fanout/">06 — Validator Fan-out</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../07-tier1-remediation/">07 — Tier 1 Remediation</a>
+                  </li>
+                  <li class="toctree-l1 current"><a class="reference internal current" href="#">08 — AI-Assisted Remediation</a>
+    <ul class="current">
+    <li class="toctree-l2"><a class="reference internal" href="#purpose">Purpose</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#sequence">Sequence</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#when-ai-fires">When AI Fires</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#aiprovider-protocol">AIProvider Protocol</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#ainodecontext-graph-derived-context">AINodeContext — Graph-Derived Context</a>
+        <ul>
+    <li class="toctree-l3"><a class="reference internal" href="#parent-context">Parent Context</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#sibling-snippets">Sibling Snippets</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#abbenayprovider">AbbenayProvider</a>
+        <ul>
+    <li class="toctree-l3"><a class="reference internal" href="#best-practices-injection">Best Practices Injection</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#ainodefix-and-ainodeproposal">AINodeFix and AINodeProposal</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#graph-integration">Graph Integration</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#feedback-loop">Feedback Loop</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#provider-wiring">Provider Wiring</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#key-source-files">Key Source Files</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#related-adrs">Related ADRs</a>
+    </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../09-post-ai-deterministic/">09 — Post-AI Deterministic Pass</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../10-human-approval/">10 — Human Approval Flow</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../11-result-assembly/">11 — Result Assembly</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../12-output-and-presentation/">12 — CLI Output and Presentation</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../13-gateway-and-persistence/">13 — Gateway and Persistence</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../14-ui-integration/">14 — UI Integration</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../15-concurrency-model/">15 — Concurrency Model</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../16-diagnostics/">16 — Diagnostics</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../17-scaling-and-deployment/">17 — Scaling and Deployment</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../18-shared-ui-workflow-and-hosts/">18 — Shared UI Workflow and Hosts</a>
+                  </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Rules Reference</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../rules/">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../rules/RULE_CATALOG/">Rule Catalog</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../rules/LINT_RULE_MAPPING/">Lint Rule Mapping</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../rules/RULE_DOC_FORMAT/">Rule Doc Format</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../rules/REMEDIATION_TIER_REPORT/">Remediation Tier Report</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../rules/APME_ANSIBLE_LINT_ARI_REVIEW/">ansible-lint / ARI Review</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../rules/ANSIBLELINT_COVERAGE/">ansible-lint Coverage</a>
+                  </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Design</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../design/">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../design/DESIGN_REMEDIATION/">Remediation Engine</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../design/DESIGN_VALIDATORS/">Validators</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../design/DESIGN_AI_ESCALATION/">AI Escalation</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../design/THIRD_PARTY_EXTENSIBILITY_OPTIONS/">Third-Party Extensibility</a>
+                  </li>
+              </ul>
+              <ul>
+                <li class="toctree-l1"><a class="reference internal" href="../../api/">Gateway API</a>
+                </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Reports</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../reports/docs-accuracy-audit-2026-12-21/">Docs Accuracy Audit 2026-12-21</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../reports/docs-qa-audit-2026-06-10/">Docs QA Audit 2026-06-10</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../reports/docs-qa-audit-2026-05-21/">Docs QA Audit 2026-05-21</a>
+                  </li>
+              </ul>
+              <ul>
+                <li class="toctree-l1"><a class="reference internal" href="../../presentations/">Presentations</a>
+                </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Archive</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../archive/">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../archive/ANSIBLE_CORE_MIGRATION/">Ansible Core Migration</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../archive/ARCHITECTURE/">Architecture (legacy)</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../archive/DATA_FLOW/">Data Flow (legacy)</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../archive/DESIGN_DASHBOARD/">Dashboard Design (legacy)</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../archive/RESEARCH_REVIEW/">Research Review</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../archive/research/">Research</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../archive/mockups/">Mockups</a>
+                  </li>
+              </ul>
+      </div>
+    </div>
+    </nav>
+
+    <section data-toggle="wy-nav-shift" class="wy-nav-content-wrap">
+      <nav class="wy-nav-top" role="navigation" aria-label="Mobile navigation menu">
+          <i data-toggle="wy-nav-top" class="fa fa-bars"></i>
+          <a href="../..">APME — Ansible Policy & Modernization Engine</a>
+        
+      </nav>
+      <div class="wy-nav-content">
+        <div class="rst-content"><div role="navigation" aria-label="breadcrumbs navigation">
+  <ul class="wy-breadcrumbs">
+    <li><a href="../.." class="icon icon-home" aria-label="Docs"></a></li>
+          <li class="breadcrumb-item">Architecture</li>
+      <li class="breadcrumb-item active">08 — AI-Assisted Remediation</li>
+    <li class="wy-breadcrumbs-aside">
+          <a href="https://github.com/ansible/apme/edit/main/docs/architecture/08-ai-remediation.md">Edit on ansible/apme</a>
+    </li>
+  </ul>
+  <hr/>
+</div>
+          <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
+            <div class="section" itemprop="articleBody">
+              
+                <h1 id="08-tier-2-ai-assisted-remediation">08 — Tier 2 AI-Assisted Remediation</h1>
+<blockquote>
+<p>Previous: <a href="../07-tier1-remediation/">07 — Tier 1 Deterministic Remediation</a> | Next: <a href="../09-post-ai-deterministic/">09 — Post-AI Deterministic Pass</a></p>
+</blockquote>
+<h2 id="purpose">Purpose</h2>
+<p>When Tier 1 deterministic transforms are exhausted but Tier 2 violations
+remain, the engine can optionally invoke an AI provider to propose fixes.
+AI operates at the graph node level, receiving rich context from the
+ContentGraph and returning corrected YAML.</p>
+<h2 id="sequence">Sequence</h2>
+<pre><code class="language-mermaid">sequenceDiagram
+    participant Engine as GraphRemediationEngine
+    participant Context as build_ai_node_context
+    participant AI as AbbenayProvider
+    participant Abbenay as Abbenay Daemon :50057
+    participant Graph as ContentGraph
+
+    Note over Engine: Tier 1 exhausted, Tier 2 candidates remain
+
+    loop For each node with Tier 2 violations
+        Engine-&gt;&gt;Context: build_ai_node_context(graph, node_id, violations)
+        Context--&gt;&gt;Engine: AINodeContext
+
+        Engine-&gt;&gt;AI: propose_node_fix(context)
+        AI-&gt;&gt;AI: _build_node_prompt(context)
+        AI-&gt;&gt;Abbenay: client.chat(model, prompt, policy)
+        Abbenay--&gt;&gt;AI: Response text (JSON)
+        AI-&gt;&gt;AI: _parse_node_response(text)
+        AI--&gt;&gt;Engine: AINodeFix
+
+        alt Fix is valid and different
+            Engine-&gt;&gt;Graph: node.update_from_yaml(fix.fixed_snippet)
+            Engine-&gt;&gt;Graph: mark dirty, record_state(source=&quot;ai&quot;)
+            Engine-&gt;&gt;Engine: Create AINodeProposal
+        end
+    end
+</code></pre>
+<h2 id="when-ai-fires">When AI Fires</h2>
+<p>AI remediation activates when ALL of these conditions are met:</p>
+<ol>
+<li>Tier 1 has no remaining fixable violations</li>
+<li>Tier 2 violations exist (task/block scope, not cross-file)</li>
+<li><code>FixOptions.enable_ai = True</code> (CLI: <code>--ai</code>)</li>
+<li>An <code>AIProvider</code> is available (Abbenay daemon reachable)</li>
+<li><code>ai_attempts &lt; max_ai_attempts</code> (default: 2)</li>
+</ol>
+<h2 id="aiprovider-protocol">AIProvider Protocol</h2>
+<p><code>src/apme_engine/remediation/ai_provider.py</code> defines the provider contract:</p>
+<pre><code class="language-python">class AIProvider(Protocol):
+    async def propose_node_fix(
+        self,
+        context: AINodeContext,
+        *,
+        model: str | None = None,
+    ) -&gt; AINodeFix | None: ...
+</code></pre>
+<p>The engine depends only on this protocol. The concrete implementation
+(<code>AbbenayProvider</code>) is the only file that imports <code>abbenay_grpc</code>.</p>
+<h2 id="ainodecontext-graph-derived-context">AINodeContext — Graph-Derived Context</h2>
+<p><code>src/apme_engine/remediation/ai_context.py</code> — <code>build_ai_node_context()</code>
+assembles everything the LLM needs:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Source</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>yaml_lines</code></td>
+<td><code>node.yaml_lines</code></td>
+<td>The YAML to fix</td>
+</tr>
+<tr>
+<td><code>violations</code></td>
+<td>Scoped to this node</td>
+<td>What's wrong</td>
+</tr>
+<tr>
+<td><code>parent_context</code></td>
+<td><code>graph.ancestors()</code></td>
+<td>Play vars, become, tags, when</td>
+</tr>
+<tr>
+<td><code>sibling_snippets</code></td>
+<td><code>graph.children(parent)</code></td>
+<td>Surrounding tasks for awareness</td>
+</tr>
+<tr>
+<td><code>feedback</code></td>
+<td>Previous AI attempt</td>
+<td>What went wrong last time</td>
+</tr>
+<tr>
+<td><code>node_type</code></td>
+<td><code>node.node_type</code></td>
+<td>task, block, handler</td>
+</tr>
+<tr>
+<td><code>file_path</code></td>
+<td><code>node.file_path</code></td>
+<td>Display context</td>
+</tr>
+</tbody>
+</table>
+<h3 id="parent-context">Parent Context</h3>
+<p>Walks the ancestor chain and extracts inherited context that affects task
+execution: play-level variables, become settings, tags, when conditions,
+and environment variables.</p>
+<h3 id="sibling-snippets">Sibling Snippets</h3>
+<p>Gets up to 2 preceding and 2 following sibling nodes from the same parent,
+truncated to 20 lines each. Gives the LLM awareness of surrounding context
+without overwhelming the prompt.</p>
+<h2 id="abbenayprovider">AbbenayProvider</h2>
+<p><code>src/apme_engine/remediation/abbenay_provider.py</code> — the default
+implementation:</p>
+<ol>
+<li>
+<p><strong>Prompt construction</strong> — <code>_build_node_prompt()</code> formats the
+   <code>NODE_PROMPT_TEMPLATE</code> with violations, YAML, parent context, sibling
+   snippets, relevant best practices, and feedback from prior attempts.</p>
+</li>
+<li>
+<p><strong>LLM call</strong> — <code>client.chat()</code> with <code>temperature=0.0</code>,
+   <code>format=json_only</code>, <code>max_tokens=8192</code>, <code>timeout=60s</code>.</p>
+</li>
+<li>
+<p><strong>Response parsing</strong> — <code>_parse_node_response()</code> extracts JSON from the
+   response (tolerant of markdown fences and preamble), returning an
+   <code>AINodeFix</code> with <code>fixed_snippet</code>, <code>rule_ids</code>, <code>explanation</code>, <code>confidence</code>,
+   and <code>skipped</code> entries.</p>
+</li>
+</ol>
+<h3 id="best-practices-injection">Best Practices Injection</h3>
+<p>The prompt includes relevant Ansible best practices keyed by rule category
+(FQCN, YAML formatting, module usage, naming, Jinja2). Universal guidelines
+are always included. Category-specific guidelines are added based on the
+violation rule IDs.</p>
+<h2 id="ainodefix-and-ainodeproposal">AINodeFix and AINodeProposal</h2>
+<p><strong>AINodeFix</strong> (from the provider):
+- <code>fixed_snippet</code> — corrected YAML text
+- <code>rule_ids</code> — which violations were addressed
+- <code>explanation</code> — human-readable summary
+- <code>confidence</code> — 0.0-1.0 score
+- <code>skipped</code> — violations the AI could not fix</p>
+<p><strong>AINodeProposal</strong> (stored on the graph report):
+- <code>node_id</code>, <code>file_path</code>, <code>line_start</code>, <code>line_end</code>
+- <code>before_yaml</code>, <code>after_yaml</code>
+- <code>rule_ids</code>, <code>explanation</code>, <code>confidence</code></p>
+<p>Proposals are pending until human approval (Stage 10).</p>
+<h2 id="graph-integration">Graph Integration</h2>
+<p>When an AI fix is accepted by the engine:</p>
+<ol>
+<li><code>node.update_from_yaml(fix.fixed_snippet)</code> — stores new YAML on the node</li>
+<li><code>graph._dirty_nodes.add(node_id)</code> — marks for rescan</li>
+<li><code>node.record_state(pass_num, "transformed", source="ai")</code> — tracks the
+   change with AI attribution</li>
+</ol>
+<p>AI changes are NOT auto-approved (unlike Tier 1). They remain pending in the
+node's progression until the user explicitly approves or rejects them via the
+approval flow.</p>
+<h2 id="feedback-loop">Feedback Loop</h2>
+<p>If AI fixes don't resolve all Tier 2 violations after rescan, feedback is
+built from the remaining violations:</p>
+<pre><code>Your previous fix introduced or did not resolve these violations:
+- [L013]: Task name is not descriptive
+- [M004]: Module is not using FQCN
+</code></pre>
+<p>This feedback is passed to the next AI attempt via <code>AINodeContext.feedback</code>,
+giving the LLM a chance to correct its approach. The loop is capped by
+<code>max_ai_attempts</code> (default: 2).</p>
+<h2 id="provider-wiring">Provider Wiring</h2>
+<p><code>EngineServicer._resolve_ai_provider()</code> creates an <code>AbbenayProvider</code> when:</p>
+<ol>
+<li><code>FixOptions.enable_ai</code> is set</li>
+<li>Abbenay address is available (<code>APME_ABBENAY_ADDR</code> or auto-discovery)</li>
+<li>A model is specified (<code>--model</code> or <code>APME_AI_MODEL</code>)</li>
+<li>Optional token via <code>APME_ABBENAY_TOKEN</code></li>
+</ol>
+<p>Auto-discovery checks for Unix sockets at:
+- <code>$XDG_RUNTIME_DIR/abbenay/daemon.sock</code>
+- <code>/run/user/&lt;uid&gt;/abbenay/daemon.sock</code>
+- <code>/tmp/abbenay/daemon.sock</code></p>
+<h2 id="key-source-files">Key Source Files</h2>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Key types/functions</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>src/apme_engine/remediation/graph_engine.py</code></td>
+<td><code>_apply_ai_transforms()</code>, <code>AINodeProposal</code></td>
+</tr>
+<tr>
+<td><code>src/apme_engine/remediation/ai_provider.py</code></td>
+<td><code>AIProvider</code> protocol, <code>AINodeFix</code>, <code>AISkipped</code></td>
+</tr>
+<tr>
+<td><code>src/apme_engine/remediation/ai_context.py</code></td>
+<td><code>build_ai_node_context()</code>, <code>AINodeContext</code></td>
+</tr>
+<tr>
+<td><code>src/apme_engine/remediation/abbenay_provider.py</code></td>
+<td><code>AbbenayProvider</code>, <code>_build_node_prompt()</code>, <code>_parse_node_response()</code></td>
+</tr>
+<tr>
+<td><code>src/apme_engine/daemon/engine_server.py</code></td>
+<td><code>_resolve_ai_provider()</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="related-adrs">Related ADRs</h2>
+<ul>
+<li><strong>ADR-024</strong> — AI provider abstraction</li>
+<li><strong>ADR-025</strong> — AI-assisted remediation (Tier 2)</li>
+<li><strong>ADR-044</strong> — ContentGraph as working copy</li>
+</ul>
+<hr />
+<blockquote>
+<p>Next: <a href="../09-post-ai-deterministic/">09 — Post-AI Deterministic Pass</a></p>
+</blockquote>
+              
+            </div>
+          </div><footer>
+    <div class="rst-footer-buttons" role="navigation" aria-label="Footer Navigation">
+        <a href="../07-tier1-remediation/" class="btn btn-neutral float-left" title="07 — Tier 1 Remediation"><span class="icon icon-circle-arrow-left"></span> Previous</a>
+        <a href="../09-post-ai-deterministic/" class="btn btn-neutral float-right" title="09 — Post-AI Deterministic Pass">Next <span class="icon icon-circle-arrow-right"></span></a>
+    </div>
+
+  <hr/>
+
+  <div role="contentinfo">
+    <!-- Copyright etc -->
+  </div>
+
+  Built with <a href="https://www.mkdocs.org/">MkDocs</a> using a <a href="https://github.com/readthedocs/sphinx_rtd_theme">theme</a> provided by <a href="https://readthedocs.org">Read the Docs</a>.
+</footer>
+          
+        </div>
+      </div>
+
+    </section>
+
+  </div>
+
+  <div class="rst-versions" role="note" aria-label="Versions">
+  <span class="rst-current-version" data-toggle="rst-current-version">
+    
+        <span>
+          <a href="https://github.com/ansible/apme" class="fa fa-code-fork" style="color: #fcfcfc"> ansible/apme</a>
+        </span>
+    
+    
+      <span><a href="../07-tier1-remediation/" style="color: #fcfcfc">&laquo; Previous</a></span>
+    
+    
+      <span><a href="../09-post-ai-deterministic/" style="color: #fcfcfc">Next &raquo;</a></span>
+    
+  </span>
+</div>
+    <script src="../../js/jquery-3.6.0.min.js"></script>
+    <script>var base_url = "../..";</script>
+    <script src="../../js/theme_extra.js"></script>
+    <script src="../../js/theme.js"></script>
+      <script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.3/dist/mermaid.min.js"></script>
+      <script src="../../js/mermaid-init.js"></script>
+      <script src="../../search/main.js"></script>
+    <script>
+        jQuery(function () {
+            SphinxRtdTheme.Navigation.enable(true);
+        });
+    </script>
+
+</body>
+</html>

@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html class="writer-html5" lang="en" >
+<head>
+    <meta charset="utf-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><link rel="canonical" href="https://ansible.github.io/apme/docs/guides/PODMAN_OPA_ISSUES/" />
+      <link rel="shortcut icon" href="../../img/favicon.ico" />
+    <title>Podman/OPA Troubleshooting - APME — Ansible Policy & Modernization Engine</title>
+    <link rel="stylesheet" href="../../css/theme.css" />
+    <link rel="stylesheet" href="../../css/theme_extra.css" />
+        <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/styles/github.min.css" />
+    
+      <script>
+        // Current page data
+        var mkdocs_page_name = "Podman/OPA Troubleshooting";
+        var mkdocs_page_input_path = "guides/PODMAN_OPA_ISSUES.md";
+        var mkdocs_page_url = "/apme/docs/guides/PODMAN_OPA_ISSUES/";
+      </script>
+    
+    <!--[if lt IE 9]>
+      <script src="../../js/html5shiv.min.js"></script>
+    <![endif]-->
+      <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/highlight.min.js"></script>
+      <script>hljs.highlightAll();</script> 
+</head>
+
+<body class="wy-body-for-nav" role="document">
+
+  <div class="wy-grid-for-nav">
+    <nav data-toggle="wy-nav-shift" class="wy-nav-side stickynav">
+    <div class="wy-side-scroll">
+      <div class="wy-side-nav-search">
+          <a href="../.." class="icon icon-home"> APME — Ansible Policy & Modernization Engine
+        </a><div role="search">
+  <form id ="rtd-search-form" class="wy-form" action="../../search.html" method="get">
+      <input type="text" name="q" placeholder="Search docs" aria-label="Search docs" title="Type search term here" />
+  </form>
+</div>
+      </div>
+
+      <div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="Navigation menu">
+              <ul>
+                <li class="toctree-l1"><a class="reference internal" href="../..">Home</a>
+                </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Guides</span></p>
+              <ul class="current">
+                  <li class="toctree-l1"><a class="reference internal" href="../">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../CLI/">CLI</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../DEPLOYMENT/">Deployment</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../DEVELOPMENT/">Development</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../TESTING/">Testing</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../RULE_CONFIGURATION/">Rule Configuration</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../PORTAL_DEPENDENCIES/">Portal Dependencies Tab</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../MCP_SERVER/">MCP Server</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../ABBENAY_AI/">Abbenay AI Providers</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../GIT_REQUIREMENTS/">Git Requirements</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../SAFE_GIT_FETCH/">Safe Git Fetch</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../MOLECULE/">Molecule Validation</a>
+                  </li>
+                  <li class="toctree-l1 current"><a class="reference internal current" href="#">Podman/OPA Troubleshooting</a>
+    <ul class="current">
+    <li class="toctree-l2"><a class="reference internal" href="#1-mkdir-runlibpod-permission-denied-sandbox-rootless">1. mkdir /run/libpod: permission denied (sandbox / rootless)</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#2-short-name-resolution-enforced-but-cannot-prompt-without-a-tty">2. Short-name resolution enforced but cannot prompt without a TTY</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#3-open-bundle-permission-denied-volume-mount-in-rootless">3. open /bundle: permission denied (volume mount in rootless)</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#summary-for-this-project">Summary for this project</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#optional-opa_clientpy-change-for-volume-access">Optional: opa_client.py change for volume access</a>
+    </li>
+    </ul>
+                  </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Architecture</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/">Pipeline Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/00-overview/">00 — Pipeline Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/01-initialization-and-ingestion/">01 — Initialization and Ingestion</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/02-session-management/">02 — Session Management</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/03-formatting/">03 — Formatting</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/04-parse-and-graph/">04 — Parse and Graph</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/05-collection-resolution/">05 — Collection Resolution</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/06-validator-fanout/">06 — Validator Fan-out</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/07-tier1-remediation/">07 — Tier 1 Remediation</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/08-ai-remediation/">08 — AI-Assisted Remediation</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/09-post-ai-deterministic/">09 — Post-AI Deterministic Pass</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/10-human-approval/">10 — Human Approval Flow</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/11-result-assembly/">11 — Result Assembly</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/12-output-and-presentation/">12 — CLI Output and Presentation</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/13-gateway-and-persistence/">13 — Gateway and Persistence</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/14-ui-integration/">14 — UI Integration</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/15-concurrency-model/">15 — Concurrency Model</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/16-diagnostics/">16 — Diagnostics</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/17-scaling-and-deployment/">17 — Scaling and Deployment</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/18-shared-ui-workflow-and-hosts/">18 — Shared UI Workflow and Hosts</a>
+                  </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Rules Reference</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../rules/">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../rules/RULE_CATALOG/">Rule Catalog</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../rules/LINT_RULE_MAPPING/">Lint Rule Mapping</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../rules/RULE_DOC_FORMAT/">Rule Doc Format</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../rules/REMEDIATION_TIER_REPORT/">Remediation Tier Report</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../rules/APME_ANSIBLE_LINT_ARI_REVIEW/">ansible-lint / ARI Review</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../rules/ANSIBLELINT_COVERAGE/">ansible-lint Coverage</a>
+                  </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Design</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../design/">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../design/DESIGN_REMEDIATION/">Remediation Engine</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../design/DESIGN_VALIDATORS/">Validators</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../design/DESIGN_AI_ESCALATION/">AI Escalation</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../design/THIRD_PARTY_EXTENSIBILITY_OPTIONS/">Third-Party Extensibility</a>
+                  </li>
+              </ul>
+              <ul>
+                <li class="toctree-l1"><a class="reference internal" href="../../api/">Gateway API</a>
+                </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Reports</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../reports/docs-accuracy-audit-2026-12-21/">Docs Accuracy Audit 2026-12-21</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../reports/docs-qa-audit-2026-06-10/">Docs QA Audit 2026-06-10</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../reports/docs-qa-audit-2026-05-21/">Docs QA Audit 2026-05-21</a>
+                  </li>
+              </ul>
+              <ul>
+                <li class="toctree-l1"><a class="reference internal" href="../../presentations/">Presentations</a>
+                </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Archive</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../archive/">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../archive/ANSIBLE_CORE_MIGRATION/">Ansible Core Migration</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../archive/ARCHITECTURE/">Architecture (legacy)</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../archive/DATA_FLOW/">Data Flow (legacy)</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../archive/DESIGN_DASHBOARD/">Dashboard Design (legacy)</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../archive/RESEARCH_REVIEW/">Research Review</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../archive/research/">Research</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../archive/mockups/">Mockups</a>
+                  </li>
+              </ul>
+      </div>
+    </div>
+    </nav>
+
+    <section data-toggle="wy-nav-shift" class="wy-nav-content-wrap">
+      <nav class="wy-nav-top" role="navigation" aria-label="Mobile navigation menu">
+          <i data-toggle="wy-nav-top" class="fa fa-bars"></i>
+          <a href="../..">APME — Ansible Policy & Modernization Engine</a>
+        
+      </nav>
+      <div class="wy-nav-content">
+        <div class="rst-content"><div role="navigation" aria-label="breadcrumbs navigation">
+  <ul class="wy-breadcrumbs">
+    <li><a href="../.." class="icon icon-home" aria-label="Docs"></a></li>
+          <li class="breadcrumb-item">Guides</li>
+      <li class="breadcrumb-item active">Podman/OPA Troubleshooting</li>
+    <li class="wy-breadcrumbs-aside">
+          <a href="https://github.com/ansible/apme/edit/main/docs/guides/PODMAN_OPA_ISSUES.md">Edit on ansible/apme</a>
+    </li>
+  </ul>
+  <hr/>
+</div>
+          <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
+            <div class="section" itemprop="articleBody">
+              
+                <h1 id="podman-issues-when-running-opa">Podman issues when running OPA</h1>
+<p>When running OPA via Podman (e.g. <code>opa eval</code> or <code>opa test</code> in the bundle), we hit three distinct issues. This document summarizes causes and fixes.</p>
+<hr />
+<h2 id="1-mkdir-runlibpod-permission-denied-sandbox-rootless">1. <code>mkdir /run/libpod: permission denied</code> (sandbox / rootless)</h2>
+<p><strong>What happened:</strong> Running <code>podman run ...</code> from an environment where Podman is rootless and the runtime directory is restricted (e.g. Cursor/sandbox, or missing user session).</p>
+<p><strong>Cause:</strong></p>
+<ul>
+<li>Rootless Podman uses <code>XDG_RUNTIME_DIR</code> (e.g. <code>/run/user/&lt;uid&gt;</code>) for temp/runtime files. If that isn't set or writable, some configs fall back to <code>/run/libpod</code>, which a normal user can't create.</li>
+<li>In a sandbox, the process may not have a proper session, so <code>/run/user/&lt;uid&gt;</code> may not exist or may be read-only.</li>
+</ul>
+<p><strong>Fixes:</strong></p>
+<ul>
+<li>Run the command in a full login shell (e.g. <code>su -l $USER</code> or a real terminal), not a restricted/sandbox one.</li>
+<li>Ensure user linger so the runtime dir exists: <code>loginctl enable-linger $USER</code>.</li>
+<li>Don't override <code>tmp_dir</code> to <code>/run/libpod</code> in <code>containers.conf</code>; let rootless use the XDG path.</li>
+<li>For CI/automation: run Podman where a normal user session exists, or use a CI job that has the right permissions (e.g. <code>podman run</code> as the same user that owns <code>XDG_RUNTIME_DIR</code>).</li>
+</ul>
+<p><strong>Reference:</strong> <a href="https://github.com/containers/podman/issues/11526">containers/podman#11526</a> (error creating tmpdir: mkdir /run/libpod: permission denied).</p>
+<hr />
+<h2 id="2-short-name-resolution-enforced-but-cannot-prompt-without-a-tty">2. Short-name resolution enforced but cannot prompt without a TTY</h2>
+<p><strong>What happened:</strong><br />
+<code>podman run ... openpolicyagent/opa:latest ...</code> failed with:<br />
+<code>Error: short-name resolution enforced but cannot prompt without a TTY</code>.</p>
+<p><strong>Cause:</strong></p>
+<ul>
+<li>Podman treats unqualified image names (e.g. <code>openpolicyagent/opa:latest</code>) as "short names" and may prompt to choose a registry when resolution is ambiguous.</li>
+<li>In non-interactive environments (IDE terminal, CI, scripts), there is no TTY, so the prompt fails.</li>
+</ul>
+<p><strong>Fixes:</strong></p>
+<ul>
+<li>Use a <strong>fully qualified image name</strong> so no resolution prompt is needed:</li>
+<li><code>docker.io/openpolicyagent/opa:latest</code></li>
+<li>We already use this in <code>opa_client.py</code> (<code>OPA_IMAGE = "docker.io/openpolicyagent/opa:latest"</code>). Any script or doc that runs <code>podman run</code> should use the full name.</li>
+<li>Alternatively, configure <a href="https://github.com/containers/podman/blob/main/docs/tutorials/mac_win_client.md#registriesconf">unqualified-search registries</a> in <code>/etc/containers/registries.conf</code> so short names resolve without a prompt.</li>
+</ul>
+<p><strong>Reference:</strong> <a href="https://github.com/containers/podman/issues/12933">containers/podman#12933</a>, <a href="https://suedbroecker.net/2021/09/26/error-error-getting-default-registries-to-try-short-name-resolution-enforced-but-cannot-prompt-with-a-tty/">suedbroecker.net</a>.</p>
+<hr />
+<h2 id="3-open-bundle-permission-denied-volume-mount-in-rootless">3. <code>open /bundle: permission denied</code> (volume mount in rootless)</h2>
+<p><strong>What happened:</strong><br />
+<code>podman run --rm -v "$(pwd):/bundle:ro" docker.io/openpolicyagent/opa:latest test /bundle -v</code> pulled the image but then failed with:<br />
+<code>1 error occurred during loading: open /bundle: permission denied</code>.</p>
+<p><strong>Cause:</strong></p>
+<ul>
+<li>The <strong>OPA image runs as non-root</strong> (e.g. <code>USER 1000:1000</code>). In rootless Podman, bind mounts often show up inside the container with ownership <code>nobody:nogroup</code> or with permissions that the container user (e.g. 1000) cannot read.</li>
+<li>So the process inside the container does not have read access to <code>/bundle</code> even though the host user can read the directory.</li>
+</ul>
+<p><strong>Fixes:</strong></p>
+<ol>
+<li>
+<p><strong>Run container with host user (recommended for local dev):</strong><br />
+   Use the same numeric user as the host so the container can read the mount:
+   <code>bash
+   podman run --rm -v "$(pwd):/bundle:ro" --userns=keep-id -u root \
+     docker.io/openpolicyagent/opa:latest test /bundle -v</code>
+   Using <code>-u root</code> inside the container with <code>--userns=keep-id</code> makes container root map to your host user, so it can read your bind-mounted directory. For <code>opa eval</code> we could add <code>--userns=keep-id</code> (and optionally <code>-u root</code>) in <code>opa_client.py</code> when invoking Podman.</p>
+</li>
+<li>
+<p><strong>SELinux:</strong><br />
+   If SELinux is enabled, try the <code>:z</code> or <code>:Z</code> suffix on the volume so the context allows the container to read the mount:
+   <code>bash
+   -v "$(pwd):/bundle:ro,z"</code>
+   (<code>:z</code> = private label; <code>:Z</code> = exclusive; use <code>:z</code> for read-only shared content.)</p>
+</li>
+<li>
+<p><strong>Ensure host directory is readable by "other":</strong><br />
+   If the mount is only group-readable, the container's user (1000) may not be in that group. Making the bundle world-readable for execution (e.g. <code>chmod o+rx bundle</code>) can fix it but is less secure; prefer (1) or (2).</p>
+</li>
+</ol>
+<p><strong>Reference:</strong> <a href="https://stackoverflow.com/questions/79158973/permission-denied-on-volume-bind-in-podman-container">Stack Overflow: Permission denied on volume bind in Podman</a>; <a href="https://learn.redhat.com/t5/Containers-DevOps-OpenShift/Podman-volume-mounts-rootless-container-and-non-root-user-in/td-p/47579">Red Hat: Podman volume mounts, rootless container</a>.</p>
+<hr />
+<h2 id="summary-for-this-project">Summary for this project</h2>
+<table>
+<thead>
+<tr>
+<th>Issue</th>
+<th>Where it appears</th>
+<th>Fix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>/run/libpod</code></td>
+<td>Sandbox / no user session</td>
+<td>Run Podman in a real login/shell or CI with proper session; avoid overriding <code>tmp_dir</code>.</td>
+</tr>
+<tr>
+<td>Short-name / TTY</td>
+<td>Scripts, IDE, CI</td>
+<td>Use <code>docker.io/openpolicyagent/opa:latest</code> (already in code).</td>
+</tr>
+<tr>
+<td><code>/bundle</code> permission</td>
+<td>Rootless + non-root OPA image</td>
+<td>Add <code>--userns=keep-id</code> and optionally <code>-u root</code> to <code>podman run</code>, and/or use <code>:z</code> on the volume.</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="optional-opa_clientpy-change-for-volume-access">Optional: <code>opa_client.py</code> change for volume access</h2>
+<p>For <code>run_opa()</code> we only do <code>opa eval</code> with a single read of the bundle; that may work in environments where the mount is readable. If we add support for running <code>opa test</code> (e.g. for Rego unit tests), or if <code>opa eval</code> starts failing with "permission denied" on the bundle, the Podman invocation should include:</p>
+<ul>
+<li>Image: <code>docker.io/openpolicyagent/opa:latest</code> (already used).</li>
+<li>Volume: <code>-v "${bundle_abs}:/bundle:ro,z"</code> (add <code>:z</code> if SELinux is on).</li>
+<li>User mapping: <code>--userns=keep-id</code> and <code>-u root</code> so the container can read the bind-mounted bundle.</li>
+</ul>
+<p>These can be applied in <code>_run_opa_podman()</code> or in a future helper that runs <code>opa test</code> via Podman.</p>
+              
+            </div>
+          </div><footer>
+    <div class="rst-footer-buttons" role="navigation" aria-label="Footer Navigation">
+        <a href="../MOLECULE/" class="btn btn-neutral float-left" title="Molecule Validation"><span class="icon icon-circle-arrow-left"></span> Previous</a>
+        <a href="../../architecture/" class="btn btn-neutral float-right" title="Pipeline Overview">Next <span class="icon icon-circle-arrow-right"></span></a>
+    </div>
+
+  <hr/>
+
+  <div role="contentinfo">
+    <!-- Copyright etc -->
+  </div>
+
+  Built with <a href="https://www.mkdocs.org/">MkDocs</a> using a <a href="https://github.com/readthedocs/sphinx_rtd_theme">theme</a> provided by <a href="https://readthedocs.org">Read the Docs</a>.
+</footer>
+          
+        </div>
+      </div>
+
+    </section>
+
+  </div>
+
+  <div class="rst-versions" role="note" aria-label="Versions">
+  <span class="rst-current-version" data-toggle="rst-current-version">
+    
+        <span>
+          <a href="https://github.com/ansible/apme" class="fa fa-code-fork" style="color: #fcfcfc"> ansible/apme</a>
+        </span>
+    
+    
+      <span><a href="../MOLECULE/" style="color: #fcfcfc">&laquo; Previous</a></span>
+    
+    
+      <span><a href="../../architecture/" style="color: #fcfcfc">Next &raquo;</a></span>
+    
+  </span>
+</div>
+    <script src="../../js/jquery-3.6.0.min.js"></script>
+    <script>var base_url = "../..";</script>
+    <script src="../../js/theme_extra.js"></script>
+    <script src="../../js/theme.js"></script>
+      <script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.3/dist/mermaid.min.js"></script>
+      <script src="../../js/mermaid-init.js"></script>
+      <script src="../../search/main.js"></script>
+    <script>
+        jQuery(function () {
+            SphinxRtdTheme.Navigation.enable(true);
+        });
+    </script>
+
+</body>
+</html>

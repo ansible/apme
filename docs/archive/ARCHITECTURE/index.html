@@ -1,0 +1,927 @@
+<!DOCTYPE html>
+<html class="writer-html5" lang="en" >
+<head>
+    <meta charset="utf-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><link rel="canonical" href="https://ansible.github.io/apme/docs/archive/ARCHITECTURE/" />
+      <link rel="shortcut icon" href="../../img/favicon.ico" />
+    <title>Architecture (legacy) - APME — Ansible Policy & Modernization Engine</title>
+    <link rel="stylesheet" href="../../css/theme.css" />
+    <link rel="stylesheet" href="../../css/theme_extra.css" />
+        <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/styles/github.min.css" />
+    
+      <script>
+        // Current page data
+        var mkdocs_page_name = "Architecture (legacy)";
+        var mkdocs_page_input_path = "archive/ARCHITECTURE.md";
+        var mkdocs_page_url = "/apme/docs/archive/ARCHITECTURE/";
+      </script>
+    
+    <!--[if lt IE 9]>
+      <script src="../../js/html5shiv.min.js"></script>
+    <![endif]-->
+      <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/highlight.min.js"></script>
+      <script>hljs.highlightAll();</script> 
+</head>
+
+<body class="wy-body-for-nav" role="document">
+
+  <div class="wy-grid-for-nav">
+    <nav data-toggle="wy-nav-shift" class="wy-nav-side stickynav">
+    <div class="wy-side-scroll">
+      <div class="wy-side-nav-search">
+          <a href="../.." class="icon icon-home"> APME — Ansible Policy & Modernization Engine
+        </a><div role="search">
+  <form id ="rtd-search-form" class="wy-form" action="../../search.html" method="get">
+      <input type="text" name="q" placeholder="Search docs" aria-label="Search docs" title="Type search term here" />
+  </form>
+</div>
+      </div>
+
+      <div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="Navigation menu">
+              <ul>
+                <li class="toctree-l1"><a class="reference internal" href="../..">Home</a>
+                </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Guides</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../guides/">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../guides/CLI/">CLI</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../guides/DEPLOYMENT/">Deployment</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../guides/DEVELOPMENT/">Development</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../guides/TESTING/">Testing</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../guides/RULE_CONFIGURATION/">Rule Configuration</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../guides/PORTAL_DEPENDENCIES/">Portal Dependencies Tab</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../guides/MCP_SERVER/">MCP Server</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../guides/ABBENAY_AI/">Abbenay AI Providers</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../guides/GIT_REQUIREMENTS/">Git Requirements</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../guides/SAFE_GIT_FETCH/">Safe Git Fetch</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../guides/MOLECULE/">Molecule Validation</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../guides/PODMAN_OPA_ISSUES/">Podman/OPA Troubleshooting</a>
+                  </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Architecture</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/">Pipeline Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/00-overview/">00 — Pipeline Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/01-initialization-and-ingestion/">01 — Initialization and Ingestion</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/02-session-management/">02 — Session Management</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/03-formatting/">03 — Formatting</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/04-parse-and-graph/">04 — Parse and Graph</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/05-collection-resolution/">05 — Collection Resolution</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/06-validator-fanout/">06 — Validator Fan-out</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/07-tier1-remediation/">07 — Tier 1 Remediation</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/08-ai-remediation/">08 — AI-Assisted Remediation</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/09-post-ai-deterministic/">09 — Post-AI Deterministic Pass</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/10-human-approval/">10 — Human Approval Flow</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/11-result-assembly/">11 — Result Assembly</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/12-output-and-presentation/">12 — CLI Output and Presentation</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/13-gateway-and-persistence/">13 — Gateway and Persistence</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/14-ui-integration/">14 — UI Integration</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/15-concurrency-model/">15 — Concurrency Model</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/16-diagnostics/">16 — Diagnostics</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/17-scaling-and-deployment/">17 — Scaling and Deployment</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/18-shared-ui-workflow-and-hosts/">18 — Shared UI Workflow and Hosts</a>
+                  </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Rules Reference</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../rules/">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../rules/RULE_CATALOG/">Rule Catalog</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../rules/LINT_RULE_MAPPING/">Lint Rule Mapping</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../rules/RULE_DOC_FORMAT/">Rule Doc Format</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../rules/REMEDIATION_TIER_REPORT/">Remediation Tier Report</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../rules/APME_ANSIBLE_LINT_ARI_REVIEW/">ansible-lint / ARI Review</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../rules/ANSIBLELINT_COVERAGE/">ansible-lint Coverage</a>
+                  </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Design</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../design/">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../design/DESIGN_REMEDIATION/">Remediation Engine</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../design/DESIGN_VALIDATORS/">Validators</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../design/DESIGN_AI_ESCALATION/">AI Escalation</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../design/THIRD_PARTY_EXTENSIBILITY_OPTIONS/">Third-Party Extensibility</a>
+                  </li>
+              </ul>
+              <ul>
+                <li class="toctree-l1"><a class="reference internal" href="../../api/">Gateway API</a>
+                </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Reports</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../reports/docs-accuracy-audit-2026-12-21/">Docs Accuracy Audit 2026-12-21</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../reports/docs-qa-audit-2026-06-10/">Docs QA Audit 2026-06-10</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../reports/docs-qa-audit-2026-05-21/">Docs QA Audit 2026-05-21</a>
+                  </li>
+              </ul>
+              <ul>
+                <li class="toctree-l1"><a class="reference internal" href="../../presentations/">Presentations</a>
+                </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Archive</span></p>
+              <ul class="current">
+                  <li class="toctree-l1"><a class="reference internal" href="../">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../ANSIBLE_CORE_MIGRATION/">Ansible Core Migration</a>
+                  </li>
+                  <li class="toctree-l1 current"><a class="reference internal current" href="#">Architecture (legacy)</a>
+    <ul class="current">
+    <li class="toctree-l2"><a class="reference internal" href="#overview">Overview</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#container-topology">Container topology</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#services">Services</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#grpc-service-contracts">gRPC service contracts</a>
+        <ul>
+    <li class="toctree-l3"><a class="reference internal" href="#engine-engineproto">Engine (engine.proto)</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#validator-validateproto-unified-contract">Validator (validate.proto) — unified contract</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#reporting-reportingproto">Reporting (reporting.proto)</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#common-types-commonproto">Common types (common.proto)</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#parallel-validator-fan-out">Parallel validator fan-out</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#concurrency-model">Concurrency model</a>
+        <ul>
+    <li class="toctree-l3"><a class="reference internal" href="#session-scoped-venvs">Session-scoped venvs</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#session-tracking-request_id">Session tracking (request_id)</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#serialization">Serialization</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#opa-container-internals">OPA container internals</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#gitleaks-container-internals">Gitleaks container internals</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#volumes">Volumes</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#port-map">Port map</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#scaling">Scaling</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#diagnostics-instrumentation">Diagnostics instrumentation</a>
+        <ul>
+    <li class="toctree-l3"><a class="reference internal" href="#proto-messages">Proto messages</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#per-validator-instrumentation">Per-validator instrumentation</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#engine-timing">Engine timing</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#data-flow">Data flow</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#cli-verbosity">CLI verbosity</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#health-checks">Health checks</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#decision-records">Decision records</a>
+    </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../DATA_FLOW/">Data Flow (legacy)</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../DESIGN_DASHBOARD/">Dashboard Design (legacy)</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../RESEARCH_REVIEW/">Research Review</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../research/">Research</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../mockups/">Mockups</a>
+                  </li>
+              </ul>
+      </div>
+    </div>
+    </nav>
+
+    <section data-toggle="wy-nav-shift" class="wy-nav-content-wrap">
+      <nav class="wy-nav-top" role="navigation" aria-label="Mobile navigation menu">
+          <i data-toggle="wy-nav-top" class="fa fa-bars"></i>
+          <a href="../..">APME — Ansible Policy & Modernization Engine</a>
+        
+      </nav>
+      <div class="wy-nav-content">
+        <div class="rst-content"><div role="navigation" aria-label="breadcrumbs navigation">
+  <ul class="wy-breadcrumbs">
+    <li><a href="../.." class="icon icon-home" aria-label="Docs"></a></li>
+          <li class="breadcrumb-item">Archive</li>
+      <li class="breadcrumb-item active">Architecture (legacy)</li>
+    <li class="wy-breadcrumbs-aside">
+          <a href="https://github.com/ansible/apme/edit/main/docs/archive/ARCHITECTURE.md">Edit on ansible/apme</a>
+    </li>
+  </ul>
+  <hr/>
+</div>
+          <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
+            <div class="section" itemprop="articleBody">
+              
+                <h1 id="architecture">Architecture</h1>
+<h2 id="overview">Overview</h2>
+<p>APME is a multi-container microservice deployed as a single Podman pod. The Engine service runs the engine (parse + annotate), then fans validation out <strong>in parallel</strong> to four independent validator backends over a unified gRPC contract. The Gateway provides a REST API and gRPC Reporting service for the React UI. The CLI is ephemeral — run on-the-fly with the project directory mounted.</p>
+<p>Inter-service communication is gRPC, except Galaxy Proxy (PEP 503 HTTP). The Gateway additionally exposes a REST API for the UI, and the UI is served over HTTP. There is no message queue, no service discovery. Containers in the same pod share <code>localhost</code>; addresses are fixed by convention.</p>
+<p>All gRPC servers use <strong><code>grpc.aio</code></strong> (fully async). Blocking work (engine scan, subprocess calls, CPU-bound rules) is dispatched via <code>asyncio.get_event_loop().run_in_executor()</code>. Each request carries a <strong><code>request_id</code></strong> (correlation ID) from Engine through every validator for end-to-end tracing.</p>
+<h2 id="container-topology">Container topology</h2>
+<pre><code class="language-text">┌────────────────────────────── apme-pod ───────────────────────────────┐
+│                                                                       │
+│  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────┐ │
+│  │ Engine  │  │  Native  │  │   OPA    │  │ Ansible  │  │ Gitleaks │ │
+│  │  :50051  │  │  :50055  │  │  :50054  │  │  :50053  │  │  :50056  │ │
+│  │          │  │          │  │          │  │          │  │          │ │
+│  │ engine + │  │ Python   │  │ OPA bin  │  │ ansible- │  │ gitleaks │ │
+│  │ orchestr │  │ rules on │  │ + gRPC   │  │ core     │  │ + gRPC   │ │
+│  │ session  │  │ graph    │  │ wrapper  │  │ venvs    │  │ wrapper  │ │
+│  │  venvs   │  │          │  │          │  │ (ro)     │  │          │ │
+│  └────┬─────┘  └──────────┘  └──────────┘  └──────────┘  └──────────┘ │
+│       │                                                               │
+│  ┌────┴─────────────────────────────────────┐                         │
+│  │      Galaxy Proxy :8765 (PEP 503)        │                         │
+│  └──────────────────────────────────────────┘                         │
+│                                                                       │
+│  ┌──────────────────┐  ┌──────────────────┐  ┌──────────────────┐     │
+│  │ PostgreSQL :5432 │  │ Gateway :8080    │  │ UI :8081 (nginx) │     │
+│  │ sidecar          │──►│ REST API +       │◄─┤ React SPA        │     │
+│  │ postgres-data vol│  │ gRPC Reporting   │  │ /api/ → Gateway  │     │
+│  │                  │  │ :50060           │  │                  │     │
+│  └──────────────────┘  └──────────────────┘  └──────────────────┘     │
+│  ┌──────────────────┐                                                   │
+│  │ Abbenay :50057   │                                                   │
+│  │ AI inference     │                                                   │
+│  │ gateway          │                                                   │
+│  │ (optional)       │                                                   │
+│  └──────────────────┘                                                   │
+└───────────────────────────────────────────────────────────────────────┘
+
+     ┌──────────┐
+     │   CLI    │  podman run --rm --pod apme-pod
+     │ (on-the  │  -v $(pwd):/workspace:ro,Z
+     │  -fly)   │  apme-cli:latest apme check .
+     └──────────┘
+</code></pre>
+<h2 id="services">Services</h2>
+<table>
+<thead>
+<tr>
+<th>Service</th>
+<th>Image</th>
+<th>Port</th>
+<th>Role</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Engine</strong></td>
+<td><code>apme-engine</code></td>
+<td>50051</td>
+<td>Runs the engine (parse → annotate → hierarchy); manages session-scoped venvs (<code>VenvSessionManager</code>); fans out <code>ValidateRequest</code> to all validators in parallel; merges, deduplicates, and returns violations. Pushes <code>FixCompletedEvent</code> to the Gateway via gRPC.</td>
+</tr>
+<tr>
+<td><strong>Native</strong></td>
+<td><code>apme-native</code></td>
+<td>50055</td>
+<td>Python graph rules operating on the deserialized <code>ContentGraph</code> (via <code>content_graph_data</code>). Rules L026–L060, M005/M010, P001–P004, R101–R501</td>
+</tr>
+<tr>
+<td><strong>OPA</strong></td>
+<td><code>apme-opa</code></td>
+<td>50054</td>
+<td>OPA binary (<code>opa eval</code> subprocess) + Python gRPC wrapper. Rego rules L003–L025, M006/M008/M009/M011, R118 on the hierarchy JSON</td>
+</tr>
+<tr>
+<td><strong>Ansible</strong></td>
+<td><code>apme-ansible</code></td>
+<td>50053</td>
+<td>Ansible-runtime checks using session-scoped venvs (shared read-only via <code>/sessions</code> volume). Rules L057–L059, M001–M004</td>
+</tr>
+<tr>
+<td><strong>Gitleaks</strong></td>
+<td><code>apme-gitleaks</code></td>
+<td>50056</td>
+<td>Gitleaks binary + Python gRPC wrapper. Scans raw files for hardcoded secrets, API keys, private keys. Filters vault-encrypted content and Jinja2 expressions. Rules SEC:* (800+ patterns)</td>
+</tr>
+<tr>
+<td><strong>Galaxy Proxy</strong></td>
+<td><code>apme-galaxy-proxy</code></td>
+<td>8765</td>
+<td>PEP 503 simple repository API that converts Galaxy collection tarballs to pip-installable Python wheels. Caching is the proxy's concern — the engine has zero cache management code</td>
+</tr>
+<tr>
+<td><strong>PostgreSQL</strong></td>
+<td><code>postgres:16</code></td>
+<td>5432</td>
+<td>Gateway persistence sidecar (Podman pod only). Stores activity history, rule catalog, rule overrides, and ContentGraph snapshots on the <code>postgres-data</code> volume. Gateway connects via <code>APME_DATABASE_URL=postgresql+asyncpg://apme:apme@127.0.0.1:5432/apme</code>. Operators back up this volume (or use <code>pg_dump</code> against the sidecar) before upgrades.</td>
+</tr>
+<tr>
+<td><strong>Gateway</strong></td>
+<td><code>apme-gateway</code></td>
+<td>8080 / 50060</td>
+<td>Dual-protocol: FastAPI REST API (:8080) for the UI and a gRPC Reporting service (:50060) that receives <code>FixCompletedEvent</code> and <code>RegisterRules</code> from Engine. Persists activity history, rule catalog, rule overrides, and ContentGraph snapshots to PostgreSQL. Health endpoint probes all upstream services. REST endpoints include <code>/api/v1/rules</code> for rule catalog management (ADR-041) and <code>/api/v1/projects/{id}/graph</code> for ContentGraph visualization.</td>
+</tr>
+<tr>
+<td><strong>UI</strong></td>
+<td><code>apme-ui</code></td>
+<td>8081</td>
+<td>React SPA served by nginx. Proxies <code>/api/</code> to the Gateway at <code>127.0.0.1:8080</code>. Displays activity history, violations, sessions, system health, and rule catalog management (ADR-041).</td>
+</tr>
+<tr>
+<td><strong>Abbenay</strong></td>
+<td><code>apme-abbenay</code></td>
+<td>50057</td>
+<td>AI inference gateway for Tier 2 (AI-assisted) remediation. Receives <code>propose_node_fix</code> requests from the graph engine; translates to LLM API calls (Azure OpenAI, etc.). Optional — AI escalation degrades gracefully when absent.</td>
+</tr>
+<tr>
+<td><strong>CLI</strong></td>
+<td><code>apme-cli</code></td>
+<td>—</td>
+<td>Ephemeral. <strong>Check</strong> and <strong>remediate</strong> are user-facing actions; the engine uses <strong><code>FixSession</code></strong> internally for both (ADR-039). The CLI streams project files as chunked <strong><code>ScanChunk</code></strong> messages on that RPC (check mode omits remediate options). Run with <code>--pod apme-pod</code> and CWD mounted</td>
+</tr>
+</tbody>
+</table>
+<h2 id="grpc-service-contracts">gRPC service contracts</h2>
+<p>Proto definitions live in <code>proto/apme/v1/</code>. Generated Python stubs in <code>src/apme/v1/</code>.</p>
+<h3 id="engine-engineproto">Engine (<code>engine.proto</code>)</h3>
+<pre><code class="language-protobuf">service Engine {
+  rpc Format(FormatRequest) returns (FormatResponse);
+  rpc FormatStream(stream ScanChunk) returns (FormatResponse);
+  rpc Health(HealthRequest) returns (HealthResponse);
+  rpc FixSession(stream SessionCommand) returns (stream SessionEvent);  // ADR-028, ADR-039
+  rpc ListAIModels(ListAIModelsRequest) returns (ListAIModelsResponse);
+}
+</code></pre>
+<p><strong><code>Scan</code> and <code>ScanStream</code> were removed (ADR-039).</strong> <strong>Check</strong> and <strong>remediate</strong> are user-facing actions; the engine uses <strong><code>FixSession</code></strong> internally for both (chunked <strong><code>ScanChunk</code></strong> uploads in <code>SessionCommand</code>). <strong><code>FixSession</code></strong> is bidirectional streaming for progress, AI proposal review, and session resume.</p>
+<p><strong><code>ScanOptions</code></strong> carries <code>repeated RuleConfig rule_configs</code> (ADR-041) — per-rule overrides that control <code>enabled</code>, <code>severity</code>, and <code>enforced</code> flags. When <code>rule_configs_complete = true</code> (Gateway path), the Engine performs a <strong>bidirectional audit</strong>: it hard-fails the scan if the config references unknown rule IDs <em>or</em> omits rules the engine knows. For CLI-originated scans (<code>rule_configs_complete = false</code>), unknown IDs produce a warning only. The Engine filters disabled rules from fan-out results and overrides severity labels before returning violations.</p>
+<h3 id="validator-validateproto-unified-contract">Validator (<code>validate.proto</code>) — unified contract</h3>
+<pre><code class="language-protobuf">service Validator {
+  rpc Validate(ValidateRequest) returns (ValidateResponse);
+  rpc Health(HealthRequest) returns (HealthResponse);
+}
+</code></pre>
+<p>Every validator container implements this service. The <code>ValidateRequest</code> carries everything any validator might need:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Used by</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>project_root</code></td>
+<td><code>string</code></td>
+<td>All</td>
+</tr>
+<tr>
+<td><code>files</code></td>
+<td><code>repeated File</code></td>
+<td>Ansible (writes to temp dir), Gitleaks (writes to temp dir)</td>
+</tr>
+<tr>
+<td><code>hierarchy_payload</code></td>
+<td><code>bytes</code> (JSON)</td>
+<td>OPA, Ansible</td>
+</tr>
+<tr>
+<td><code>scandata</code></td>
+<td><code>bytes</code></td>
+<td>Legacy/deprecated — defined in proto but no longer populated by Engine. Retained for backward compatibility.</td>
+</tr>
+<tr>
+<td><code>content_graph_data</code></td>
+<td><code>bytes</code> (JSON)</td>
+<td>Native (graph rules via <code>ContentGraph.from_dict()</code>)</td>
+</tr>
+<tr>
+<td><code>ansible_core_version</code></td>
+<td><code>string</code></td>
+<td>Ansible</td>
+</tr>
+<tr>
+<td><code>collection_specs</code></td>
+<td><code>repeated string</code></td>
+<td>Ansible</td>
+</tr>
+<tr>
+<td><code>request_id</code></td>
+<td><code>string</code></td>
+<td>All (correlation ID for logging/tracing)</td>
+</tr>
+<tr>
+<td><code>session_id</code></td>
+<td><code>string</code></td>
+<td>Ansible (venv reuse)</td>
+</tr>
+<tr>
+<td><code>venv_path</code></td>
+<td><code>string</code></td>
+<td>Ansible (resolved venv path, read-only)</td>
+</tr>
+</tbody>
+</table>
+<p>Three distinct serialization methods serve different validator needs:</p>
+<table>
+<thead>
+<tr>
+<th>Serialization</th>
+<th>Format</th>
+<th>Consumers</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong><code>hierarchy_payload</code></strong></td>
+<td>JSON (<code>json.dumps</code>)</td>
+<td>OPA, Ansible</td>
+<td>Flat hierarchy structure consumable by Rego rules and ansible-core introspection</td>
+</tr>
+<tr>
+<td><strong><code>content_graph_data</code></strong></td>
+<td>JSON (<code>ContentGraph.to_dict(slim=True)</code>)</td>
+<td>Native, Ansible, Gitleaks</td>
+<td>Full graph topology with node identity for graph rules, file/line→node lookup, and finding attribution; <code>slim=True</code> strips progression/state to reduce wire size</td>
+</tr>
+<tr>
+<td><strong><code>files</code></strong></td>
+<td>Protobuf <code>File</code> messages</td>
+<td>Ansible, Gitleaks</td>
+<td>Raw file content for filesystem-based tools (ansible-lint, gitleaks binary)</td>
+</tr>
+</tbody>
+</table>
+<p>Each validator ignores the fields it doesn't need. This keeps the contract uniform — adding a new validator means implementing both <code>Validate</code> and <code>Health</code> RPCs and choosing which request fields to consume.</p>
+<h3 id="reporting-reportingproto">Reporting (<code>reporting.proto</code>)</h3>
+<pre><code class="language-protobuf">service Reporting {
+  rpc ReportFixCompleted(FixCompletedEvent) returns (ReportAck);
+  rpc RegisterRules(RegisterRulesRequest) returns (RegisterRulesResponse);  // ADR-041
+}
+</code></pre>
+<p><strong><code>RegisterRules</code></strong> receives the full rule catalog from the authority Engine at startup. The Gateway reconciles the <code>rules</code> table (add/remove/update) and stores rule overrides separately in <code>rule_overrides</code>. The Gateway injects resolved <code>RuleConfig</code> protos (default + override) into <code>ScanOptions.rule_configs</code> for each scan it initiates.</p>
+<h3 id="common-types-commonproto">Common types (<code>common.proto</code>)</h3>
+<ul>
+<li><strong><code>Violation</code></strong> — <code>rule_id</code>, <code>level</code>, <code>message</code>, <code>file</code>, <code>line</code> (int or range), <code>path</code>, <code>remediation_class</code> (AUTO_FIXABLE / AI_CANDIDATE / MANUAL_REVIEW), <code>remediation_resolution</code></li>
+<li><strong><code>File</code></strong> — <code>path</code> (relative), <code>content</code> (bytes)</li>
+<li><strong><code>HealthRequest</code> / <code>HealthResponse</code></strong> — status string, downstream <code>ServiceHealth</code> list</li>
+<li><strong><code>ScanSummary</code></strong> — <code>total</code>, <code>auto_fixable</code>, <code>ai_candidate</code>, <code>manual_review</code>, <code>by_resolution</code> map</li>
+<li><strong><code>RuleTiming</code></strong> — per-rule timing: <code>rule_id</code>, <code>elapsed_ms</code>, <code>violations</code> count</li>
+<li><strong><code>ValidatorDiagnostics</code></strong> — per-validator summary: name, request_id, total_ms, file/violation counts, rule timings, metadata map</li>
+</ul>
+<h2 id="parallel-validator-fan-out">Parallel validator fan-out</h2>
+<p>Engine calls all configured validators concurrently using <code>asyncio.gather()</code> with async gRPC stubs:</p>
+<pre><code class="language-text">              ┌─► Native   ─── violations ──┐
+              │                              │
+Engine ──────┼─► OPA      ─── violations ──┼──► merge + dedup + sort
+  (async)     │                              │
+              ├─► Ansible  ─── violations ──┤
+              │                              │
+              └─► Gitleaks ─── violations ──┘
+</code></pre>
+<p>Wall-clock time = <code>max(native, opa, ansible, gitleaks)</code> instead of <code>sum</code>. Each validator is discovered by environment variable (<code>NATIVE_GRPC_ADDRESS</code>, <code>OPA_GRPC_ADDRESS</code>, <code>ANSIBLE_GRPC_ADDRESS</code>, <code>GITLEAKS_GRPC_ADDRESS</code>). <strong>Historical note:</strong> early drafts treated any unset address as skippable; current policy (ADR-005) requires Native, OPA, and Ansible, and applies graceful skip only to optional validators.</p>
+<h2 id="concurrency-model">Concurrency model</h2>
+<p>All gRPC servers use <code>grpc.aio</code> (fully async). This means multiple scan requests can be handled concurrently without thread exhaustion.</p>
+<table>
+<thead>
+<tr>
+<th>Service</th>
+<th>Concurrency strategy</th>
+<th><code>maximum_concurrent_rpcs</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Engine</td>
+<td><code>asyncio.gather()</code> fan-out; engine scan via <code>run_in_executor()</code></td>
+<td>16</td>
+</tr>
+<tr>
+<td>Native</td>
+<td>CPU-bound rules via <code>run_in_executor()</code></td>
+<td>32</td>
+</tr>
+<tr>
+<td>OPA</td>
+<td>Blocking <code>opa eval</code> subprocess via <code>run_in_executor()</code></td>
+<td>32</td>
+</tr>
+<tr>
+<td>Ansible</td>
+<td>Blocking subprocess via <code>run_in_executor()</code> (read-only <code>venv_path</code> from Engine)</td>
+<td>8</td>
+</tr>
+<tr>
+<td>Gitleaks</td>
+<td>Blocking subprocess via <code>run_in_executor()</code></td>
+<td>16</td>
+</tr>
+</tbody>
+</table>
+<p>Each service's <code>maximum_concurrent_rpcs</code> is configurable via environment variable (e.g., <code>APME_ENGINE_MAX_RPCS</code>).</p>
+<h3 id="session-scoped-venvs">Session-scoped venvs</h3>
+<p>The Engine orchestrator manages session-scoped venvs via <code>VenvSessionManager</code>. Within each session, venvs are keyed by <code>ansible_core_version</code> — like tox matrix entries. Collections discovered by FQCN auto-discovery (ADR-032) are installed incrementally via the Galaxy Proxy. Venvs are shared read-only with validators via a <code>/sessions</code> volume.</p>
+<ul>
+<li><strong>Single writer, many readers</strong>: Engine owns venv creation/updates (rw); validators mount read-only</li>
+<li><strong>Additive, never destructive</strong>: Collections are only added; a new core version creates a sibling venv</li>
+<li><strong>Idempotent installs</strong>: <code>uv pip install</code> is a no-op for already-installed packages — warm sessions pay near-zero cost</li>
+<li><strong>Client-controlled identity</strong>: <code>session_id</code> is always client-provided (VS Code workspace hash, CI job ID)</li>
+<li><strong>TTL-based reaping</strong>: Individual core-version venvs can expire independently</li>
+</ul>
+<h2 id="session-tracking-request_id">Session tracking (request_id)</h2>
+<p>Every scan request carries a <code>request_id</code> (from the first <code>ScanChunk</code> in
+<code>SessionCommand.upload</code>, or the active session id) that propagates through
+the entire system:</p>
+<pre><code class="language-text">CLI → Engine (FixSession upload) → ValidateRequest.request_id → each validator logs [req=xxx]
+                                                              → ValidateResponse.request_id (echo)
+</code></pre>
+<p>All validator logs are prefixed with <code>[req=xxx]</code> for end-to-end correlation across concurrent requests.</p>
+<h2 id="serialization">Serialization</h2>
+<table>
+<thead>
+<tr>
+<th>Data</th>
+<th>Format</th>
+<th>Wire type</th>
+<th>Producer</th>
+<th>Consumer</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Hierarchy payload</td>
+<td>JSON (<code>json.dumps</code>)</td>
+<td><code>bytes</code> in protobuf</td>
+<td>Engine</td>
+<td>OPA, Ansible</td>
+</tr>
+<tr>
+<td>ContentGraph</td>
+<td>JSON (<code>ContentGraph.to_dict(slim=True)</code>)</td>
+<td><code>bytes</code> in protobuf</td>
+<td>Engine</td>
+<td>Native, Ansible, Gitleaks</td>
+</tr>
+<tr>
+<td>Violations</td>
+<td>Protobuf <code>Violation</code> messages</td>
+<td>gRPC</td>
+<td>All validators</td>
+<td>Engine</td>
+</tr>
+<tr>
+<td>Project files</td>
+<td>Protobuf <code>File</code> messages</td>
+<td>gRPC</td>
+<td>CLI</td>
+<td>Engine, Ansible, Gitleaks</td>
+</tr>
+</tbody>
+</table>
+<p>The engine produces three serialization formats from a single scan run. The <strong>hierarchy payload</strong> is a flat JSON structure designed for Rego evaluation and ansible-core introspection. The <strong>ContentGraph</strong> is a graph-based JSON representation (ADR-044) with node identity, types, edges, and YAML content — <code>slim=True</code> omits progression/state snapshots to reduce wire size. Native deserializes it via <code>ContentGraph.from_dict()</code> and runs graph rules against it.</p>
+<p><strong>Note:</strong> jsonpickle is still used internally by the ARI engine for the <code>ScanContext.scandata</code> in-process object, but it is <strong>not</strong> sent over the wire to validators. The ContentGraph is extracted from <code>scandata.content_graph</code> in Engine and serialized as plain JSON.</p>
+<h2 id="opa-container-internals">OPA container internals</h2>
+<p>The OPA container uses <code>opa eval</code> subprocess invocations:</p>
+<ol>
+<li><strong>OPA binary</strong> is available in the container (the entrypoint may start an OPA REST server on <code>localhost:8181</code> for compatibility, but the validator does not use it)</li>
+<li><strong><code>apme-opa-validator</code></strong> (Python gRPC wrapper) starts on port 50054, receives <code>ValidateRequest</code>, extracts <code>hierarchy_payload</code>, invokes <code>opa eval</code> via subprocess with the Rego bundle, and converts the JSON output to <code>ValidateResponse</code></li>
+</ol>
+<p>The subprocess approach avoids an HTTP dependency and keeps OPA as a stateless evaluation tool. See AGENTS.md invariant #9.</p>
+<h2 id="gitleaks-container-internals">Gitleaks container internals</h2>
+<p>The Gitleaks container follows a similar multi-stage pattern:</p>
+<ol>
+<li><strong>Gitleaks binary</strong> is copied from the official <code>zricethezav/gitleaks</code> image into a Python 3.12 slim image</li>
+<li><strong><code>apme-gitleaks-validator</code></strong> (Python gRPC wrapper) starts on port 50056, receives <code>ValidateRequest</code>, writes <code>files</code> to a temp directory, runs <code>gitleaks detect --no-git --report-format json</code>, parses the JSON report, and converts findings to <code>ValidateResponse</code></li>
+</ol>
+<p>The wrapper adds Ansible-aware filtering:
+- <strong>Vault filtering</strong>: files containing <code>$ANSIBLE_VAULT;</code> headers are excluded
+- <strong>Jinja filtering</strong>: matches that are pure Jinja2 expressions (<code>{{ var }}</code>) are filtered out as false positives
+- <strong>Rule ID mapping</strong>: Gitleaks rule IDs are prefixed with <code>SEC:</code> (e.g., <code>SEC:aws-access-key-id</code>) and can be mapped to stable APME rule IDs via <code>RULE_ID_MAP</code></p>
+<h2 id="volumes">Volumes</h2>
+<table>
+<thead>
+<tr>
+<th>Volume</th>
+<th>Mount</th>
+<th>Services</th>
+<th>Access</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>sessions</strong></td>
+<td><code>/sessions</code></td>
+<td>Engine (rw), Ansible (ro)</td>
+<td>Session-scoped venvs with ansible-core + collections</td>
+</tr>
+<tr>
+<td><strong>postgres-data</strong></td>
+<td><code>/var/lib/postgresql/data</code></td>
+<td>PostgreSQL (rw)</td>
+<td>Gateway persistence (Podman volume <code>apme-postgres-data</code>); back up before upgrades</td>
+</tr>
+<tr>
+<td><strong>workspace</strong></td>
+<td><code>/workspace</code></td>
+<td>CLI (ro)</td>
+<td>Project being scanned (mounted from host CWD)</td>
+</tr>
+</tbody>
+</table>
+<h2 id="port-map">Port map</h2>
+<table>
+<thead>
+<tr>
+<th>Port</th>
+<th>Service</th>
+<th>Protocol</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>5432</td>
+<td>PostgreSQL</td>
+<td>TCP (Gateway persistence sidecar)</td>
+</tr>
+<tr>
+<td>50051</td>
+<td>Engine</td>
+<td>gRPC</td>
+</tr>
+<tr>
+<td>50053</td>
+<td>Ansible</td>
+<td>gRPC</td>
+</tr>
+<tr>
+<td>50054</td>
+<td>OPA</td>
+<td>gRPC (wrapper; <code>opa eval</code> subprocess)</td>
+</tr>
+<tr>
+<td>50055</td>
+<td>Native</td>
+<td>gRPC</td>
+</tr>
+<tr>
+<td>50056</td>
+<td>Gitleaks</td>
+<td>gRPC (wrapper; gitleaks binary for detection)</td>
+</tr>
+<tr>
+<td>50057</td>
+<td>Abbenay</td>
+<td>gRPC (AI inference gateway; optional)</td>
+</tr>
+<tr>
+<td>50060</td>
+<td>Gateway</td>
+<td>gRPC (Reporting service)</td>
+</tr>
+<tr>
+<td>8080</td>
+<td>Gateway</td>
+<td>HTTP (REST API for UI)</td>
+</tr>
+<tr>
+<td>8081</td>
+<td>UI</td>
+<td>HTTP (nginx; proxies /api/ to Gateway)</td>
+</tr>
+<tr>
+<td>8765</td>
+<td>Galaxy Proxy</td>
+<td>HTTP (PEP 503 simple repository API)</td>
+</tr>
+</tbody>
+</table>
+<h2 id="scaling">Scaling</h2>
+<p><strong>Scale pods, not services within a pod.</strong> Each pod is a self-contained stack (Engine + Native + OPA + Ansible + Gitleaks + Galaxy Proxy) that can process a scan request end-to-end.</p>
+<pre><code>                    ┌─────────────┐
+  ScanRequest ────► │ Load        │
+                    │ Balancer    │
+                    │ (K8s Svc)   │
+                    └──┬──┬──┬────┘
+                       │  │  │
+              ┌────────┘  │  └────────┐
+              ▼           ▼           ▼
+         ┌─────────┐ ┌─────────┐ ┌─────────┐
+         │ Pod 1   │ │ Pod 2   │ │ Pod 3   │
+         │ (full   │ │ (full   │ │ (full   │
+         │  stack) │ │  stack) │ │  stack) │
+         └─────────┘ └─────────┘ └─────────┘
+</code></pre>
+<p>Within a pod, containers share <code>localhost</code> — no config change needed. If a single validator is the bottleneck for one request, the fix is parallelism <em>inside</em> that validator (e.g., task-level concurrency), not more containers.</p>
+<p>The <strong>Galaxy Proxy</strong> could be extracted to a shared service across pods to share a single wheel cache. For single-pod deployments this is unnecessary.</p>
+<h2 id="diagnostics-instrumentation">Diagnostics instrumentation</h2>
+<p>Every validator and the engine collect structured timing data on every request. Diagnostics flow through the gRPC contract — no log parsing required.</p>
+<h3 id="proto-messages">Proto messages</h3>
+<pre><code class="language-protobuf">message RuleTiming {
+  string rule_id = 1;
+  double elapsed_ms = 2;
+  int32  violations = 3;
+}
+
+message ValidatorDiagnostics {
+  string validator_name = 1;
+  string request_id = 2;
+  double total_ms = 3;
+  int32  files_received = 4;
+  int32  violations_found = 5;
+  repeated RuleTiming rule_timings = 6;
+  map&lt;string, string&gt; metadata = 7;
+}
+
+message ScanDiagnostics {
+  double engine_parse_ms = 1;
+  double engine_annotate_ms = 2;
+  double engine_total_ms = 3;
+  int32  files_scanned = 4;
+  int32  graph_nodes_built = 5;
+  int32  total_violations = 6;
+  repeated ValidatorDiagnostics validators = 7;
+  double fan_out_ms = 8;
+  double total_ms = 9;
+}
+</code></pre>
+<h3 id="per-validator-instrumentation">Per-validator instrumentation</h3>
+<table>
+<thead>
+<tr>
+<th>Validator</th>
+<th>Timing granularity</th>
+<th>Metadata</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Native</strong></td>
+<td>Per-rule elapsed time from engine's <code>detect()</code> timing records</td>
+<td>—</td>
+</tr>
+<tr>
+<td><strong>OPA</strong></td>
+<td>OPA HTTP query time; per-rule violation counts</td>
+<td><code>opa_query_ms</code>, <code>opa_response_size</code></td>
+</tr>
+<tr>
+<td><strong>Ansible</strong></td>
+<td>Per-phase: L057 syntax, M001–M004 introspection, L058 argspec-doc, L059 argspec-mock</td>
+<td><code>ansible_core_version</code>, <code>venv_build_ms</code></td>
+</tr>
+<tr>
+<td><strong>Gitleaks</strong></td>
+<td>Total subprocess time</td>
+<td><code>subprocess_ms</code>, <code>files_written</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="engine-timing">Engine timing</h3>
+<p>The engine (<code>run_scan()</code>) reports per-phase timing:
+- <code>parse_ms</code> — target load + PRM load + metadata load
+- <code>tree_build_ms</code> — call-graph construction (includes ContentGraph build)
+- <code>total_ms</code> — wall-clock for the full engine run</p>
+<h3 id="data-flow">Data flow</h3>
+<pre><code>Validator → ValidateResponse.diagnostics (ValidatorDiagnostics)
+                    ↓
+Engine aggregates all ValidatorDiagnostics + engine timing
+                    ↓
+FixCompletedEvent (ScanDiagnostics)
+                    ↓
+CLI displays with -v / -vv
+</code></pre>
+<h3 id="cli-verbosity">CLI verbosity</h3>
+<table>
+<thead>
+<tr>
+<th>Flag</th>
+<th>Display</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>(none)</td>
+<td>Violations only</td>
+</tr>
+<tr>
+<td><code>-v</code></td>
+<td>Engine time, validator summaries (tree format), top 10 slowest rules</td>
+</tr>
+<tr>
+<td><code>-vv</code></td>
+<td>Full per-rule breakdown for every validator, metadata, engine phase timing</td>
+</tr>
+</tbody>
+</table>
+<p><code>SessionResult.diagnostics</code> exposes the aggregate to direct FixSession clients,
+and <code>FixCompletedEvent.diagnostics</code> carries it on the reporting path. CLI <code>-v</code>
+/ <code>-vv</code> surfaces pipeline <code>ProgressUpdate</code> logs from the session stream.</p>
+<h2 id="health-checks">Health checks</h2>
+<p>The CLI <code>health-check</code> subcommand calls <code>Health</code> on all services and reports status:</p>
+<pre><code class="language-bash">apme health-check
+</code></pre>
+<p>The CLI discovers the Engine via <code>APME_ENGINE_ADDRESS</code> env var, a running daemon, or auto-starts one locally.</p>
+<p>Engine, Native, OPA, Ansible, and Gitleaks all implement the <code>Health</code> RPC. A service returning <code>status: "ok"</code> or <code>status: "ok (diagnostic)"</code> (classified via <code>status_is_ok</code>) is healthy; any gRPC error marks it degraded.</p>
+<h2 id="decision-records">Decision records</h2>
+<p>See <a href="https://github.com/ansible/apme/blob/main/.sdlc/adrs/README.md">ADR index</a> for the full Architecture Decision Record covering all major design choices.</p>
+              
+            </div>
+          </div><footer>
+    <div class="rst-footer-buttons" role="navigation" aria-label="Footer Navigation">
+        <a href="../ANSIBLE_CORE_MIGRATION/" class="btn btn-neutral float-left" title="Ansible Core Migration"><span class="icon icon-circle-arrow-left"></span> Previous</a>
+        <a href="../DATA_FLOW/" class="btn btn-neutral float-right" title="Data Flow (legacy)">Next <span class="icon icon-circle-arrow-right"></span></a>
+    </div>
+
+  <hr/>
+
+  <div role="contentinfo">
+    <!-- Copyright etc -->
+  </div>
+
+  Built with <a href="https://www.mkdocs.org/">MkDocs</a> using a <a href="https://github.com/readthedocs/sphinx_rtd_theme">theme</a> provided by <a href="https://readthedocs.org">Read the Docs</a>.
+</footer>
+          
+        </div>
+      </div>
+
+    </section>
+
+  </div>
+
+  <div class="rst-versions" role="note" aria-label="Versions">
+  <span class="rst-current-version" data-toggle="rst-current-version">
+    
+        <span>
+          <a href="https://github.com/ansible/apme" class="fa fa-code-fork" style="color: #fcfcfc"> ansible/apme</a>
+        </span>
+    
+    
+      <span><a href="../ANSIBLE_CORE_MIGRATION/" style="color: #fcfcfc">&laquo; Previous</a></span>
+    
+    
+      <span><a href="../DATA_FLOW/" style="color: #fcfcfc">Next &raquo;</a></span>
+    
+  </span>
+</div>
+    <script src="../../js/jquery-3.6.0.min.js"></script>
+    <script>var base_url = "../..";</script>
+    <script src="../../js/theme_extra.js"></script>
+    <script src="../../js/theme.js"></script>
+      <script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.3/dist/mermaid.min.js"></script>
+      <script src="../../js/mermaid-init.js"></script>
+      <script src="../../search/main.js"></script>
+    <script>
+        jQuery(function () {
+            SphinxRtdTheme.Navigation.enable(true);
+        });
+    </script>
+
+</body>
+</html>

@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html class="writer-html5" lang="en" >
+<head>
+    <meta charset="utf-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><link rel="canonical" href="https://ansible.github.io/apme/docs/architecture/01-initialization-and-ingestion/" />
+      <link rel="shortcut icon" href="../../img/favicon.ico" />
+    <title>01 — Initialization and Ingestion - APME — Ansible Policy & Modernization Engine</title>
+    <link rel="stylesheet" href="../../css/theme.css" />
+    <link rel="stylesheet" href="../../css/theme_extra.css" />
+        <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/styles/github.min.css" />
+    
+      <script>
+        // Current page data
+        var mkdocs_page_name = "01 \u2014 Initialization and Ingestion";
+        var mkdocs_page_input_path = "architecture/01-initialization-and-ingestion.md";
+        var mkdocs_page_url = "/apme/docs/architecture/01-initialization-and-ingestion/";
+      </script>
+    
+    <!--[if lt IE 9]>
+      <script src="../../js/html5shiv.min.js"></script>
+    <![endif]-->
+      <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/highlight.min.js"></script>
+      <script>hljs.highlightAll();</script> 
+</head>
+
+<body class="wy-body-for-nav" role="document">
+
+  <div class="wy-grid-for-nav">
+    <nav data-toggle="wy-nav-shift" class="wy-nav-side stickynav">
+    <div class="wy-side-scroll">
+      <div class="wy-side-nav-search">
+          <a href="../.." class="icon icon-home"> APME — Ansible Policy & Modernization Engine
+        </a><div role="search">
+  <form id ="rtd-search-form" class="wy-form" action="../../search.html" method="get">
+      <input type="text" name="q" placeholder="Search docs" aria-label="Search docs" title="Type search term here" />
+  </form>
+</div>
+      </div>
+
+      <div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="Navigation menu">
+              <ul>
+                <li class="toctree-l1"><a class="reference internal" href="../..">Home</a>
+                </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Guides</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../guides/">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../guides/CLI/">CLI</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../guides/DEPLOYMENT/">Deployment</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../guides/DEVELOPMENT/">Development</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../guides/TESTING/">Testing</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../guides/RULE_CONFIGURATION/">Rule Configuration</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../guides/PORTAL_DEPENDENCIES/">Portal Dependencies Tab</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../guides/MCP_SERVER/">MCP Server</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../guides/ABBENAY_AI/">Abbenay AI Providers</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../guides/GIT_REQUIREMENTS/">Git Requirements</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../guides/SAFE_GIT_FETCH/">Safe Git Fetch</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../guides/MOLECULE/">Molecule Validation</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../guides/PODMAN_OPA_ISSUES/">Podman/OPA Troubleshooting</a>
+                  </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Architecture</span></p>
+              <ul class="current">
+                  <li class="toctree-l1"><a class="reference internal" href="../">Pipeline Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../00-overview/">00 — Pipeline Overview</a>
+                  </li>
+                  <li class="toctree-l1 current"><a class="reference internal current" href="#">01 — Initialization and Ingestion</a>
+    <ul class="current">
+    <li class="toctree-l2"><a class="reference internal" href="#purpose">Purpose</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#sequence">Sequence</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#cli-entry-point">CLI Entry Point</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#project-discovery">Project Discovery</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#filesystem-walk-and-chunking">Filesystem Walk and Chunking</a>
+        <ul>
+    <li class="toctree-l3"><a class="reference internal" href="#build_scan_bundle">build_scan_bundle()</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#yield_scan_chunks">yield_scan_chunks()</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#grpc-channel-setup">gRPC Channel Setup</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#upload-threading-model">Upload Threading Model</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#key-proto-messages">Key Proto Messages</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#key-source-files">Key Source Files</a>
+    </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../02-session-management/">02 — Session Management</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../03-formatting/">03 — Formatting</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../04-parse-and-graph/">04 — Parse and Graph</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../05-collection-resolution/">05 — Collection Resolution</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../06-validator-fanout/">06 — Validator Fan-out</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../07-tier1-remediation/">07 — Tier 1 Remediation</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../08-ai-remediation/">08 — AI-Assisted Remediation</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../09-post-ai-deterministic/">09 — Post-AI Deterministic Pass</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../10-human-approval/">10 — Human Approval Flow</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../11-result-assembly/">11 — Result Assembly</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../12-output-and-presentation/">12 — CLI Output and Presentation</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../13-gateway-and-persistence/">13 — Gateway and Persistence</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../14-ui-integration/">14 — UI Integration</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../15-concurrency-model/">15 — Concurrency Model</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../16-diagnostics/">16 — Diagnostics</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../17-scaling-and-deployment/">17 — Scaling and Deployment</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../18-shared-ui-workflow-and-hosts/">18 — Shared UI Workflow and Hosts</a>
+                  </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Rules Reference</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../rules/">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../rules/RULE_CATALOG/">Rule Catalog</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../rules/LINT_RULE_MAPPING/">Lint Rule Mapping</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../rules/RULE_DOC_FORMAT/">Rule Doc Format</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../rules/REMEDIATION_TIER_REPORT/">Remediation Tier Report</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../rules/APME_ANSIBLE_LINT_ARI_REVIEW/">ansible-lint / ARI Review</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../rules/ANSIBLELINT_COVERAGE/">ansible-lint Coverage</a>
+                  </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Design</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../design/">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../design/DESIGN_REMEDIATION/">Remediation Engine</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../design/DESIGN_VALIDATORS/">Validators</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../design/DESIGN_AI_ESCALATION/">AI Escalation</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../design/THIRD_PARTY_EXTENSIBILITY_OPTIONS/">Third-Party Extensibility</a>
+                  </li>
+              </ul>
+              <ul>
+                <li class="toctree-l1"><a class="reference internal" href="../../api/">Gateway API</a>
+                </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Reports</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../reports/docs-accuracy-audit-2026-12-21/">Docs Accuracy Audit 2026-12-21</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../reports/docs-qa-audit-2026-06-10/">Docs QA Audit 2026-06-10</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../reports/docs-qa-audit-2026-05-21/">Docs QA Audit 2026-05-21</a>
+                  </li>
+              </ul>
+              <ul>
+                <li class="toctree-l1"><a class="reference internal" href="../../presentations/">Presentations</a>
+                </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Archive</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../archive/">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../archive/ANSIBLE_CORE_MIGRATION/">Ansible Core Migration</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../archive/ARCHITECTURE/">Architecture (legacy)</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../archive/DATA_FLOW/">Data Flow (legacy)</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../archive/DESIGN_DASHBOARD/">Dashboard Design (legacy)</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../archive/RESEARCH_REVIEW/">Research Review</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../archive/research/">Research</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../archive/mockups/">Mockups</a>
+                  </li>
+              </ul>
+      </div>
+    </div>
+    </nav>
+
+    <section data-toggle="wy-nav-shift" class="wy-nav-content-wrap">
+      <nav class="wy-nav-top" role="navigation" aria-label="Mobile navigation menu">
+          <i data-toggle="wy-nav-top" class="fa fa-bars"></i>
+          <a href="../..">APME — Ansible Policy & Modernization Engine</a>
+        
+      </nav>
+      <div class="wy-nav-content">
+        <div class="rst-content"><div role="navigation" aria-label="breadcrumbs navigation">
+  <ul class="wy-breadcrumbs">
+    <li><a href="../.." class="icon icon-home" aria-label="Docs"></a></li>
+          <li class="breadcrumb-item">Architecture</li>
+      <li class="breadcrumb-item active">01 — Initialization and Ingestion</li>
+    <li class="wy-breadcrumbs-aside">
+          <a href="https://github.com/ansible/apme/edit/main/docs/architecture/01-initialization-and-ingestion.md">Edit on ansible/apme</a>
+    </li>
+  </ul>
+  <hr/>
+</div>
+          <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
+            <div class="section" itemprop="articleBody">
+              
+                <h1 id="01-initialization-and-ingestion">01 — Initialization and Ingestion</h1>
+<blockquote>
+<p>Previous: <a href="../00-overview/">00 — Pipeline Overview</a> | Next: <a href="../02-session-management/">02 — Session Management</a></p>
+</blockquote>
+<h2 id="purpose">Purpose</h2>
+<p>This stage covers everything from the user typing <code>apme check</code> (or
+<code>remediate</code>) to the first bytes arriving at the Engine orchestrator over
+gRPC. It includes CLI argument parsing, project root discovery, filesystem
+walking, chunked serialization, and gRPC channel setup.</p>
+<h2 id="sequence">Sequence</h2>
+<pre><code class="language-mermaid">sequenceDiagram
+    participant User
+    participant CLI as apme CLI
+    participant FS as Filesystem
+    participant Engine as Engine :50051
+
+    User-&gt;&gt;CLI: apme check ./project
+    CLI-&gt;&gt;CLI: build_parser() / parse_args()
+    CLI-&gt;&gt;FS: discover_project_root(target)
+    CLI-&gt;&gt;FS: derive_session_id(project_root)
+    CLI-&gt;&gt;FS: discover_galaxy_servers(project_root)
+    CLI-&gt;&gt;FS: load_rule_configs_from_project(project_root)
+    CLI-&gt;&gt;FS: yield_scan_chunks(target)
+    Note over CLI,FS: Walk tree, filter files, chunk to 1 MiB
+    CLI-&gt;&gt;Engine: resolve_engine() → gRPC channel
+    CLI-&gt;&gt;Engine: EngineStub.FixSession(command_iter())
+    Note over CLI,Engine: Background thread feeds upload chunks
+</code></pre>
+<h2 id="cli-entry-point">CLI Entry Point</h2>
+<p><code>src/apme_engine/cli/__init__.py</code> — <code>main()</code> parses arguments via
+<code>build_parser()</code>, disables ANSI if requested, then dispatches by subcommand.
+For <code>check</code> and <code>remediate</code>, the respective <code>run_check</code> / <code>run_remediate</code>
+functions are called.</p>
+<p><code>src/apme_engine/cli/parser.py</code> — <code>build_parser()</code> defines all subcommands
+and their flags. Key flags for this stage:</p>
+<ul>
+<li><code>target</code> — path to playbook, role, or project (default <code>.</code>)</li>
+<li><code>--session</code> — explicit session ID for venv reuse</li>
+<li><code>--ansible-version</code> — ansible-core version constraint</li>
+<li><code>--collections</code> — additional collection specs</li>
+<li><code>--timeout</code> — gRPC timeout (check: 120s, remediate: 600s)</li>
+</ul>
+<h2 id="project-discovery">Project Discovery</h2>
+<p>Before scanning, the CLI resolves context from the project root:</p>
+<ol>
+<li>
+<p><strong><code>discover_project_root(target)</code></strong> — walks up from target to find the
+   project boundary (git root, <code>galaxy.yml</code>, etc.).</p>
+</li>
+<li>
+<p><strong><code>derive_session_id(project_root)</code></strong> — deterministic 16-char hex SHA-256
+   of the project root path. Used for venv reuse across scans.</p>
+</li>
+<li>
+<p><strong><code>discover_galaxy_servers(project_root)</code></strong> — reads Galaxy server
+   definitions from project-level config (ADR-045).</p>
+</li>
+<li>
+<p><strong><code>load_rule_configs_from_project(project_root)</code></strong> — reads
+   <code>.apme/rules.yml</code> for per-rule overrides (ADR-041).</p>
+</li>
+</ol>
+<h2 id="filesystem-walk-and-chunking">Filesystem Walk and Chunking</h2>
+<p><code>src/apme_engine/daemon/chunked_fs.py</code> handles converting a local path into
+a stream of <code>ScanChunk</code> proto messages.</p>
+<h3 id="build_scan_bundle">build_scan_bundle()</h3>
+<p>Walks the target path (or reads a single file), filtering by:</p>
+<ul>
+<li><strong>SKIP_DIRS</strong> — <code>.git</code>, <code>__pycache__</code>, <code>.venv</code>, <code>node_modules</code>, <code>.tox</code>, etc.</li>
+<li><strong>TEXT_EXTENSIONS</strong> — <code>.yml</code>, <code>.yaml</code>, <code>.json</code>, <code>.j2</code>, <code>.py</code>, <code>.sh</code>, etc.</li>
+<li><strong>MAX_FILE_SIZE</strong> — 2 MiB per file</li>
+<li><strong>Binary detection</strong> — skips files with null bytes in first 8 KiB</li>
+<li><strong>.apmeignore</strong> — project-level glob patterns for exclusion</li>
+<li><strong>Symlinks</strong> — symlinked files, symlinked directory components, and
+  directly supplied symlinked targets are rejected so uploads cannot escape
+  the selected project root; each file is opened relative to the root with
+  no-follow semantics so a symlink swapped in after filtering is skipped</li>
+</ul>
+<p>Each included file becomes a <code>File</code> proto message with <code>path</code> (relative to
+project root) and <code>content</code> (raw bytes).</p>
+<h3 id="yield_scan_chunks">yield_scan_chunks()</h3>
+<p>Splits the collected files into chunks of at most 1 MiB (<code>CHUNK_MAX_BYTES</code>).
+The first chunk carries <code>scan_id</code>, <code>project_root</code>, and <code>ScanOptions</code>; subsequent
+chunks carry only files. The last chunk has <code>last=True</code>.</p>
+<p>For <code>remediate</code>, the first chunk also carries <code>FixOptions</code> (max_passes,
+<code>enable_ai</code>, <code>ai_model</code>, <code>session_id</code>, Galaxy servers).</p>
+<h2 id="grpc-channel-setup">gRPC Channel Setup</h2>
+<p><code>src/apme_engine/cli/discovery.py</code> — <code>resolve_engine(args)</code> finds the Engine
+daemon address:</p>
+<ol>
+<li>Uses <code>APME_ENGINE_ADDRESS</code> when set (explicit override)</li>
+<li>Reuses a running local daemon from <code>~/.apme-data/daemon.json</code></li>
+<li>Auto-starts a daemon if needed</li>
+</ol>
+<p>Returns a <code>grpc.Channel</code> and address string.</p>
+<h2 id="upload-threading-model">Upload Threading Model</h2>
+<p>Both <code>check</code> and <code>remediate</code> use a background thread to feed upload chunks
+into a <code>queue.Queue</code>, with the main thread consuming <code>SessionEvent</code> responses:</p>
+<pre><code>┌─────────────────┐      queue.Queue      ┌──────────────────┐
+│ Upload thread   │ ──→ SessionCommand ──→ │ Main thread      │
+│ (chunks)        │                        │ (event consumer) │
+└─────────────────┘                        └──────────────────┘
+         ↓                                          ↑
+   yield_scan_chunks()                    stub.FixSession()
+</code></pre>
+<p>The <code>command_iter()</code> generator yields from the queue until a <code>None</code> sentinel
+signals completion. Interactive commands (approval, extend, close) are also
+pushed onto this queue from the main thread.</p>
+<h2 id="key-proto-messages">Key Proto Messages</h2>
+<p>From <code>proto/apme/v1/engine.proto</code>:</p>
+<ul>
+<li><strong><code>ScanChunk</code></strong> — <code>scan_id</code>, <code>project_root</code>, <code>options</code>, <code>files[]</code>, <code>last</code>,
+  <code>fix_options</code></li>
+<li><strong><code>ScanOptions</code></strong> — <code>ansible_core_version</code>, <code>collection_specs[]</code>,
+  <code>session_id</code>, <code>galaxy_servers[]</code>, <code>rule_configs[]</code></li>
+<li><strong><code>FixOptions</code></strong> — <code>max_passes</code>, <code>enable_ai</code>, <code>ai_model</code>, <code>session_id</code>,
+  <code>galaxy_servers[]</code></li>
+<li><strong><code>SessionCommand</code></strong> — oneof: <code>upload</code>, <code>approve</code>, <code>extend</code>, <code>close</code>,
+  <code>resume</code></li>
+</ul>
+<h2 id="key-source-files">Key Source Files</h2>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Key functions</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>src/apme_engine/cli/__init__.py</code></td>
+<td><code>main()</code></td>
+</tr>
+<tr>
+<td><code>src/apme_engine/cli/parser.py</code></td>
+<td><code>build_parser()</code></td>
+</tr>
+<tr>
+<td><code>src/apme_engine/cli/check.py</code></td>
+<td><code>run_check()</code>, <code>_resolve_session_id()</code></td>
+</tr>
+<tr>
+<td><code>src/apme_engine/cli/remediate.py</code></td>
+<td><code>run_remediate()</code></td>
+</tr>
+<tr>
+<td><code>src/apme_engine/daemon/chunked_fs.py</code></td>
+<td><code>yield_scan_chunks()</code>, <code>build_scan_bundle()</code></td>
+</tr>
+<tr>
+<td><code>src/apme_engine/cli/discovery.py</code></td>
+<td><code>resolve_engine()</code></td>
+</tr>
+</tbody>
+</table>
+<hr />
+<blockquote>
+<p>Next: <a href="../02-session-management/">02 — Session Management</a></p>
+</blockquote>
+              
+            </div>
+          </div><footer>
+    <div class="rst-footer-buttons" role="navigation" aria-label="Footer Navigation">
+        <a href="../00-overview/" class="btn btn-neutral float-left" title="00 — Pipeline Overview"><span class="icon icon-circle-arrow-left"></span> Previous</a>
+        <a href="../02-session-management/" class="btn btn-neutral float-right" title="02 — Session Management">Next <span class="icon icon-circle-arrow-right"></span></a>
+    </div>
+
+  <hr/>
+
+  <div role="contentinfo">
+    <!-- Copyright etc -->
+  </div>
+
+  Built with <a href="https://www.mkdocs.org/">MkDocs</a> using a <a href="https://github.com/readthedocs/sphinx_rtd_theme">theme</a> provided by <a href="https://readthedocs.org">Read the Docs</a>.
+</footer>
+          
+        </div>
+      </div>
+
+    </section>
+
+  </div>
+
+  <div class="rst-versions" role="note" aria-label="Versions">
+  <span class="rst-current-version" data-toggle="rst-current-version">
+    
+        <span>
+          <a href="https://github.com/ansible/apme" class="fa fa-code-fork" style="color: #fcfcfc"> ansible/apme</a>
+        </span>
+    
+    
+      <span><a href="../00-overview/" style="color: #fcfcfc">&laquo; Previous</a></span>
+    
+    
+      <span><a href="../02-session-management/" style="color: #fcfcfc">Next &raquo;</a></span>
+    
+  </span>
+</div>
+    <script src="../../js/jquery-3.6.0.min.js"></script>
+    <script>var base_url = "../..";</script>
+    <script src="../../js/theme_extra.js"></script>
+    <script src="../../js/theme.js"></script>
+      <script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.3/dist/mermaid.min.js"></script>
+      <script src="../../js/mermaid-init.js"></script>
+      <script src="../../search/main.js"></script>
+    <script>
+        jQuery(function () {
+            SphinxRtdTheme.Navigation.enable(true);
+        });
+    </script>
+
+</body>
+</html>

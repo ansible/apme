@@ -1,0 +1,473 @@
+<!DOCTYPE html>
+<html class="writer-html5" lang="en" >
+<head>
+    <meta charset="utf-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><link rel="canonical" href="https://ansible.github.io/apme/docs/architecture/05-collection-resolution/" />
+      <link rel="shortcut icon" href="../../img/favicon.ico" />
+    <title>05 — Collection Resolution - APME — Ansible Policy & Modernization Engine</title>
+    <link rel="stylesheet" href="../../css/theme.css" />
+    <link rel="stylesheet" href="../../css/theme_extra.css" />
+        <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/styles/github.min.css" />
+    
+      <script>
+        // Current page data
+        var mkdocs_page_name = "05 \u2014 Collection Resolution";
+        var mkdocs_page_input_path = "architecture/05-collection-resolution.md";
+        var mkdocs_page_url = "/apme/docs/architecture/05-collection-resolution/";
+      </script>
+    
+    <!--[if lt IE 9]>
+      <script src="../../js/html5shiv.min.js"></script>
+    <![endif]-->
+      <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/highlight.min.js"></script>
+      <script>hljs.highlightAll();</script> 
+</head>
+
+<body class="wy-body-for-nav" role="document">
+
+  <div class="wy-grid-for-nav">
+    <nav data-toggle="wy-nav-shift" class="wy-nav-side stickynav">
+    <div class="wy-side-scroll">
+      <div class="wy-side-nav-search">
+          <a href="../.." class="icon icon-home"> APME — Ansible Policy & Modernization Engine
+        </a><div role="search">
+  <form id ="rtd-search-form" class="wy-form" action="../../search.html" method="get">
+      <input type="text" name="q" placeholder="Search docs" aria-label="Search docs" title="Type search term here" />
+  </form>
+</div>
+      </div>
+
+      <div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="Navigation menu">
+              <ul>
+                <li class="toctree-l1"><a class="reference internal" href="../..">Home</a>
+                </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Guides</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../guides/">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../guides/CLI/">CLI</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../guides/DEPLOYMENT/">Deployment</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../guides/DEVELOPMENT/">Development</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../guides/TESTING/">Testing</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../guides/RULE_CONFIGURATION/">Rule Configuration</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../guides/PORTAL_DEPENDENCIES/">Portal Dependencies Tab</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../guides/MCP_SERVER/">MCP Server</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../guides/ABBENAY_AI/">Abbenay AI Providers</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../guides/GIT_REQUIREMENTS/">Git Requirements</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../guides/SAFE_GIT_FETCH/">Safe Git Fetch</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../guides/MOLECULE/">Molecule Validation</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../guides/PODMAN_OPA_ISSUES/">Podman/OPA Troubleshooting</a>
+                  </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Architecture</span></p>
+              <ul class="current">
+                  <li class="toctree-l1"><a class="reference internal" href="../">Pipeline Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../00-overview/">00 — Pipeline Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../01-initialization-and-ingestion/">01 — Initialization and Ingestion</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../02-session-management/">02 — Session Management</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../03-formatting/">03 — Formatting</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../04-parse-and-graph/">04 — Parse and Graph</a>
+                  </li>
+                  <li class="toctree-l1 current"><a class="reference internal current" href="#">05 — Collection Resolution</a>
+    <ul class="current">
+    <li class="toctree-l2"><a class="reference internal" href="#purpose">Purpose</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#sequence">Sequence</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#collection-discovery">Collection Discovery</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#galaxy-proxy">Galaxy Proxy</a>
+        <ul>
+    <li class="toctree-l3"><a class="reference internal" href="#version-pinned-collection-installs">Version-Pinned Collection Installs</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#python-dependency-extraction">Python Dependency Extraction</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#venvsessionmanager">VenvSessionManager</a>
+        <ul>
+    <li class="toctree-l3"><a class="reference internal" href="#storage-layout">Storage Layout</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#acquire-three-paths">acquire() — Three Paths</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#failure-handling">Failure Handling</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#warm-venv-hint">Warm Venv Hint</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#venv-authority-model-adr-022">Venv Authority Model (ADR-022)</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#session-reaping">Session Reaping</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#key-source-files">Key Source Files</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#related-adrs">Related ADRs</a>
+    </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../06-validator-fanout/">06 — Validator Fan-out</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../07-tier1-remediation/">07 — Tier 1 Remediation</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../08-ai-remediation/">08 — AI-Assisted Remediation</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../09-post-ai-deterministic/">09 — Post-AI Deterministic Pass</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../10-human-approval/">10 — Human Approval Flow</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../11-result-assembly/">11 — Result Assembly</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../12-output-and-presentation/">12 — CLI Output and Presentation</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../13-gateway-and-persistence/">13 — Gateway and Persistence</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../14-ui-integration/">14 — UI Integration</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../15-concurrency-model/">15 — Concurrency Model</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../16-diagnostics/">16 — Diagnostics</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../17-scaling-and-deployment/">17 — Scaling and Deployment</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../18-shared-ui-workflow-and-hosts/">18 — Shared UI Workflow and Hosts</a>
+                  </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Rules Reference</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../rules/">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../rules/RULE_CATALOG/">Rule Catalog</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../rules/LINT_RULE_MAPPING/">Lint Rule Mapping</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../rules/RULE_DOC_FORMAT/">Rule Doc Format</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../rules/REMEDIATION_TIER_REPORT/">Remediation Tier Report</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../rules/APME_ANSIBLE_LINT_ARI_REVIEW/">ansible-lint / ARI Review</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../rules/ANSIBLELINT_COVERAGE/">ansible-lint Coverage</a>
+                  </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Design</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../design/">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../design/DESIGN_REMEDIATION/">Remediation Engine</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../design/DESIGN_VALIDATORS/">Validators</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../design/DESIGN_AI_ESCALATION/">AI Escalation</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../design/THIRD_PARTY_EXTENSIBILITY_OPTIONS/">Third-Party Extensibility</a>
+                  </li>
+              </ul>
+              <ul>
+                <li class="toctree-l1"><a class="reference internal" href="../../api/">Gateway API</a>
+                </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Reports</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../reports/docs-accuracy-audit-2026-12-21/">Docs Accuracy Audit 2026-12-21</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../reports/docs-qa-audit-2026-06-10/">Docs QA Audit 2026-06-10</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../reports/docs-qa-audit-2026-05-21/">Docs QA Audit 2026-05-21</a>
+                  </li>
+              </ul>
+              <ul>
+                <li class="toctree-l1"><a class="reference internal" href="../../presentations/">Presentations</a>
+                </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Archive</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../archive/">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../archive/ANSIBLE_CORE_MIGRATION/">Ansible Core Migration</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../archive/ARCHITECTURE/">Architecture (legacy)</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../archive/DATA_FLOW/">Data Flow (legacy)</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../archive/DESIGN_DASHBOARD/">Dashboard Design (legacy)</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../archive/RESEARCH_REVIEW/">Research Review</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../archive/research/">Research</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../archive/mockups/">Mockups</a>
+                  </li>
+              </ul>
+      </div>
+    </div>
+    </nav>
+
+    <section data-toggle="wy-nav-shift" class="wy-nav-content-wrap">
+      <nav class="wy-nav-top" role="navigation" aria-label="Mobile navigation menu">
+          <i data-toggle="wy-nav-top" class="fa fa-bars"></i>
+          <a href="../..">APME — Ansible Policy & Modernization Engine</a>
+        
+      </nav>
+      <div class="wy-nav-content">
+        <div class="rst-content"><div role="navigation" aria-label="breadcrumbs navigation">
+  <ul class="wy-breadcrumbs">
+    <li><a href="../.." class="icon icon-home" aria-label="Docs"></a></li>
+          <li class="breadcrumb-item">Architecture</li>
+      <li class="breadcrumb-item active">05 — Collection Resolution</li>
+    <li class="wy-breadcrumbs-aside">
+          <a href="https://github.com/ansible/apme/edit/main/docs/architecture/05-collection-resolution.md">Edit on ansible/apme</a>
+    </li>
+  </ul>
+  <hr/>
+</div>
+          <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
+            <div class="section" itemprop="articleBody">
+              
+                <h1 id="05-collection-resolution-and-venv-management">05 — Collection Resolution and Venv Management</h1>
+<blockquote>
+<p>Previous: <a href="../04-parse-and-graph/">04 — Parse and Graph Construction</a> | Next: <a href="../06-validator-fanout/">06 — Validator Fan-out</a></p>
+</blockquote>
+<h2 id="purpose">Purpose</h2>
+<p>Ansible validation requires installed collections (for module argument specs,
+<code>ansible-lint</code> integration, etc.). The Engine creates a session-scoped virtual
+environment, installs the required <code>ansible-core</code> version and collections via
+the Galaxy Proxy, and passes the venv path to validators.</p>
+<h2 id="sequence">Sequence</h2>
+<pre><code class="language-mermaid">sequenceDiagram
+    participant Engine as EngineServicer
+    participant Discovery as Collection Discovery
+    participant VenvMgr as VenvSessionManager
+    participant Galaxy as Galaxy Proxy :8765
+    participant PyPI as Upstream PyPI/Galaxy
+
+    Engine-&gt;&gt;Discovery: _discover_collection_specs(files)
+    Note over Discovery: Parse requirements.yml
+    Engine-&gt;&gt;Discovery: hierarchy_payload.collection_set
+    Engine-&gt;&gt;Engine: merge_collection_specs(request, discovered, hierarchy)
+
+    Engine-&gt;&gt;VenvMgr: acquire(session_id, core_version, specs)
+
+    alt Warm hit
+        VenvMgr-&gt;&gt;VenvMgr: All specs installed → return immediately
+    else Incremental
+        VenvMgr-&gt;&gt;Galaxy: pip install missing via PEP 503
+        Galaxy-&gt;&gt;PyPI: Fetch wheels (if not cached)
+        Galaxy--&gt;&gt;VenvMgr: Installed packages
+    else Cold start
+        VenvMgr-&gt;&gt;VenvMgr: create_base_venv(ansible-core==version)
+        VenvMgr-&gt;&gt;Galaxy: pip install all collections
+        Galaxy--&gt;&gt;VenvMgr: Installed packages
+    end
+
+    VenvMgr--&gt;&gt;Engine: VenvSession(venv_root, installed, failed)
+</code></pre>
+<h2 id="collection-discovery">Collection Discovery</h2>
+<p>Collections are discovered from three sources, merged with precedence:</p>
+<ol>
+<li>
+<p><strong>Request specs</strong> (highest) — <code>ScanOptions.collection_specs</code> or
+   <code>FixOptions.collection_specs</code> from the client CLI (<code>--collections</code>).</p>
+</li>
+<li>
+<p><strong>requirements.yml</strong> — <code>_discover_collection_specs()</code> parses
+   <code>requirements.yml</code> and <code>collections/requirements.yml</code> from the uploaded
+   files. Extracts <code>namespace.collection[:version]</code> specs.</p>
+</li>
+<li>
+<p><strong>Hierarchy FQCNs</strong> (lowest) — <code>collection_set</code> from the hierarchy
+   payload, which contains bare namespace.collection strings discovered from
+   FQCN usage in tasks (e.g., <code>community.general.ini_file</code> → <code>community.general</code>).</p>
+</li>
+</ol>
+<p><code>merge_collection_specs()</code> deduplicates by bare name, with versioned specs
+from earlier sources taking priority.</p>
+<h2 id="galaxy-proxy">Galaxy Proxy</h2>
+<p>The Galaxy Proxy (<code>src/galaxy_proxy/</code>) is a PEP 503 simple index that bridges
+Galaxy/Automation Hub collections to pip-installable wheels. It is the
+<strong>sole collection installation path</strong> — validators and the CLI daemon cannot
+scan without it.</p>
+<p>Collections are installed as pip packages using the naming convention:
+<code>community.general:9.0.0</code> → <code>ansible-collection-community-general==9.0.0</code></p>
+<p>The proxy caches downloaded wheels and serves them via its simple index at
+<code>http://localhost:8765/simple/</code>.</p>
+<h3 id="version-pinned-collection-installs">Version-Pinned Collection Installs</h3>
+<p>Before invoking pip/uv, the Engine sends the scan's collection specs to the
+proxy's authenticated prepare endpoint. The proxy passes exact pins and
+unpinned FQCNs to <code>ansible-galaxy collection download</code>, which resolves latest
+for unpinned entries and downloads declared collection dependencies. The proxy
+converts the returned tarballs to wheels and lists the prepared wheels in its
+PEP 503 page. This avoids remote version enumeration; the CLI resolves the
+requested version directly. A cache hit for a matching wheel and its collection
+dependency closure skips the Hub request.</p>
+<h3 id="python-dependency-extraction">Python Dependency Extraction</h3>
+<p>When converting a Galaxy tarball to a wheel, the proxy extracts the
+collection's <code>requirements.txt</code> (if present) and includes valid PEP 508
+entries as <code>Requires-Dist</code> in the wheel metadata. This causes <code>uv</code> to
+automatically install the collection's Python dependencies (e.g.,
+<code>pyvmomi</code> for <code>community.vmware</code>), making them visible to <code>pip-audit</code>
+for CVE scanning. Non-PEP 508 lines (VCS URLs, local paths) are filtered.</p>
+<h2 id="venvsessionmanager">VenvSessionManager</h2>
+<p><code>src/apme_engine/venv_manager/session.py</code> manages session-scoped venvs.</p>
+<h3 id="storage-layout">Storage Layout</h3>
+<pre><code>$SESSIONS_ROOT/
+    &lt;session_id&gt;/
+        &lt;core_version&gt;/
+            venv/           # the virtualenv
+            meta.json       # installed_collections, timestamps
+        session.json        # session-level metadata
+        .lock               # fcntl.flock target
+</code></pre>
+<h3 id="acquire-three-paths">acquire() — Three Paths</h3>
+<table>
+<thead>
+<tr>
+<th>Path</th>
+<th>When</th>
+<th>What happens</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Warm hit</strong></td>
+<td>Venv exists, all specs already installed</td>
+<td>Return immediately (sub-millisecond)</td>
+</tr>
+<tr>
+<td><strong>Incremental</strong></td>
+<td>Venv exists but missing some collections</td>
+<td>Install only the delta via proxy</td>
+</tr>
+<tr>
+<td><strong>Cold start</strong></td>
+<td>No venv for this session+version</td>
+<td>Create venv, install ansible-core, install all collections</td>
+</tr>
+</tbody>
+</table>
+<p>Concurrency safety is ensured via <code>fcntl.flock</code> on a <code>.lock</code> file per session
+directory. Multiple scanners sharing the same session ID serialize venv
+creation but can read concurrently once the venv is ready.</p>
+<h3 id="failure-handling">Failure Handling</h3>
+<p>Individual collection install failures are <strong>non-fatal</strong>. The scan continues
+with whatever collections could be installed. Failed specs are recorded in
+<code>VenvSession.failed_collections</code> and logged as warnings.</p>
+<h3 id="warm-venv-hint">Warm Venv Hint</h3>
+<p>Before the ARI tree build, the Engine checks for a warm session venv. If one
+exists, its <code>site-packages</code> path is passed as <code>dependency_dir</code> to
+<code>run_scan()</code>, allowing ARI to resolve pre-installed collection definitions
+without downloading them again.</p>
+<h2 id="venv-authority-model-adr-022">Venv Authority Model (ADR-022)</h2>
+<p>The Engine is the <strong>sole writer</strong> to session venvs. Validators receive a
+read-only <code>venv_path</code> in the <code>ValidateRequest</code> proto. In the Podman pod,
+the <code>/sessions</code> volume is mounted read-write for Engine and read-only for
+validator containers.</p>
+<h2 id="session-reaping">Session Reaping</h2>
+<p><code>VenvSessionManager.reap_expired()</code> deletes individual core-version venvs
+whose <code>last_used_at</code> exceeds the TTL (default 3600s). If all venvs under a
+session directory are reaped, the session directory is removed entirely.</p>
+<h2 id="key-source-files">Key Source Files</h2>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Key types/functions</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>src/apme_engine/daemon/engine_scan.py</code></td>
+<td><code>_discover_collection_specs()</code>, <code>merge_collection_specs()</code>, <code>execute_scan()</code></td>
+</tr>
+<tr>
+<td><code>src/apme_engine/venv_manager/session.py</code></td>
+<td><code>VenvSessionManager</code>, <code>VenvSession</code>, <code>create_base_venv()</code>, <code>install_collections_incremental()</code></td>
+</tr>
+<tr>
+<td><code>src/galaxy_proxy/</code></td>
+<td>Galaxy Proxy PEP 503 implementation</td>
+</tr>
+</tbody>
+</table>
+<h2 id="related-adrs">Related ADRs</h2>
+<ul>
+<li><strong>ADR-022</strong> — Session-scoped venvs, Engine as sole writer</li>
+<li><strong>ADR-031</strong> — Galaxy Proxy PEP 503 design</li>
+<li><strong>ADR-045</strong> — Galaxy server configuration</li>
+</ul>
+<hr />
+<blockquote>
+<p>Next: <a href="../06-validator-fanout/">06 — Validator Fan-out</a></p>
+</blockquote>
+              
+            </div>
+          </div><footer>
+    <div class="rst-footer-buttons" role="navigation" aria-label="Footer Navigation">
+        <a href="../04-parse-and-graph/" class="btn btn-neutral float-left" title="04 — Parse and Graph"><span class="icon icon-circle-arrow-left"></span> Previous</a>
+        <a href="../06-validator-fanout/" class="btn btn-neutral float-right" title="06 — Validator Fan-out">Next <span class="icon icon-circle-arrow-right"></span></a>
+    </div>
+
+  <hr/>
+
+  <div role="contentinfo">
+    <!-- Copyright etc -->
+  </div>
+
+  Built with <a href="https://www.mkdocs.org/">MkDocs</a> using a <a href="https://github.com/readthedocs/sphinx_rtd_theme">theme</a> provided by <a href="https://readthedocs.org">Read the Docs</a>.
+</footer>
+          
+        </div>
+      </div>
+
+    </section>
+
+  </div>
+
+  <div class="rst-versions" role="note" aria-label="Versions">
+  <span class="rst-current-version" data-toggle="rst-current-version">
+    
+        <span>
+          <a href="https://github.com/ansible/apme" class="fa fa-code-fork" style="color: #fcfcfc"> ansible/apme</a>
+        </span>
+    
+    
+      <span><a href="../04-parse-and-graph/" style="color: #fcfcfc">&laquo; Previous</a></span>
+    
+    
+      <span><a href="../06-validator-fanout/" style="color: #fcfcfc">Next &raquo;</a></span>
+    
+  </span>
+</div>
+    <script src="../../js/jquery-3.6.0.min.js"></script>
+    <script>var base_url = "../..";</script>
+    <script src="../../js/theme_extra.js"></script>
+    <script src="../../js/theme.js"></script>
+      <script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.3/dist/mermaid.min.js"></script>
+      <script src="../../js/mermaid-init.js"></script>
+      <script src="../../search/main.js"></script>
+    <script>
+        jQuery(function () {
+            SphinxRtdTheme.Navigation.enable(true);
+        });
+    </script>
+
+</body>
+</html>

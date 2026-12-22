@@ -1,0 +1,947 @@
+<!DOCTYPE html>
+<html class="writer-html5" lang="en" >
+<head>
+    <meta charset="utf-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><link rel="canonical" href="https://ansible.github.io/apme/docs/guides/TESTING/" />
+      <link rel="shortcut icon" href="../../img/favicon.ico" />
+    <title>Testing - APME — Ansible Policy & Modernization Engine</title>
+    <link rel="stylesheet" href="../../css/theme.css" />
+    <link rel="stylesheet" href="../../css/theme_extra.css" />
+        <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/styles/github.min.css" />
+    
+      <script>
+        // Current page data
+        var mkdocs_page_name = "Testing";
+        var mkdocs_page_input_path = "guides/TESTING.md";
+        var mkdocs_page_url = "/apme/docs/guides/TESTING/";
+      </script>
+    
+    <!--[if lt IE 9]>
+      <script src="../../js/html5shiv.min.js"></script>
+    <![endif]-->
+      <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/highlight.min.js"></script>
+      <script>hljs.highlightAll();</script> 
+</head>
+
+<body class="wy-body-for-nav" role="document">
+
+  <div class="wy-grid-for-nav">
+    <nav data-toggle="wy-nav-shift" class="wy-nav-side stickynav">
+    <div class="wy-side-scroll">
+      <div class="wy-side-nav-search">
+          <a href="../.." class="icon icon-home"> APME — Ansible Policy & Modernization Engine
+        </a><div role="search">
+  <form id ="rtd-search-form" class="wy-form" action="../../search.html" method="get">
+      <input type="text" name="q" placeholder="Search docs" aria-label="Search docs" title="Type search term here" />
+  </form>
+</div>
+      </div>
+
+      <div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="Navigation menu">
+              <ul>
+                <li class="toctree-l1"><a class="reference internal" href="../..">Home</a>
+                </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Guides</span></p>
+              <ul class="current">
+                  <li class="toctree-l1"><a class="reference internal" href="../">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../CLI/">CLI</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../DEPLOYMENT/">Deployment</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../DEVELOPMENT/">Development</a>
+                  </li>
+                  <li class="toctree-l1 current"><a class="reference internal current" href="#">Testing</a>
+    <ul class="current">
+    <li class="toctree-l2"><a class="reference internal" href="#prerequisites">Prerequisites</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#quick-validation-5-minutes">Quick Validation (5 minutes)</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#cli-command-reference">CLI Command Reference</a>
+        <ul>
+    <li class="toctree-l3"><a class="reference internal" href="#core-commands">Core Commands</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#common-options">Common Options</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#test-scenarios">Test Scenarios</a>
+        <ul>
+    <li class="toctree-l3"><a class="reference internal" href="#1-basic-scanning">1. Basic Scanning</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#2-yaml-formatting">2. YAML Formatting</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#3-auto-remediation">3. Auto-Remediation</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#4-health-check">4. Health Check</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#5-violation-suppression-adr-055">5. Violation Suppression (ADR-055)</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#6-verbose-diagnostics">6. Verbose Diagnostics</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#container-deployment-tests">Container Deployment Tests</a>
+        <ul>
+    <li class="toctree-l3"><a class="reference internal" href="#pod-startup-and-basic-scan">Pod Startup and Basic Scan</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#ui-verification">UI Verification</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#cleanup">Cleanup</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#cicd-integration-tests">CI/CD Integration Tests</a>
+        <ul>
+    <li class="toctree-l3"><a class="reference internal" href="#github-actions">GitHub Actions</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#gitlab-ci">GitLab CI</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#pre-commit-hook">Pre-commit Hook</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#rule-coverage-spot-checks">Rule Coverage Spot Checks</a>
+        <ul>
+    <li class="toctree-l3"><a class="reference internal" href="#lint-rules-l">Lint Rules (L)</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#modernize-rules-m">Modernize Rules (M)</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#risk-rules-r">Risk Rules (R)</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#aap-specific-rules-a">AAP-Specific Rules (A)</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#secret-detection-sec">Secret Detection (SEC)</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#clean-reference">Clean Reference</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#ai-remediation-test-optional">AI Remediation Test (Optional)</a>
+        <ul>
+    <li class="toctree-l3"><a class="reference internal" href="#prerequisites_1">Prerequisites</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#test-flow">Test Flow</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#environment-variables">Environment Variables</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#troubleshooting">Troubleshooting</a>
+        <ul>
+    <li class="toctree-l3"><a class="reference internal" href="#connection-refused-errors">"Connection refused" errors</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#opa-binary-not-found">OPA binary not found</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#slow-scans">Slow scans</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#feedback">Feedback</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#test-fixtures-reference">Test Fixtures Reference</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#rule-categories">Rule Categories</a>
+    </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../RULE_CONFIGURATION/">Rule Configuration</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../PORTAL_DEPENDENCIES/">Portal Dependencies Tab</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../MCP_SERVER/">MCP Server</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../ABBENAY_AI/">Abbenay AI Providers</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../GIT_REQUIREMENTS/">Git Requirements</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../SAFE_GIT_FETCH/">Safe Git Fetch</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../MOLECULE/">Molecule Validation</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../PODMAN_OPA_ISSUES/">Podman/OPA Troubleshooting</a>
+                  </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Architecture</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/">Pipeline Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/00-overview/">00 — Pipeline Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/01-initialization-and-ingestion/">01 — Initialization and Ingestion</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/02-session-management/">02 — Session Management</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/03-formatting/">03 — Formatting</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/04-parse-and-graph/">04 — Parse and Graph</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/05-collection-resolution/">05 — Collection Resolution</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/06-validator-fanout/">06 — Validator Fan-out</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/07-tier1-remediation/">07 — Tier 1 Remediation</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/08-ai-remediation/">08 — AI-Assisted Remediation</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/09-post-ai-deterministic/">09 — Post-AI Deterministic Pass</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/10-human-approval/">10 — Human Approval Flow</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/11-result-assembly/">11 — Result Assembly</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/12-output-and-presentation/">12 — CLI Output and Presentation</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/13-gateway-and-persistence/">13 — Gateway and Persistence</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/14-ui-integration/">14 — UI Integration</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/15-concurrency-model/">15 — Concurrency Model</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/16-diagnostics/">16 — Diagnostics</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/17-scaling-and-deployment/">17 — Scaling and Deployment</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../architecture/18-shared-ui-workflow-and-hosts/">18 — Shared UI Workflow and Hosts</a>
+                  </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Rules Reference</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../rules/">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../rules/RULE_CATALOG/">Rule Catalog</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../rules/LINT_RULE_MAPPING/">Lint Rule Mapping</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../rules/RULE_DOC_FORMAT/">Rule Doc Format</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../rules/REMEDIATION_TIER_REPORT/">Remediation Tier Report</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../rules/APME_ANSIBLE_LINT_ARI_REVIEW/">ansible-lint / ARI Review</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../rules/ANSIBLELINT_COVERAGE/">ansible-lint Coverage</a>
+                  </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Design</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../design/">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../design/DESIGN_REMEDIATION/">Remediation Engine</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../design/DESIGN_VALIDATORS/">Validators</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../design/DESIGN_AI_ESCALATION/">AI Escalation</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../design/THIRD_PARTY_EXTENSIBILITY_OPTIONS/">Third-Party Extensibility</a>
+                  </li>
+              </ul>
+              <ul>
+                <li class="toctree-l1"><a class="reference internal" href="../../api/">Gateway API</a>
+                </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Reports</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../reports/docs-accuracy-audit-2026-12-21/">Docs Accuracy Audit 2026-12-21</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../reports/docs-qa-audit-2026-06-10/">Docs QA Audit 2026-06-10</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../reports/docs-qa-audit-2026-05-21/">Docs QA Audit 2026-05-21</a>
+                  </li>
+              </ul>
+              <ul>
+                <li class="toctree-l1"><a class="reference internal" href="../../presentations/">Presentations</a>
+                </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Archive</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../archive/">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../archive/ANSIBLE_CORE_MIGRATION/">Ansible Core Migration</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../archive/ARCHITECTURE/">Architecture (legacy)</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../archive/DATA_FLOW/">Data Flow (legacy)</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../archive/DESIGN_DASHBOARD/">Dashboard Design (legacy)</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../archive/RESEARCH_REVIEW/">Research Review</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../archive/research/">Research</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../archive/mockups/">Mockups</a>
+                  </li>
+              </ul>
+      </div>
+    </div>
+    </nav>
+
+    <section data-toggle="wy-nav-shift" class="wy-nav-content-wrap">
+      <nav class="wy-nav-top" role="navigation" aria-label="Mobile navigation menu">
+          <i data-toggle="wy-nav-top" class="fa fa-bars"></i>
+          <a href="../..">APME — Ansible Policy & Modernization Engine</a>
+        
+      </nav>
+      <div class="wy-nav-content">
+        <div class="rst-content"><div role="navigation" aria-label="breadcrumbs navigation">
+  <ul class="wy-breadcrumbs">
+    <li><a href="../.." class="icon icon-home" aria-label="Docs"></a></li>
+          <li class="breadcrumb-item">Guides</li>
+      <li class="breadcrumb-item active">Testing</li>
+    <li class="wy-breadcrumbs-aside">
+          <a href="https://github.com/ansible/apme/edit/main/docs/guides/TESTING.md">Edit on ansible/apme</a>
+    </li>
+  </ul>
+  <hr/>
+</div>
+          <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
+            <div class="section" itemprop="articleBody">
+              
+                <h1 id="apme-test-plan">APME Test Plan</h1>
+<p>A comprehensive test plan for validating APME (Ansible Policy &amp; Modernization Engine) functionality. Use this guide to exercise all features before deployment or to provide structured feedback.</p>
+<h2 id="prerequisites">Prerequisites</h2>
+<table>
+<thead>
+<tr>
+<th>Requirement</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Podman (rootless)</td>
+<td>Container deployment</td>
+</tr>
+<tr>
+<td>Git</td>
+<td>Clone repo and manage content</td>
+</tr>
+<tr>
+<td>tox</td>
+<td>Run build/up/cli commands</td>
+</tr>
+<tr>
+<td>Sample Ansible content</td>
+<td>Files to scan</td>
+</tr>
+<tr>
+<td>5-30 minutes</td>
+<td>Depending on test depth</td>
+</tr>
+</tbody>
+</table>
+<h2 id="quick-validation-5-minutes">Quick Validation (5 minutes)</h2>
+<p>Verify basic installation and operation:</p>
+<pre><code class="language-bash"># 1. Clone the repo and build containers
+git clone https://github.com/ansible/apme.git
+cd apme
+tox -e build
+
+# 2. Start the pod
+tox -e up
+
+# 3. Confirm the CLI is operational
+tox -e cli -- --help
+
+# 4. Scan sample content
+tox -e cli -- check /path/to/playbook.yml
+
+# 5. Verify exit codes
+echo &quot;Exit code: $?&quot;
+# 0 = clean, 1 = violations found, 2 = error
+
+# 6. Stop the pod when done
+tox -e down
+</code></pre>
+<p>If step 4 works, APME is functional. Continue with detailed testing below.</p>
+<hr />
+<h2 id="cli-command-reference">CLI Command Reference</h2>
+<blockquote>
+<p><strong>Note</strong>: When running from the repo with the Podman pod, prefix commands with <code>tox -e cli --</code>. For example: <code>tox -e cli -- check .</code> instead of <code>apme check .</code></p>
+</blockquote>
+<h3 id="core-commands">Core Commands</h3>
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th>Purpose</th>
+<th>Exit Codes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>apme check .</code></td>
+<td>Scan for violations (read-only)</td>
+<td>0=clean, 1=violations, 2=error</td>
+</tr>
+<tr>
+<td><code>apme check --json .</code></td>
+<td>JSON output for automation</td>
+<td>0/1/2</td>
+</tr>
+<tr>
+<td><code>apme check --diff .</code></td>
+<td>Show what remediate would change</td>
+<td>0/1/2</td>
+</tr>
+<tr>
+<td><code>apme format .</code></td>
+<td>Show formatting changes (dry-run)</td>
+<td>0=clean, 2=error</td>
+</tr>
+<tr>
+<td><code>apme format --apply .</code></td>
+<td>Apply formatting in-place</td>
+<td>0/2</td>
+</tr>
+<tr>
+<td><code>apme format --check .</code></td>
+<td>CI mode: fail if changes needed</td>
+<td>0=clean, 1=changes, 2=error</td>
+</tr>
+<tr>
+<td><code>apme remediate .</code></td>
+<td>Auto-fix Tier 1 violations</td>
+<td>0=all fixed, 1=remaining, 2=error</td>
+</tr>
+<tr>
+<td><code>apme health-check</code></td>
+<td>Check service health</td>
+<td>0=healthy, 1=unhealthy</td>
+</tr>
+<tr>
+<td><code>apme suppress add</code></td>
+<td>Add violation suppression</td>
+<td>0=added, 2=error</td>
+</tr>
+<tr>
+<td><code>apme suppress list</code></td>
+<td>List all suppressions</td>
+<td>0</td>
+</tr>
+<tr>
+<td><code>apme suppress remove</code></td>
+<td>Remove a suppression</td>
+<td>0=removed, 2=error</td>
+</tr>
+</tbody>
+</table>
+<h3 id="common-options">Common Options</h3>
+<table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Commands</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--json</code></td>
+<td>check, remediate, health-check</td>
+<td>Output structured JSON</td>
+</tr>
+<tr>
+<td><code>--ansible-version VERSION</code></td>
+<td>check, remediate</td>
+<td>Target ansible-core version (e.g., 2.18, 2.20)</td>
+</tr>
+<tr>
+<td><code>--skip-dep-scan</code></td>
+<td>check, remediate</td>
+<td>Skip collection health + Python CVE audit</td>
+</tr>
+<tr>
+<td><code>--skip-collection-scan</code></td>
+<td>check, remediate</td>
+<td>Skip collection health only</td>
+</tr>
+<tr>
+<td><code>--skip-python-audit</code></td>
+<td>check, remediate</td>
+<td>Skip Python CVE audit only</td>
+</tr>
+<tr>
+<td><code>-v</code></td>
+<td>all</td>
+<td>Verbose output (summary + top 10 slowest rules)</td>
+</tr>
+<tr>
+<td><code>-vv</code></td>
+<td>all</td>
+<td>Very verbose (full per-rule breakdown)</td>
+</tr>
+<tr>
+<td><code>--no-ansi</code></td>
+<td>all</td>
+<td>Disable colors (CI mode)</td>
+</tr>
+<tr>
+<td><code>--show-suppressed</code></td>
+<td>check, remediate</td>
+<td>Include suppressed violations in output</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="test-scenarios">Test Scenarios</h2>
+<h3 id="1-basic-scanning">1. Basic Scanning</h3>
+<pre><code class="language-bash"># Scan current directory
+apme check .
+
+# Scan specific file
+apme check playbook.yml
+
+# Scan with JSON output
+apme check --json . &gt; report.json
+cat report.json | jq '.count'
+
+# Show diffs of what would be fixed
+apme check --diff .
+</code></pre>
+<p><strong>Expected</strong>: Violations listed with rule ID, file, line, and message.</p>
+<h3 id="2-yaml-formatting">2. YAML Formatting</h3>
+<pre><code class="language-bash"># Preview formatting changes
+apme format .
+
+# Apply formatting in-place
+apme format --apply .
+
+# CI check (exit 1 if changes needed)
+apme format --check .
+echo &quot;Exit code: $?&quot;
+</code></pre>
+<p><strong>Expected</strong>: Consistent 2-space indentation, Jinja spacing (<code>{{ var }}</code>), key ordering.</p>
+<h3 id="3-auto-remediation">3. Auto-Remediation</h3>
+<pre><code class="language-bash"># Remediate Tier 1 violations (writes files)
+apme remediate .
+
+# Check remaining violations
+apme check .
+</code></pre>
+<p><strong>Expected</strong>: Auto-fixable violations resolved; remaining violations require manual review.</p>
+<h3 id="4-health-check">4. Health Check</h3>
+<pre><code class="language-bash"># Check all services
+apme health-check
+
+# JSON output
+apme health-check --json
+</code></pre>
+<p><strong>Expected</strong>: All services show "ok" status.</p>
+<h3 id="5-violation-suppression-adr-055">5. Violation Suppression (ADR-055)</h3>
+<p>Suppress known violations using content-based fingerprints:</p>
+<pre><code class="language-bash"># Run check to get fingerprints
+apme check --json . | jq '.violations[] | {rule_id, fingerprint}'
+
+# Add a suppression (baseline a known issue)
+apme suppress add --rule-id L026 --fingerprint abc123def456... .
+
+# List all suppressions
+apme suppress list .
+
+# Remove a suppression (by fingerprint prefix)
+apme suppress remove abc123def456 .
+
+# Show suppressed violations in output
+apme check --show-suppressed .
+</code></pre>
+<p><strong>Expected</strong>: Suppressed violations stored in <code>.apme/suppressions.yml</code>, excluded from default output.</p>
+<h3 id="6-verbose-diagnostics">6. Verbose Diagnostics</h3>
+<pre><code class="language-bash"># Summary diagnostics
+apme check -v .
+
+# Full per-rule timing
+apme check -vv .
+</code></pre>
+<p><strong>Expected</strong>: Rule execution times, slowest rules identified.</p>
+<hr />
+<h2 id="container-deployment-tests">Container Deployment Tests</h2>
+<h3 id="pod-startup-and-basic-scan">Pod Startup and Basic Scan</h3>
+<pre><code class="language-bash"># Build and start the pod (13 containers)
+tox -e up
+
+# Wait for services to be ready
+sleep 10
+
+# Run health check
+tox -e cli -- health-check
+
+# Scan current directory via CLI container
+tox -e cli -- check .
+
+# Scan with JSON output
+tox -e cli -- check --json .
+</code></pre>
+<h3 id="ui-verification">UI Verification</h3>
+<ol>
+<li>Open http://localhost:8081 in browser</li>
+<li>Verify dashboard loads</li>
+<li>Create a new project (click "New Project")</li>
+<li>Run a scan on the project</li>
+<li>Verify violations display correctly</li>
+</ol>
+<h3 id="cleanup">Cleanup</h3>
+<pre><code class="language-bash"># Stop the pod
+tox -e down
+
+# Full cleanup (delete database + cache)
+tox -e wipe
+</code></pre>
+<hr />
+<h2 id="cicd-integration-tests">CI/CD Integration Tests</h2>
+<h3 id="github-actions">GitHub Actions</h3>
+<p>Create <code>.github/workflows/apme-test.yml</code>. The repository's composite action
+(<code>action.yml</code>) installs the CLI and scans against a hosted APME deployment —
+pin a commit SHA until <code>ansible/apme@v1</code> is published (see #501):</p>
+<blockquote>
+<p><strong>Note:</strong> until the action's CLI installation is fixed (#1088 — it
+currently installs <code>apme-engine</code> from PyPI, where the package is not
+published), any use of the action fails at its install step. Until then,
+run the CLI directly from a release tag — see
+<a href="https://github.com/ansible/apme/blob/main/examples/ci/github-actions/apme-check.yml">examples/ci/github-actions/apme-check.yml</a>
+for a working, copy-paste-ready scan workflow.</p>
+</blockquote>
+<pre><code class="language-yaml">name: APME Test
+on: [push, pull_request]
+
+jobs:
+  apme:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ansible/apme@&lt;commit-sha&gt;
+        with:
+          engine-address: ${{ secrets.APME_ENGINE_ADDRESS }}
+          target: &quot;.&quot;
+          sarif: &quot;true&quot;
+</code></pre>
+<p>See <a href="https://github.com/ansible/apme/blob/main/examples/ci/github-actions">examples/ci/github-actions/</a> for
+complete, copy-paste-ready workflows.</p>
+<p><strong>Verify</strong>:
+- Action installs the CLI and connects to the hosted Engine
+- Violations cause workflow failure
+- SARIF report is uploaded</p>
+<h3 id="gitlab-ci">GitLab CI</h3>
+<p>Create <code>.gitlab-ci.yml</code>:</p>
+<pre><code class="language-yaml">apme-check:
+  # The CLI image's ENTRYPOINT is `apme`, and GitLab Runner passes the job
+  # script to the entrypoint — override it with an empty entrypoint so the
+  # script runs in a shell. Point APME_ENGINE_ADDRESS at a reachable Engine.
+  image:
+    name: ghcr.io/ansible/apme-cli:latest
+    entrypoint: [&quot;&quot;]
+  variables:
+    APME_ENGINE_ADDRESS: &quot;engine.example.com:50051&quot;
+  script:
+    - apme check . --json &gt; apme-report.json
+  artifacts:
+    paths:
+      - apme-report.json
+</code></pre>
+<p><strong>Verify</strong>:
+- Job runs successfully
+- JSON report artifact is created</p>
+<h3 id="pre-commit-hook">Pre-commit Hook</h3>
+<p>Add to <code>.pre-commit-config.yaml</code>:</p>
+<pre><code class="language-yaml">repos:
+  - repo: local
+    hooks:
+      - id: apme-format
+        name: APME Format Check
+        entry: apme format --check
+        language: system
+        types: [yaml]
+        pass_filenames: false
+</code></pre>
+<p><strong>Verify</strong>:
+- Hook runs on <code>git commit</code>
+- Blocks commit if formatting needed</p>
+<hr />
+<h2 id="rule-coverage-spot-checks">Rule Coverage Spot Checks</h2>
+<p>Use the test fixtures in <code>tests/fixtures/customer-test/</code>:</p>
+<h3 id="lint-rules-l">Lint Rules (L)</h3>
+<pre><code class="language-bash"># L003: Play without name
+apme check tests/fixtures/customer-test/violations-playbook.yml
+# Expected: L003 violation on first play
+
+# L026: Non-FQCN module
+# Expected: L026 violations for command, shell, file, copy
+
+# L040: Tab character (in messy-formatting.yml)
+apme format --check tests/fixtures/customer-test/messy-formatting.yml
+</code></pre>
+<h3 id="modernize-rules-m">Modernize Rules (M)</h3>
+<pre><code class="language-bash"># M001: Short module name
+apme check tests/fixtures/customer-test/deprecated-modules.yml
+# Expected: M001 for debug → ansible.builtin.debug
+
+# M009: with_items → loop
+# Expected: M009 violations
+</code></pre>
+<h3 id="risk-rules-r">Risk Rules (R)</h3>
+<pre><code class="language-bash"># R108: become without become_user
+apme check tests/fixtures/customer-test/violations-playbook.yml
+# Expected: R108 violation
+</code></pre>
+<h3 id="aap-specific-rules-a">AAP-Specific Rules (A)</h3>
+<p>The repository does not currently include dedicated fixtures for A001/A002.
+Those checks require AAP-specific task content; use a representative playbook
+from your own project when exercising them. Do not use sample paths that are
+not present in this repository.</p>
+<h3 id="secret-detection-sec">Secret Detection (SEC)</h3>
+<pre><code class="language-bash"># SEC:* Hardcoded credentials
+apme check tests/fixtures/customer-test/secrets-test.yml
+# Expected: Multiple SEC:* violations for API keys, passwords
+
+# Vault reference (should NOT trigger)
+apme check tests/fixtures/customer-test/vault-reference.yml
+# Expected: 0 SEC:* violations (Jinja2 filtering works)
+</code></pre>
+<h3 id="clean-reference">Clean Reference</h3>
+<pre><code class="language-bash"># Should pass all checks
+apme check tests/fixtures/customer-test/clean-playbook.yml
+# Expected: 0 violations
+</code></pre>
+<hr />
+<h2 id="ai-remediation-test-optional">AI Remediation Test (Optional)</h2>
+<p>Requires Abbenay AI daemon.</p>
+<h3 id="prerequisites_1">Prerequisites</h3>
+<pre><code class="language-bash"># Abbenay daemon running
+# Set consumer auth token
+export APME_ABBENAY_TOKEN=&quot;your-token&quot;
+</code></pre>
+<h3 id="test-flow">Test Flow</h3>
+<pre><code class="language-bash"># Remediate with AI assistance
+apme remediate --ai tests/fixtures/customer-test/violations-playbook.yml
+
+# Interactive prompts:
+#   y = accept this fix
+#   n = reject this fix
+#   a = accept all remaining
+#   s = skip this file
+#   q = quit
+
+# Auto-approve mode (CI)
+apme remediate --ai --auto-approve .
+</code></pre>
+<p><strong>Expected</strong>: AI proposes fixes for Tier 2 violations; accepted fixes are validated before applying.</p>
+<hr />
+<h2 id="environment-variables">Environment Variables</h2>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Purpose</th>
+<th>Example</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>APME_ENGINE_ADDRESS</code></td>
+<td>Override Engine gRPC address</td>
+<td><code>localhost:50051</code></td>
+</tr>
+<tr>
+<td><code>APME_ABBENAY_ADDR</code></td>
+<td>Abbenay AI daemon address</td>
+<td><code>localhost:50057</code></td>
+</tr>
+<tr>
+<td><code>APME_ABBENAY_TOKEN</code></td>
+<td>AI consumer auth token</td>
+<td><code>your-token</code></td>
+</tr>
+<tr>
+<td><code>NO_COLOR</code></td>
+<td>Disable ANSI colors</td>
+<td><code>1</code></td>
+</tr>
+<tr>
+<td><code>OPA_USE_PODMAN</code></td>
+<td>Disable OPA container (use binary)</td>
+<td><code>0</code></td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="troubleshooting">Troubleshooting</h2>
+<h3 id="connection-refused-errors">"Connection refused" errors</h3>
+<pre><code class="language-bash"># Check if daemon is running
+apme daemon status
+
+# Start daemon
+apme daemon start
+
+# Or use explicit address
+APME_ENGINE_ADDRESS=localhost:50051 apme check .
+</code></pre>
+<h3 id="opa-binary-not-found">OPA binary not found</h3>
+<pre><code class="language-bash"># Install OPA binary
+curl -fsSL -o /usr/local/bin/opa \
+  https://openpolicyagent.org/downloads/latest/opa_linux_amd64_static
+chmod +x /usr/local/bin/opa
+
+# Disable Podman mode
+export OPA_USE_PODMAN=0
+</code></pre>
+<h3 id="slow-scans">Slow scans</h3>
+<pre><code class="language-bash"># Skip dependency scanning
+apme check --skip-dep-scan .
+
+# Check what's slow
+apme check -vv . 2&gt;&amp;1 | grep &quot;slowest&quot;
+</code></pre>
+<hr />
+<h2 id="feedback">Feedback</h2>
+<p>After testing, please provide feedback:</p>
+<ol>
+<li><strong>Bugs</strong>: File issues at https://github.com/ansible/apme/issues</li>
+<li><strong>False positives</strong>: Note the rule ID and example content</li>
+<li><strong>Missing rules</strong>: What should APME detect that it doesn't?</li>
+<li><strong>UX issues</strong>: Confusing output, unclear messages</li>
+<li><strong>Performance</strong>: Scan times, memory usage</li>
+</ol>
+<p>Include the APME release you are running (CLI git tag or container image
+tag) and the ansible-core version in reports.</p>
+<hr />
+<h2 id="test-fixtures-reference">Test Fixtures Reference</h2>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Expected Violations</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>clean-playbook.yml</code></td>
+<td>0 (reference)</td>
+</tr>
+<tr>
+<td><code>violations-playbook.yml</code></td>
+<td>L003, L026, M009, R108</td>
+</tr>
+<tr>
+<td><code>secrets-test.yml</code></td>
+<td>SEC:* (API keys, passwords)</td>
+</tr>
+<tr>
+<td><code>deprecated-modules.yml</code></td>
+<td>M001, M009</td>
+</tr>
+<tr>
+<td><code>messy-formatting.yml</code></td>
+<td>Formatting issues (L040)</td>
+</tr>
+<tr>
+<td><code>vault-reference.yml</code></td>
+<td>0 (Jinja2 filtering test)</td>
+</tr>
+<tr>
+<td><code>sensitive-vars.yml</code></td>
+<td>M031 (register_secret for sensitive set_fact values)</td>
+</tr>
+</tbody>
+</table>
+<p>Location: <code>tests/fixtures/customer-test/</code></p>
+<hr />
+<h2 id="rule-categories">Rule Categories</h2>
+<p>For the current rule count and coverage by validator, see the generated
+<a href="../../rules/RULE_CATALOG/">Rule Catalog</a>. Avoid duplicating its count here.</p>
+<table>
+<thead>
+<tr>
+<th>Prefix</th>
+<th>Category</th>
+<th>Examples</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>L</strong></td>
+<td>Lint</td>
+<td>L003 (play name), L026 (FQCN), L040 (tabs)</td>
+</tr>
+<tr>
+<td><strong>M</strong></td>
+<td>Modernize</td>
+<td>M001 (FQCN resolution), M009 (with_items→loop)</td>
+</tr>
+<tr>
+<td><strong>R</strong></td>
+<td>Risk</td>
+<td>R108 (privilege escalation), R118 (external download)</td>
+</tr>
+<tr>
+<td><strong>A</strong></td>
+<td>AAP-specific</td>
+<td>A001 (named_url), A002 (deprecated API)</td>
+</tr>
+<tr>
+<td><strong>SEC</strong></td>
+<td>Secrets</td>
+<td>Hardcoded credentials, API keys</td>
+</tr>
+</tbody>
+</table>
+<p>Use <code>--ansible-version</code> to target specific ansible-core versions for modernization rules.</p>
+              
+            </div>
+          </div><footer>
+    <div class="rst-footer-buttons" role="navigation" aria-label="Footer Navigation">
+        <a href="../DEVELOPMENT/" class="btn btn-neutral float-left" title="Development"><span class="icon icon-circle-arrow-left"></span> Previous</a>
+        <a href="../RULE_CONFIGURATION/" class="btn btn-neutral float-right" title="Rule Configuration">Next <span class="icon icon-circle-arrow-right"></span></a>
+    </div>
+
+  <hr/>
+
+  <div role="contentinfo">
+    <!-- Copyright etc -->
+  </div>
+
+  Built with <a href="https://www.mkdocs.org/">MkDocs</a> using a <a href="https://github.com/readthedocs/sphinx_rtd_theme">theme</a> provided by <a href="https://readthedocs.org">Read the Docs</a>.
+</footer>
+          
+        </div>
+      </div>
+
+    </section>
+
+  </div>
+
+  <div class="rst-versions" role="note" aria-label="Versions">
+  <span class="rst-current-version" data-toggle="rst-current-version">
+    
+        <span>
+          <a href="https://github.com/ansible/apme" class="fa fa-code-fork" style="color: #fcfcfc"> ansible/apme</a>
+        </span>
+    
+    
+      <span><a href="../DEVELOPMENT/" style="color: #fcfcfc">&laquo; Previous</a></span>
+    
+    
+      <span><a href="../RULE_CONFIGURATION/" style="color: #fcfcfc">Next &raquo;</a></span>
+    
+  </span>
+</div>
+    <script src="../../js/jquery-3.6.0.min.js"></script>
+    <script>var base_url = "../..";</script>
+    <script src="../../js/theme_extra.js"></script>
+    <script src="../../js/theme.js"></script>
+      <script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.3/dist/mermaid.min.js"></script>
+      <script src="../../js/mermaid-init.js"></script>
+      <script src="../../search/main.js"></script>
+    <script>
+        jQuery(function () {
+            SphinxRtdTheme.Navigation.enable(true);
+        });
+    </script>
+
+</body>
+</html>
