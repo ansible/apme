@@ -3,9 +3,6 @@
 This package contains the ``ContentGraph`` data structure, graph rules,
 scanning infrastructure, and shared type definitions used by both the
 Engine and the native validator.  The dependency arrow points
-from ``engine`` → ``graph``, never the reverse.  A small number of
-lazy imports back into ``engine`` are allowed for implementation reasons
-(e.g. ``engine.yaml_utils`` from ``content_graph.py``); these are
-enumerated in ``tools/check_graph_boundary.py`` and enforced by a
-pre-commit hook.
+from ``engine`` → ``graph``, never the reverse.  This direction is enforced by
+``tools/check_graph_boundary.py`` and a pre-commit hook.
 """

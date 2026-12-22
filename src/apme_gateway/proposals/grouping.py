@@ -274,9 +274,9 @@ def _as_mapping(v: object) -> Mapping[str, Any]:
     """
     if isinstance(v, Mapping):
         coerced = dict(v)
-        for field in ("line", "node_line_start", "line_end", "node_line_end", "remediation_class"):
-            if field in coerced:
-                coerced[field] = _to_int(coerced[field])
+        for key in ("line", "node_line_start", "line_end", "node_line_end", "remediation_class"):
+            if key in coerced:
+                coerced[key] = _to_int(coerced[key])
         return coerced
     return {
         "id": getattr(v, "id", None),

@@ -5,9 +5,7 @@ Rules:
   1. graph/ must NOT import from engine/ (the dependency is one-way: engine → graph)
   2. graph/ must NOT import from validators/ (rules now live in graph/rules/)
 
-Allowed exceptions:
-  - graph/content_graph.py may lazy-import engine.yaml_utils (for apply_transform)
-  - TYPE_CHECKING blocks are ignored (type-only references are fine)
+TYPE_CHECKING blocks are ignored (type-only references are fine).
 
 Exit codes:
   0  All boundaries respected
@@ -29,9 +27,7 @@ _FORBIDDEN_PACKAGES = (
     "apme_engine.daemon",
 )
 
-_ALLOWED_LAZY_IMPORTS: dict[str, set[str]] = {
-    "content_graph.py": {"apme_engine.engine.yaml_utils"},
-}
+_ALLOWED_LAZY_IMPORTS: dict[str, set[str]] = {}
 
 # No per-rule engine-import exceptions. L030's pinhole for
 # apme_engine.engine.finder was removed with the rule (#377); built-in

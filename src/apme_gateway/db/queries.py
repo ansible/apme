@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from typing import Any, NamedTuple, cast, overload
 
@@ -374,6 +374,107 @@ async def project_count(db: AsyncSession) -> int:
     """
     result = await db.execute(select(func.count()).select_from(Project))
     return int(result.scalar_one())
+
+
+async def project_names(db: AsyncSession, project_ids: Sequence[str]) -> dict[str, str]:
+    """Return project id → display name for the supplied project ids.
+
+    Args:
+        db: Active async database session.
+        project_ids: Project ids to resolve.
+
+    Returns:
+        Mapping of existing project ids to their display names.
+    """
+    if not project_ids:
+        return {}
+    result_map: dict[str, str] = {}
+    chunk_size = get_in_clause_chunk_size()
+    unique_ids = list(dict.fromkeys(project_ids))
+    for start in range(0, len(unique_ids), chunk_size):
+        chunk = unique_ids[start : start + chunk_size]
+        stmt = select(Project.id, Project.name).where(Project.id.in_(chunk))
+        result = await db.execute(stmt)
+        result_map.update({str(pid): str(name) for pid, name in result.all()})
+    return result_map
+
+
+async def project_scan_counts(db: AsyncSession, project_ids: Sequence[str]) -> dict[str, int]:
+    """Count scans per project in one grouped query.
+
+    Args:
+        db: Active async database session.
+        project_ids: Project ids to count.
+
+    Returns:
+        Mapping of project id to total scan count; absent ids have zero scans.
+    """
+    if not project_ids:
+        return {}
+    counts: dict[str, int] = {}
+    chunk_size = get_in_clause_chunk_size()
+    unique_ids = list(dict.fromkeys(project_ids))
+    for start in range(0, len(unique_ids), chunk_size):
+        chunk = unique_ids[start : start + chunk_size]
+        stmt = select(Scan.project_id, func.count()).where(Scan.project_id.in_(chunk)).group_by(Scan.project_id)
+        result = await db.execute(stmt)
+        counts.update({str(pid): int(count) for pid, count in result.all() if pid is not None})
+    return counts
+
+
+async def project_scan_overview(
+    db: AsyncSession,
+    project_ids: Sequence[str],
+    *,
+    per_project: int = 2,
+) -> dict[str, list[tuple[str, int]]]:
+    """Return the most recent scan points for many projects at once.
+
+    Uses a window function to rank scans per project so list endpoints do not
+    issue one query per project.
+
+    Args:
+        db: Active async database session.
+        project_ids: Project ids to summarize.
+        per_project: Number of newest scans to return per project.
+
+    Returns:
+        Mapping of project id to newest-first ``(created_at, total_violations)``
+        points. Projects without scans are omitted.
+    """
+    if not project_ids or per_project < 1:
+        return {}
+    overview: dict[str, list[tuple[str, int]]] = {}
+    chunk_size = get_in_clause_chunk_size()
+    unique_ids = list(dict.fromkeys(project_ids))
+    for start in range(0, len(unique_ids), chunk_size):
+        chunk = unique_ids[start : start + chunk_size]
+        ranked = (
+            select(
+                Scan.project_id.label("project_id"),
+                Scan.created_at.label("created_at"),
+                Scan.total_violations.label("total_violations"),
+                func.row_number()
+                .over(
+                    partition_by=Scan.project_id,
+                    order_by=(Scan.created_at.desc(), Scan.scan_id.desc()),
+                )
+                .label("scan_rank"),
+            )
+            .where(Scan.project_id.in_(chunk))
+            .subquery()
+        )
+        stmt = (
+            select(ranked.c.project_id, ranked.c.created_at, ranked.c.total_violations)
+            .where(ranked.c.scan_rank <= per_project)
+            .order_by(ranked.c.project_id, ranked.c.scan_rank)
+        )
+        result = await db.execute(stmt)
+        for pid, created_at, total in result.all():
+            if pid is None:
+                continue
+            overview.setdefault(str(pid), []).append((str(created_at), int(total or 0)))
+    return overview
 
 
 async def project_scans(
@@ -747,14 +848,16 @@ async def project_rankings(
         scan_count, last_scanned_at, days_since_last_scan.
     """
     projects = await list_projects(db, sort_by="created_at", order="asc", limit=500, offset=0)
+    project_ids = [proj.id for proj in projects]
+    overview = await project_scan_overview(db, project_ids, per_project=1)
+    scan_counts = await project_scan_counts(db, project_ids)
 
     rankings: list[dict[str, object]] = []
     now = datetime.now(tz=UTC)
     for proj in projects:
-        scans = await project_scans(db, proj.id, limit=1, offset=0)
-        sc = await project_scan_count(db, proj.id)
-        latest = scans[0] if scans else None
-        last_scanned = latest.created_at if latest else None
+        points = overview.get(proj.id, [])
+        latest = points[0] if points else None
+        last_scanned = latest[0] if latest else None
         days_since: int | None = None
         if last_scanned:
             try:
@@ -768,8 +871,8 @@ async def project_rankings(
                 "id": proj.id,
                 "name": proj.name,
                 "health_score": proj.health_score,
-                "total_violations": latest.total_violations if latest else 0,
-                "scan_count": sc,
+                "total_violations": latest[1] if latest else 0,
+                "scan_count": scan_counts.get(proj.id, 0),
                 "last_scanned_at": last_scanned,
                 "days_since_last_scan": days_since,
             }

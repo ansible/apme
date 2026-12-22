@@ -13,7 +13,6 @@ import asyncio
 import json
 import logging
 from collections.abc import AsyncIterator, Sequence
-from datetime import UTC, datetime
 
 import grpc
 from google.protobuf.message import DecodeError
@@ -46,6 +45,7 @@ from apme_gateway.proposals.grouping import (
     review_status_for_proposal,
     violation_accepts_review_status,
 )
+from apme_gateway.time_utils import now_iso as _now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -57,10 +57,6 @@ _pending_notification_tasks: set[asyncio.Task[None]] = set()
 MAX_STREAM_BYTES = 256 * 1024 * 1024
 MAX_STREAM_CHUNKS = 4096
 MAX_STREAM_CHUNK_BYTES = 50 * 1024 * 1024
-
-
-def _now_iso() -> str:
-    return datetime.now(tz=UTC).isoformat()
 
 
 def _diagnostics_to_json(diag: object) -> str | None:

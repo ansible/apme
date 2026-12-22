@@ -82,5 +82,5 @@ export type {
   SyncPortalGalaxyServersResult,
 } from "./portalGalaxyServers";
 // FRONTEND-ONLY — import by path, NOT from this index:
-//   import { apmeApiRef } from './api'
-//   import { useApmeEnabled } from './useApmeEnabled'
+//   import { apmeApiRef } from '../api/ApmeApi'
+//   import { useApmeEnabled } from '../hooks/useApmeEnabled'

@@ -20,7 +20,7 @@ import logging
 import os
 import time
 
-from apme_gateway.api.schemas import _require_https_galaxy_url
+from apme_gateway.api.schemas import require_https_galaxy_url
 
 logger = logging.getLogger(__name__)
 
@@ -165,7 +165,7 @@ async def push_galaxy_config(*, periodic: bool = False) -> bool:
         auth_url = s.auth_url or ""
         if auth_url.strip():
             try:
-                _require_https_galaxy_url(auth_url, allow_empty=True)
+                require_https_galaxy_url(auth_url, allow_empty=True)
             except ValueError as exc:
                 log = logger.debug if periodic and _last_push_ok is True else logger.warning
                 log(

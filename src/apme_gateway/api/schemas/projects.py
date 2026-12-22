@@ -1,21 +1,12 @@
-"""Part of a split module."""
+"""Projects API schemas."""
 
 from __future__ import annotations
 
 from typing import Literal
 
-from ._common import (
-    BaseModel,
-    Field,
-    field_validator,
-)
-from ._part1 import (
-    ActiveOperationSummary,
-    ActivitySummary,
-    NotificationSchema,
-    SessionSummary,
-    TopViolation,
-)
+from pydantic import BaseModel, Field, field_validator
+
+from .activity import ActiveOperationSummary, ActivitySummary, NotificationSchema, SessionSummary, TopViolation
 
 
 class ProjectSummary(BaseModel):  # type: ignore[misc]
@@ -78,53 +69,6 @@ class PaginatedResponse(BaseModel):  # type: ignore[misc]
         | list[ProjectSummary]
         | list[NotificationSchema]
     )
-
-
-class AiModelInfo(BaseModel):  # type: ignore[misc]
-    """AI model available from the Abbenay daemon.
-
-    Attributes:
-        id: Model identifier (e.g. ``anthropic/claude-sonnet-4``).
-        provider: LLM provider engine name.
-        name: Human-readable model name.
-    """
-
-    id: str
-    provider: str
-    name: str
-
-
-class ComponentHealth(BaseModel):  # type: ignore[misc]
-    """Health status for a single service component.
-
-    Attributes:
-        name: Human-readable component name.
-        status: Health status (ok, unavailable, or degraded).
-        address: Network address of the component.
-        detail: Optional human-readable detail (e.g. last-push freshness
-            for the Galaxy Proxy component).
-    """
-
-    name: str
-    status: str
-    address: str
-    detail: str | None = None
-
-
-class HealthStatus(BaseModel):  # type: ignore[misc]
-    """Gateway health response.
-
-    Attributes:
-        status: Overall health (ok or degraded).
-        database: Database connectivity status.
-        database_type: Human-readable database engine name (PostgreSQL).
-        components: Health status of each upstream service.
-    """
-
-    status: str
-    database: str
-    database_type: str = "unknown"
-    components: list[ComponentHealth] = Field(default_factory=list)
 
 
 class ProjectDetail(ProjectSummary):

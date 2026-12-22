@@ -18,8 +18,8 @@ from apme_engine.graph.content_graph import (
     NodeIdentity,
     NodeScope,
     NodeType,
-    _as_str_list,
-    _detect_indent,
+    as_str_list,
+    detect_indent,
 )
 from apme_engine.graph.types import YAMLDict
 
@@ -462,7 +462,7 @@ class GraphBuilder:
             options=play_options,
             become=_extract_become(play),
             when_expr=when_expr,
-            tags=_as_str_list(play_options.get("tags")),
+            tags=as_str_list(play_options.get("tags")),
             environment=environment,
             no_log=no_log,
             ignore_errors=ignore_errors,
@@ -474,7 +474,7 @@ class GraphBuilder:
 
         if file_content and line_start > 0:
             node.yaml_lines = _extract_play_header(file_content, line_start, line_end, self._graph, nid)
-            node.indent_depth = _detect_indent(node.yaml_lines)
+            node.indent_depth = detect_indent(node.yaml_lines)
 
         return nid
 
@@ -646,7 +646,7 @@ class GraphBuilder:
             collections_in_play=[str(name) for name in (getattr(task, "collections_in_play", []) or [])],
             become=_extract_become(task),
             when_expr=when_expr,
-            tags=_as_str_list(options.get("tags")),
+            tags=as_str_list(options.get("tags")),
             loop=options.get("loop")
             or next(
                 (options[k] for k in options if k.startswith("with_")),
@@ -655,14 +655,14 @@ class GraphBuilder:
             loop_control=loop_control,
             register=register,
             set_facts=_safe_dict(getattr(task, "set_facts", {})),
-            notify=_as_str_list(options.get("notify")),
+            notify=as_str_list(options.get("notify")),
             environment=environment,
             no_log=no_log,
             ignore_errors=ignore_errors,
             changed_when=options.get("changed_when"),
             failed_when=options.get("failed_when"),
             yaml_lines=getattr(task, "yaml_lines", "") or "",
-            indent_depth=_detect_indent(getattr(task, "yaml_lines", "") or ""),
+            indent_depth=detect_indent(getattr(task, "yaml_lines", "") or ""),
             delegate_to=delegate_to,
             scope=scope,
         )
@@ -774,11 +774,11 @@ class GraphBuilder:
             module_options=_safe_dict(getattr(task, "module_options", {})),
             options=options,
             collections_in_play=[str(name) for name in (getattr(task, "collections_in_play", []) or [])],
-            notify=_as_str_list(options.get("notify")),
-            listen=_as_str_list(options.get("listen")),
+            notify=as_str_list(options.get("notify")),
+            listen=as_str_list(options.get("listen")),
             no_log=no_log,
             yaml_lines=getattr(task, "yaml_lines", "") or "",
-            indent_depth=_detect_indent(getattr(task, "yaml_lines", "") or ""),
+            indent_depth=detect_indent(getattr(task, "yaml_lines", "") or ""),
             scope=scope,
         )
         self._graph.add_node(node)

@@ -17,7 +17,7 @@ from typing import cast
 import yaml
 
 from apme_engine.molecule import MoleculeAssessmentLimitError, molecule_runtime_exclusions
-from apme_engine.validators.ansible.rules.M001_M004_introspect import _trusts_project_code
+from apme_engine.validators.ansible.trust_policy import trusts_project_code
 
 RULE_ID = "L057"
 
@@ -1119,7 +1119,7 @@ def run(
     if env_extra:
         env.update(env_extra)
 
-    if _trusts_project_code(env_extra):
+    if trusts_project_code(env_extra):
         return _run_checks(ansible_playbook, venv_root, root_dir, env, file_snapshot, [])
 
     carried, dropped = _project_search_paths(root_dir)

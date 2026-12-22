@@ -18,8 +18,6 @@ import type { ApmeSessionSocket } from "@apme/client/transport";
 // ── Types ──────────────────────────────────────────────────────────
 
 import type {
-  Patch,
-  PersistedSession,
   ProgressEntry,
   Proposal,
   SessionOptions,
@@ -40,191 +38,22 @@ export type {
   Tier1Result,
 } from "./sessionStreamTypes";
 
-// ── Helpers ────────────────────────────────────────────────────────
+import {
+  RECONNECTABLE_PHASES,
+  fileToBase64,
+  isProposalArray,
+  isRecord,
+  isSessionResult,
+  isTier1Result,
+  normalizePatches,
+} from "./sessionStreamCodec";
+import {
+  clearPersistedSession,
+  getPersistedSession,
+  persistSession,
+} from "./sessionStreamPersistence";
 
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return typeof v === "object" && v !== null && !Array.isArray(v);
-}
-
-function isPatchArray(v: unknown): v is Patch[] {
-  return (
-    Array.isArray(v) &&
-    v.every(
-      (p) =>
-        isRecord(p) &&
-        typeof p.file === "string" &&
-        typeof p.diff === "string" &&
-        // applied_rules is additive: old servers omit it. Accept
-        // undefined/null here and normalize to [] where patches enter state
-        // so mixed-version rollouts degrade instead of tearing down.
-        (typeof p.applied_rules === "undefined" ||
-          p.applied_rules === null ||
-          (Array.isArray(p.applied_rules) &&
-            (p.applied_rules as unknown[]).every(
-              (r) => typeof r === "string",
-            ))),
-    )
-  );
-}
-
-/** Fill additive patch fields old servers omit so state always holds arrays. */
-function normalizePatches(patches: Patch[]): Patch[] {
-  return patches.map((p) => ({
-    ...p,
-    applied_rules: Array.isArray(p.applied_rules) ? p.applied_rules : [],
-  }));
-}
-
-/** Validate a tier1_complete payload before it reaches state. */
-function isTier1Result(v: unknown): v is Tier1Result {
-  if (!isRecord(v)) return false;
-  return (
-    typeof v.idempotency_ok === "boolean" &&
-    isPatchArray(v.patches) &&
-    Array.isArray(v.format_diffs) &&
-    (v.report === null || isRecord(v.report))
-  );
-}
-
-/** Finite number or an additive missing marker (undefined / JSON null). */
-function isFiniteOrNullish(v: unknown): boolean {
-  return (
-    typeof v === "undefined" ||
-    v === null ||
-    (typeof v === "number" && Number.isFinite(v))
-  );
-}
-
-/** String or an additive missing marker (undefined / JSON null). */
-function isStringOrNullish(v: unknown): boolean {
-  return typeof v === "undefined" || v === null || typeof v === "string";
-}
-
-/** Validate a proposals payload before it reaches state. */
-function isProposalArray(v: unknown): v is Proposal[] {
-  return (
-    Array.isArray(v) &&
-    v.every(
-      (p) =>
-        isRecord(p) &&
-        typeof p.id === "string" &&
-        typeof p.file === "string" &&
-        typeof p.rule_id === "string" &&
-        // line_start/line_end/tier/confidence are additive: old servers and
-        // third-party producers may omit them, and Python None serializes as
-        // JSON null (not omission). Accept undefined/null here and normalize
-        // to 0 at setProposals so mixed-version rollouts degrade instead of
-        // tearing down. Numbers must be finite: NaN/Infinity would poison
-        // downstream math (confidence %) and gate comparisons (tier).
-        isFiniteOrNullish(p.line_start) &&
-        isFiniteOrNullish(p.line_end) &&
-        isFiniteOrNullish(p.tier) &&
-        isFiniteOrNullish(p.confidence) &&
-        // Text fields follow the same additive pattern: JSON null (Python
-        // None) normalizes to "" at setProposals so state typed `string`
-        // never holds null into downstream string ops.
-        isStringOrNullish(p.before_text) &&
-        isStringOrNullish(p.after_text) &&
-        isStringOrNullish(p.diff_hunk),
-    )
-  );
-}
-
-/** Validate a result payload before it reaches state. */
-function isSessionResult(v: unknown): v is SessionResult {
-  if (!isRecord(v)) return false;
-  return (
-    typeof v.scan_id === "string" &&
-    isPatchArray(v.patches) &&
-    (v.report === null || isRecord(v.report)) &&
-    Array.isArray(v.remaining_violations)
-  );
-}
-
-function fileToBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const url = reader.result as string;
-      const idx = url.indexOf(",");
-      resolve(idx >= 0 ? url.slice(idx + 1) : url);
-    };
-    reader.onerror = reject;
-    reader.readAsDataURL(file);
-  });
-}
-
-/** Phases where a dropped WS can be recovered via session resume. */
-const RECONNECTABLE_PHASES: ReadonlySet<SessionStatus> = new Set([
-  "tier1_done",
-  "awaiting_approval",
-]);
-
-// ── Session persistence ────────────────────────────────────────────
-
-const SESSION_STORAGE_KEY = "apme_active_session";
-const DEFAULT_TTL_SECONDS = 1800;
-
-function isPersistedSession(v: unknown): v is PersistedSession {
-  if (typeof v !== "object" || v === null) return false;
-  const o = v as Record<string, unknown>;
-  return (
-    typeof o.sessionId === "string" &&
-    typeof o.scanId === "string" &&
-    typeof o.timestamp === "number" &&
-    typeof o.ttlSeconds === "number"
-  );
-}
-
-function persistSession(
-  sessionId: string,
-  scanId: string,
-  ttlSeconds?: number,
-): void {
-  try {
-    const data: PersistedSession = {
-      sessionId,
-      scanId,
-      timestamp: Date.now(),
-      ttlSeconds: ttlSeconds ?? DEFAULT_TTL_SECONDS,
-    };
-    sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(data));
-  } catch {
-    // sessionStorage may be unavailable (private browsing, quota)
-  }
-}
-
-function clearPersistedSession(): void {
-  try {
-    sessionStorage.removeItem(SESSION_STORAGE_KEY);
-  } catch {
-    // ignore
-  }
-}
-
-/**
- * Check for an active session persisted across navigation.
- * Returns null if none exists, is malformed, or has exceeded its TTL.
- */
-export function getPersistedSession(): PersistedSession | null {
-  try {
-    const raw = sessionStorage.getItem(SESSION_STORAGE_KEY);
-    if (!raw) return null;
-    const data: unknown = JSON.parse(raw);
-    if (!isPersistedSession(data)) {
-      clearPersistedSession();
-      return null;
-    }
-    if (Date.now() - data.timestamp > data.ttlSeconds * 1000) {
-      clearPersistedSession();
-      return null;
-    }
-    return data;
-  } catch {
-    clearPersistedSession();
-    return null;
-  }
-}
+export { getPersistedSession };
 
 // ── Hook ───────────────────────────────────────────────────────────
 

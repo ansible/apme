@@ -171,6 +171,18 @@ class PipInstallTimeout(TimeoutError):
 _SUBPROCESS_REAP_TIMEOUT_S = 5.0
 
 
+def venv_site_packages(venv_root: Path) -> Path:
+    """Return the site-packages directory for a virtual environment.
+
+    Args:
+        venv_root: Root path of the virtual environment.
+
+    Returns:
+        Path to the site-packages directory.
+    """
+    return _venv_site_packages(venv_root)
+
+
 def _terminate_process_group(proc: subprocess.Popen[str]) -> None:
     """Send SIGTERM to ``proc`` and its descendants (when supported).
 

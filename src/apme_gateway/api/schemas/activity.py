@@ -1,11 +1,8 @@
-"""Part of a split module."""
+"""Activity API schemas."""
 
 from __future__ import annotations
 
-from ._common import (
-    BaseModel,
-    Field,
-)
+from pydantic import BaseModel, Field
 
 
 class SessionSummary(BaseModel):  # type: ignore[misc]

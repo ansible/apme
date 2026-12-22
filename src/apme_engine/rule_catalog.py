@@ -354,6 +354,9 @@ def _load_rule_guidance_map() -> dict[str, str]:
     return _parse_ai_prompt_map((_GRAPH_RULES_DIR, _OPA_BUNDLE_DIR, _ANSIBLE_RULES_DIR))
 
 
+parse_ai_prompt_map = _parse_ai_prompt_map
+
+
 def get_rule_guidance(rule_id: str) -> str | None:
     """Get AI-remediation guidance text for a rule (public API).
 

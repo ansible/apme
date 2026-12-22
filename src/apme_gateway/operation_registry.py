@@ -16,7 +16,6 @@ import contextlib
 import logging
 import time
 from collections.abc import AsyncIterator, Mapping, Sequence
-from datetime import UTC, datetime
 from typing import Any
 
 from apme_gateway.operation_types import (
@@ -30,8 +29,11 @@ from apme_gateway.operation_types import (
     SSEEventType,
     is_must_deliver,
 )
+from apme_gateway.time_utils import now_iso
 
 logger = logging.getLogger(__name__)
+
+_now_iso = now_iso
 
 _DEFAULT_TERMINAL_TTL = 600.0  # 10 minutes
 
@@ -631,12 +633,3 @@ def get_operation_registry() -> OperationRegistry:
     if _registry is None:
         _registry = OperationRegistry()
     return _registry
-
-
-def _now_iso() -> str:
-    """Return the current UTC time as an ISO-8601 string.
-
-    Returns:
-        ISO-formatted UTC timestamp.
-    """
-    return datetime.now(UTC).isoformat()
