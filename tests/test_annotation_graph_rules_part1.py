@@ -569,6 +569,7 @@ class TestR113PkgInstallGraphRule:
         result = rule.process(g, nid)
         assert result is not None
         assert result.verdict is True
+        assert result.file == ("site.yml", 10)
 
     def test_latest_state_still_flagged(self, rule: PkgInstallGraphRule) -> None:
         """``state: latest`` installs or upgrades a package and remains flagged.
@@ -583,6 +584,7 @@ class TestR113PkgInstallGraphRule:
         result = rule.process(g, nid)
         assert result is not None
         assert result.verdict is True
+        assert result.file == ("site.yml", 10)
 
 
 class TestR105OutboundTransferGraphRule:
