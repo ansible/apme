@@ -227,7 +227,9 @@ match.
 - Phase 3: Option C two-gate engine — `FixOptions.interactive` (default
   false) + `Proposal.path`; Gate 1 emits `t1-*` deterministic proposals and
   defers splice until `ApprovalRequest`; when `enable_ai`, Gate 2 runs AI
-  on the post-approval graph. CLI `--interactive`; Gateway
+  on the post-approval graph, promoting still-open Tier 1 findings whose
+  deterministic transform could not fix them instead of skipping them.
+  CLI `--interactive`; Gateway
   `options.interactive` passthrough (default false — UI unchanged).
 - AI escalation triage (post–Gate 1, before Gate 2): engine emits
   `AiTriageReady` with `SessionStatus.AWAITING_AI_TRIAGE` (distinct from
@@ -274,3 +276,4 @@ match.
 | 2026-08-31 | AI Agent | PR flush is invoked from `record_scan_scm_publish` as well as `set_scan_pr_url` |
 | 2026-12-21 | Agent | Preserve skipped triage findings and their per-finding review status in completed reports |
 | 2026-12-21 | Agent | Mixed-outcome shared transform nodes stay declined so a rejected co-fix cannot promote a skipped finding to fixed |
+| 2026-12-23 | Agent | Gate 2 promotes still-open Tier 1 findings to AI when their deterministic transform cannot fix them |

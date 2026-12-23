@@ -88,20 +88,25 @@ def is_finding_resolvable(violation: ViolationDict, registry: TransformRegistry)
 def is_ai_escalatable(violation: ViolationDict) -> bool:
     """Return whether a stalled deterministic finding may be sent to AI.
 
-    FQCN findings require a target from Ansible or the validator. If that
-    target is missing or a deterministic rewrite cannot be applied, preserve
-    the finding for manual review instead of asking AI to invent a module.
+    Mirrors the Tier 2 routing checks in ``partition_violations``: explicit
+    manual-review, cross-file and FQCN findings stay manual, the finding's
+    scope must be AI-proposable, and ``ai_proposable`` must not be false.
+    Non-eligible findings remain open for the caller's normal classification.
 
     Args:
         violation: Finding considered for AI escalation.
 
     Returns:
-        False for explicit manual-review and FQCN findings, otherwise True.
+        True when the finding may be offered to the AI provider.
     """
     if violation.get("remediation_class") == RemediationClass.MANUAL_REVIEW:
         return False
     bare_id = normalize_rule_id(str(violation.get("rule_id", "")))
-    return bare_id not in FQCN_RULES
+    if bare_id in CROSS_FILE_RULES or bare_id in FQCN_RULES:
+        return False
+    if _get_scope(violation) not in AI_PROPOSABLE_SCOPES:
+        return False
+    return bool(violation.get("ai_proposable", True))
 
 
 def partition_violations(
