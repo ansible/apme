@@ -529,7 +529,8 @@ class GraphBuilder:
                     task_obj = cast("Task", resolved) if resolved else None
                 if task_obj is not None:
                     task_nid = self._build_task(task_obj, nid, file_path, play_index, position, scope)
-                    self._graph.add_edge(nid, task_nid, EdgeType.CONTAINS, position=position)
+                    key = self._graph.add_edge(nid, task_nid, EdgeType.CONTAINS, position=position)
+                    self._graph.g[nid][task_nid][key]["play_section"] = task_list_attr
                     position += 1
 
         # Ansible executes pre_tasks before static roles, then regular tasks
@@ -561,7 +562,8 @@ class GraphBuilder:
                 handler_obj = cast("Task", resolved) if resolved else None
             if handler_obj is not None:
                 h_nid = self._build_handler(handler_obj, nid, file_path, play_index, h_idx, scope)
-                self._graph.add_edge(nid, h_nid, EdgeType.CONTAINS, position=position)
+                key = self._graph.add_edge(nid, h_nid, EdgeType.CONTAINS, position=position)
+                self._graph.g[nid][h_nid][key]["play_section"] = "handlers"
                 position += 1
 
     # -- Task ---------------------------------------------------------------
@@ -981,6 +983,12 @@ class GraphBuilder:
         self._graph.g[source][target][key]["role_invocation"] = {
             name: options[name] for name in names if name in options
         }
+        if edge_type == EdgeType.DEPENDENCY:
+            # Static role entries are deduplicated at execution: two identical
+            # invocations of one role run once unless the role allows
+            # duplicates. Keep the full options so execution-order analysis
+            # can tell identical entries apart from parameterized repeats.
+            self._graph.g[source][target][key]["role_invocation_options"] = dict(options)
 
     def _add_role_taskfile_edge(self, role: str, taskfile: str, section: str, role_path: str, position: int) -> None:
         """Distinguish role file inventory from the entry point selected by a call.

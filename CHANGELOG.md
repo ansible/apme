@@ -51,6 +51,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **L032** — Detect a variable re-assigned by a later `set_fact`/`register`
+  task even when the new assignment does not read the earlier value; the first
+  definition and distinct variable names stay clean
+  ([#1100](https://github.com/ansible/apme/issues/1100)).
+
 - Pin the ten bootc Quadlet application images to immutable APME 2026.10.4
   manifest digests and document authentication for separately provisioned Abbenay.
 

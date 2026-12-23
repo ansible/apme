@@ -348,6 +348,34 @@ def test_parsed_static_role_calls_keep_edge_defaults_separate(tmp_path: Path) ->
         ]
 
 
+def test_parsed_static_role_entries_keep_full_invocation_options(tmp_path: Path) -> None:
+    """Static role edges retain the full options used to deduplicate execution.
+
+    Args:
+        tmp_path: Real parsed role project.
+    """
+    graph = _parse_role_defaults_graph(
+        tmp_path,
+        {"demo/tasks/main.yml": "- set_fact:\n    shared_name: value\n"},
+        "- hosts: all\n  roles:\n"
+        "    - role: demo\n"
+        "    - role: demo\n"
+        "    - role: demo\n      module_defaults:\n        set_fact:\n          cacheable: true\n",
+    )
+    play = next(node for node in graph.nodes(NodeType.PLAY))
+    entries = [
+        attrs.get("role_invocation_options")
+        for _target, attrs in sorted(
+            graph.edges_from(play.node_id, EdgeType.DEPENDENCY),
+            key=lambda edge: int(str(edge[1]["position"])),
+        )
+    ]
+    # Identical entries compare equal, so execution-order analysis runs the
+    # role once; the parameterized entry stays distinct and runs again.
+    assert entries[0] == entries[1]
+    assert entries[2] != entries[0]
+
+
 @pytest.mark.parametrize("module", ["include_role", "import_role"])  # type: ignore[untyped-decorator]
 @pytest.mark.parametrize("selector", ["inner", "./inner", "nested/../inner"])  # type: ignore[untyped-decorator]
 def test_parsed_role_tasks_from_routes_each_invocation(tmp_path: Path, module: str, selector: str) -> None:
