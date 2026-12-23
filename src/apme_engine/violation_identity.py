@@ -19,9 +19,11 @@ _ARGSPEC_MODULE = re.compile(
     r"^(?P<prefix>Unsupported parameters for |"
     r"Missing required parameter '[^']+' for |"
     r"Choice for parameter '[^']+' of |"
+    r"Elements value for option '[^']+' of |"
+    r"One of the following is required for |"
     r"Parameters are mutually exclusive for |"
     r"Parameters must be used together for )"
-    r"\S+?(?P<suffix>: .*| is not one of: .*|)$",
+    r"\S+?(?P<suffix>: .*| is not one of: .*| is not a valid .*|)$",
     re.DOTALL,
 )
 

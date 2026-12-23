@@ -224,6 +224,51 @@ def test_choice_checks_apply_scalar_conversion(rule_id: str, value: str, has_err
     assert bool(rule._check_tasks_against_specs(specs, [task])) is has_error
 
 
+@pytest.mark.parametrize(("codes", "has_error"), [(["not-an-integer"], True), ([200, 204], False)])  # type: ignore[untyped-decorator]
+def test_captured_uri_spec_checks_list_element_types(runtime_venv: Path, codes: object, has_error: bool) -> None:
+    """The real uri argument_spec declares integer status codes enforced by L059.
+
+    Args:
+        runtime_venv: Installed Ansible runtime.
+        codes: Supplied ``status_code`` value.
+        has_error: Whether an element cannot be converted to the declared type.
+    """
+    from apme_engine.validators.ansible.rules import L059_argspec_mock
+
+    task = _task([], module="ansible.builtin.uri", arguments={"url": "https://example.invalid", "status_code": codes})
+    with patch.object(L059_argspec_mock, "plugin_cache", PluginCache()):
+        findings = L059_argspec_mock.run([task], runtime_venv, defaults_resolved=True)
+    element_findings = [finding for finding in findings if "Elements value" in str(finding.get("message"))]
+    assert bool(element_findings) is has_error
+    if has_error:
+        assert element_findings[0]["rule_id"] == "L059"
+        assert element_findings[0]["file"] == "playbooks/site.yml"
+        assert element_findings[0]["line"] == 12
+
+
+def test_captured_file_spec_link_without_src_is_clean(runtime_venv: Path) -> None:
+    """``file`` requires ``src`` only at runtime, after the argspec L059 inspects.
+
+    ``ensure_symlink`` raises its error after ``AnsibleModule`` initialization,
+    so a ``state: link`` task without ``src`` is clean for L059, as is the
+    paired control that supplies both ``path`` and ``src``.
+
+    Args:
+        runtime_venv: Installed Ansible runtime.
+    """
+    from apme_engine.validators.ansible.rules import L059_argspec_mock
+
+    cases: tuple[dict[str, object], ...] = (
+        {"state": "link", "path": "/tmp/link"},
+        {"state": "link", "path": "/tmp/link", "src": "/tmp/target"},
+    )
+    for arguments in cases:
+        task = _task([], module="ansible.builtin.file", arguments=arguments)
+        with patch.object(L059_argspec_mock, "plugin_cache", PluginCache()):
+            findings = L059_argspec_mock.run([task], runtime_venv, defaults_resolved=True)
+        assert findings == [], arguments
+
+
 @pytest.mark.parametrize("contexts", [None, [[]], [[{}]], [[None]]])  # type: ignore[untyped-decorator]
 def test_no_defaults_copies_tasks_without_starting_a_process(contexts: object, tmp_path: Path) -> None:
     """Absent and empty defaults need neither Ansible nor a usable venv.
