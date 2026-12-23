@@ -51,6 +51,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **L061** — Report unquoted YAML boolean spellings (`yes`/`no`/`on`/`off`/`True`/
+  `False`) from the raw task source and stop treating quoted strings such as
+  `msg: "yes"` as boolean inputs
+  ([#1110](https://github.com/ansible/apme/issues/1110)).
+
 - Pin the ten bootc Quadlet application images to immutable APME 2026.10.4
   manifest digests and document authentication for separately provisioned Abbenay.
 

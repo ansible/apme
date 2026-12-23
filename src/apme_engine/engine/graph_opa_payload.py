@@ -24,6 +24,7 @@ from urllib.parse import urlsplit
 from apme_engine.graph.content_graph import ContentGraph, ContentNode, EdgeType, NodeType
 from apme_engine.graph.rules._module_risk_mapping import get_risk_profile, resolve_field
 from apme_engine.graph.sensitivity import redact_urls_in_text
+from apme_engine.graph.yaml_scalars import plain_boolean_spellings
 
 from .models import Location, YAMLDict, YAMLValue
 from .risk_models import Annotation, RiskAnnotation
@@ -1080,6 +1081,9 @@ def content_node_to_opa_dict(
         if "_raw" in mo and "_raw_params" not in mo:
             mo["_raw_params"] = mo["_raw"]
         d["module_options"] = mo
+        boolean_spellings = plain_boolean_spellings(node.yaml_lines or "")
+        if boolean_spellings:
+            d["boolean_spellings"] = cast(YAMLValue, boolean_spellings)
         if node.collections_in_play:
             d["collections_in_play"] = list(node.collections_in_play)
 
