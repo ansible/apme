@@ -109,3 +109,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **M005** — For `that: []`, scan rendered `success_msg` but not the
   unrendered `fail_msg`; skip module messages when required `that` is missing
   ([#749](https://github.com/ansible/apme/issues/749)).
+- **M003, M004** — Inspect action-plugin metadata as well as module metadata.
+  M003 reports action-side redirect chains for fully qualified names (e.g.
+  `ansible.builtin.yum` → `dnf`) without claiming a module rewrite target, and
+  M004 reports tombstones raised by either loader (e.g. the removed `include`
+  action) ([#1124](https://github.com/ansible/apme/issues/1124)).
