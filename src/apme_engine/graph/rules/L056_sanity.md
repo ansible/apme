@@ -14,6 +14,11 @@ from scanning.
 Requires a file path matching the ignore patterns; the single-file test
 harness uses a temp path so violations cannot be triggered.
 
+Coverage is ingestion-dependent: a playbook under an ignored directory is
+only evaluated when the scan uploads and parses it. Project upload skips
+`__pycache__`, and playbook discovery skips dot-directories such as
+`.ansible/`, so those files usually never reach this rule.
+
 ### Example: violation
 
 ```yaml

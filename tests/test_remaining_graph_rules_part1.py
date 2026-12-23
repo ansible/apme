@@ -183,6 +183,37 @@ class TestL056SanityGraphRule:
         assert result is not None
         assert result.verdict is True
 
+    @pytest.mark.parametrize(  # type: ignore[untyped-decorator]
+        ("file_path", "expected"),
+        [
+            ("__pycache__/playbook.yml", True),
+            (".ansible/playbook.yml", True),
+            (".git/hooks/pre-commit", True),
+            ("playbook.yml", False),
+            ("roles/ansible/tasks/main.yml", False),
+        ],
+    )
+    def test_ignored_path_matrix(self, rule: SanityGraphRule, file_path: str, expected: bool) -> None:
+        """Fixture-shaped paths hit only for documented ignore patterns.
+
+        Relative ignored paths (as produced by a project scan) must match just
+        like absolute ones, and the clean controls must stay clean.
+
+        Args:
+            rule: Rule instance under test.
+            file_path: Source path to evaluate.
+            expected: Whether the rule should flag ``file_path``.
+        """
+        g, nid = _make_task(file_path=file_path)
+        assert rule.rule_id == "L056"
+        assert rule.match(g, nid)
+        result = rule.process(g, nid)
+        assert result is not None
+        assert result.verdict is expected
+        if expected:
+            assert result.detail is not None
+            assert result.detail["path"] == file_path
+
     def test_role_node_matches(self, rule: SanityGraphRule) -> None:
         """ROLE nodes are matched by this rule.
 
