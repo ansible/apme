@@ -27,6 +27,8 @@ _METADATA_KEYS = frozenset(
         "original_module",
         "fqcn",
         "with_key",
+        "role",
+        "role_index",
         "redirect_chain",
         "removal_msg",
         "builtin_alternative",

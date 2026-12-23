@@ -20,7 +20,6 @@ from __future__ import annotations
 import hashlib
 import logging
 import os
-import re
 import shutil
 import threading
 import time
@@ -31,6 +30,7 @@ from dataclasses import dataclass, field, replace
 from apme_engine.graph._loader import load_classes_in_dir
 from apme_engine.graph.audit_metadata import AUDIT_JSON_METADATA_KEYS, serialize_audit_metadata_value
 from apme_engine.graph.content_graph import ContentGraph, ContentNode, NodeScope, NodeType
+from apme_engine.graph.noqa import parse_noqa as parse_noqa
 from apme_engine.graph.rule_base import GraphRule, GraphRuleResult
 from apme_engine.graph.severity import get_severity, severity_to_label
 from apme_engine.graph.types import RuleScope, ViolationDict
@@ -460,8 +460,6 @@ _SCANNABLE_TYPES = frozenset(
     }
 )
 
-_NOQA_RE = re.compile(r"(?:^|\s)#\s*noqa:\s*([A-Za-z0-9_,\t ]+)")
-_QUOTED_RE = re.compile(r""""[^"\\]*(?:\\.[^"\\]*)*"|'[^']*'""")
 _AGGREGATE_SCOPE_NODE_TYPES: dict[str, frozenset[NodeType]] = {
     RuleScope.BLOCK.value: frozenset({NodeType.BLOCK}),
     RuleScope.PLAY.value: frozenset({NodeType.PLAY}),
@@ -469,39 +467,6 @@ _AGGREGATE_SCOPE_NODE_TYPES: dict[str, frozenset[NodeType]] = {
     RuleScope.ROLE.value: frozenset({NodeType.ROLE}),
     RuleScope.COLLECTION.value: frozenset({NodeType.COLLECTION}),
 }
-
-
-def parse_noqa(yaml_lines: str) -> frozenset[str]:
-    """Extract suppressed rule IDs from ``# noqa:`` comments in YAML.
-
-    Supports both single-rule (``# noqa: R108``) and multi-rule
-    (``# noqa: R108, L026``) forms.  Rule IDs are normalized to
-    uppercase.  Only the first whitespace-delimited token of each
-    comma-separated entry is treated as a rule ID, so trailing
-    justification text (``# noqa: L068 intentional``, ``# noqa: L068 lola``,
-    or ``# noqa: R114 - why trusted``) does not poison the ID.
-
-    Strips simple single- and double-quoted strings before matching
-    so that ``# noqa:`` inside typical quoted scalars is ignored.
-    YAML's escaped single-quote (``''``) is not handled — this is a
-    best-effort heuristic for the common case.
-
-    Args:
-        yaml_lines: Raw YAML text for a node.
-
-    Returns:
-        Frozen set of suppressed rule IDs (empty if none found).
-    """
-    suppressed: set[str] = set()
-    for line in yaml_lines.splitlines():
-        stripped = _QUOTED_RE.sub("", line)
-        for match in _NOQA_RE.finditer(stripped):
-            for part in match.group(1).split(","):
-                token = part.strip().split(None, 1)[0] if part.strip() else ""
-                rid = token.upper()
-                if rid:
-                    suppressed.add(rid)
-    return frozenset(suppressed)
 
 
 def filter_noqa_violations(
@@ -518,9 +483,13 @@ def filter_noqa_violations(
     Violations carrying resolved ``_enforced`` metadata (ADR-041) bypass
     inline suppression.
 
-    Lookup is by violation ``path`` (ContentGraph ``node_id``).  When
-    *graph* is ``None``, or a violation has no matching node / empty
-    ``yaml_lines`` / empty ``path``, the violation is kept (fail-open).
+    Lookup is by violation ``path`` (ContentGraph ``node_id``).  A
+    violation carrying its own ``original_yaml`` excerpt (for example a
+    play-level role entry expanded from a nested rule result) is checked
+    against that excerpt so suppression stays scoped to the entry instead
+    of the shared node.  When *graph* is ``None``, or a violation has no
+    matching node / empty ``yaml_lines`` / empty ``path``, the violation
+    is kept (fail-open).
 
     Args:
         violations: Merged violation dicts from one or more validators.
@@ -546,7 +515,17 @@ def filter_noqa_violations(
             kept.append(violation)
             continue
         node = graph.get_node(path)
-        if node is None or not node.yaml_lines:
+        if node is None:
+            kept.append(violation)
+            continue
+        entry_yaml = str(violation.get("original_yaml") or "")
+        if entry_yaml:
+            if rule_id in parse_noqa(entry_yaml):
+                dropped += 1
+                continue
+            kept.append(violation)
+            continue
+        if not node.yaml_lines:
             kept.append(violation)
             continue
         suppressed = noqa_by_path.get(path)
@@ -583,7 +562,8 @@ def _evaluate_node(
     """Run all rules against a single node and append results to ``report``.
 
     Rules suppressed via ``# noqa: <rule_id>`` in the node's YAML are
-    skipped unless their rule ID is in ``enforced_rule_ids``. Suppressed
+    skipped unless their rule ID is in ``enforced_rule_ids`` or the rule
+    scopes noqa to individual entries (``noqa_applies_to_node``). Suppressed
     rules are not included in the node's recorded rule results.
 
     Args:
@@ -600,7 +580,7 @@ def _evaluate_node(
 
     for rule in enabled_rules:
         rule_id = rule.rule_id.upper()
-        if rule_id in suppressed and rule_id not in enforced_rule_ids:
+        if rule_id in suppressed and rule_id not in enforced_rule_ids and rule.noqa_applies_to_node(node):
             continue
         try:
             matched = rule.match(graph, node.node_id)
@@ -794,7 +774,11 @@ def expand_dirty_node_ids(
 # ---------------------------------------------------------------------------
 
 
-def graph_report_to_violations(report: GraphScanReport) -> list[ViolationDict]:
+def graph_report_to_violations(
+    report: GraphScanReport,
+    *,
+    enforced_rule_ids: Sequence[str] = (),
+) -> list[ViolationDict]:
     """Convert a GraphScanReport to the flat violation dict list the gRPC response uses.
 
     Only results with ``verdict=True`` (rule fired, violation detected) are
@@ -803,7 +787,10 @@ def graph_report_to_violations(report: GraphScanReport) -> list[ViolationDict]:
     When ``detail["violations"]`` is a list of dicts, each entry is expanded
     into a separate ViolationDict with its own file/line/message. This
     supports rules like L111 that scan sibling files and emit multiple
-    per-file violations from a single graph node.
+    per-file violations from a single graph node.  Entries carrying their
+    own ``original_yaml`` excerpt are checked against the ``# noqa`` comments
+    in that excerpt, so a suppression on one entry does not hide its
+    siblings; enforced rules ignore those comments (ADR-041).
 
     Note:
         Increments ``report.audit_serialization_failures`` in place for each
@@ -811,10 +798,12 @@ def graph_report_to_violations(report: GraphScanReport) -> list[ViolationDict]:
 
     Args:
         report: Completed scan report from ``scan()``.
+        enforced_rule_ids: Rule IDs that bypass inline ``# noqa`` (ADR-041).
 
     Returns:
         List of ``ViolationDict`` dicts ready for ``violation_dict_to_proto``.
     """
+    enforced = {rule_id.upper() for rule_id in enforced_rule_ids}
     violations: list[ViolationDict] = []
     for node_result in report.node_results:
         node = node_result.node
@@ -829,8 +818,14 @@ def graph_report_to_violations(report: GraphScanReport) -> list[ViolationDict]:
             nested_violations = detail.get("violations")
             if isinstance(nested_violations, list) and nested_violations:
                 expanded: list[ViolationDict] = []
+                suppressed_entries = False
                 for nested in nested_violations:
                     if not isinstance(nested, dict):
+                        continue
+                    nested_yaml = nested.get("original_yaml")
+                    nested_text = nested_yaml if isinstance(nested_yaml, str) else ""
+                    if nested_text and rid.upper() not in enforced and rid.upper() in parse_noqa(nested_text):
+                        suppressed_entries = True
                         continue
                     nested_line = nested.get("line")
                     line_val: int | list[int] | None = None
@@ -838,19 +833,24 @@ def graph_report_to_violations(report: GraphScanReport) -> list[ViolationDict]:
                         line_val = nested_line
                     elif isinstance(nested_line, list):
                         line_val = [int(x) for x in nested_line if isinstance(x, int | float)]
-                    expanded.append(
-                        {
-                            "rule_id": rid,
-                            "severity": severity_to_label(get_severity(rid)),
-                            "message": str(nested.get("message", rule.description if rule else "")),
-                            "file": str(nested.get("file", "")),
-                            "line": line_val,
-                            "path": rr.node_id,
-                            "source": "native",
-                            "scope": str(detail.get("scope", "")) or (rule.scope if rule else "task"),
-                        }
-                    )
-                if expanded:
+                    expanded_violation: ViolationDict = {
+                        "rule_id": rid,
+                        "severity": severity_to_label(get_severity(rid)),
+                        "message": str(nested.get("message", rule.description if rule else "")),
+                        "file": str(nested.get("file", "")),
+                        "line": line_val,
+                        "path": rr.node_id,
+                        "source": "native",
+                        "scope": str(detail.get("scope", "")) or (rule.scope if rule else "task"),
+                    }
+                    if nested_text:
+                        expanded_violation["original_yaml"] = nested_text
+                    for nested_key in ("role", "role_index"):
+                        nested_value = nested.get(nested_key)
+                        if isinstance(nested_value, str | int):
+                            expanded_violation[nested_key] = nested_value
+                    expanded.append(expanded_violation)
+                if expanded or suppressed_entries:
                     violations.extend(expanded)
                     continue
 

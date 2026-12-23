@@ -17,7 +17,11 @@ repos:
           - packaging>=26.3
           - types-jsonschema
           - types-protobuf
-          - types-PyYAML
+          # Keep in sync with pyproject.toml/uv.lock: unpinned stub releases
+          # drift this hook environment and break mypy --strict
+          # (6.0.12.20261223 is the release matching the cast-free bounded
+          # loaders in molecule/analysis.py and L057_syntax.py).
+          - types-PyYAML==6.0.12.20261223
   - repo: https://github.com/astral-sh/uv-pre-commit
     rev: 0.13.9
     hooks:

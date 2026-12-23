@@ -526,8 +526,13 @@ def _enrich_violations_from_graph(
         if not node.progression:
             continue
 
-        v["original_yaml"] = normalize_proposal_yaml(node.progression[0].yaml_lines)
-        v["node_line_start"] = node.line_start
+        # Entry-scoped findings (for example one L038 play-level role
+        # reference) carry their own excerpt and source line. Keep both
+        # instead of replacing them with the containing node's snapshot,
+        # so a suppression of one entry cannot match its siblings.
+        if not v.get("original_yaml"):
+            v["original_yaml"] = normalize_proposal_yaml(node.progression[0].yaml_lines)
+            v["node_line_start"] = node.line_start
 
         if not fixed:
             continue

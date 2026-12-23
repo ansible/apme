@@ -707,6 +707,10 @@ class ContentNode:
             node/rule identity, with a discriminator for argspec diagnostics.
             Single source of truth for violation status and attribution.
         collections_in_play: Collection search order in scope for task nodes.
+        unresolved_role_refs: Role references from a play's ``roles`` list that
+            could not be resolved to a role node, each with ``name``,
+            ``line``, ``role_index``, and the entry ``yaml`` when locatable
+            (PLAY nodes).
         MAX_PROGRESSION: Upper bound on progression length per node (class-level).
     """
 
@@ -778,6 +782,9 @@ class ContentNode:
 
     # Task-level Ansible search context for short module names.
     collections_in_play: list[str] = field(default_factory=list)
+
+    # Play-level role references that resolved to no role node.
+    unresolved_role_refs: list[YAMLDict] = field(default_factory=list)
 
     @property
     def node_type(self) -> NodeType:
