@@ -38,8 +38,10 @@ def diagnostic_discriminator(violation: Mapping[str, object]) -> str:
     multiple keyword positions on a single source line. L038 distinguishes
     separate play-level role references, including entries from different
     plays that share a line, while task-level findings keep the legacy
-    identity. R200 distinguishes Python package advisories without a source
-    line. Other rules retain their existing per-node, per-rule identity.
+    identity. L111 distinguishes inventory findings that share one playbook
+    node but name different files or groups. R200 distinguishes Python
+    package advisories without a source line. Other rules retain their
+    existing per-node, per-rule identity.
 
     Args:
         violation: Finding whose rule and diagnostic identify its kind.
@@ -75,6 +77,13 @@ def diagnostic_discriminator(violation: Mapping[str, object]) -> str:
     if rule_id in {"L095", "L115", "L116", "L117", "L118", "L119"}:
         identity = [str(violation.get("path") or ""), str(violation.get("message") or "")]
         return hashlib.sha256(json.dumps(identity, ensure_ascii=False).encode("utf-8")).hexdigest()
+    if rule_id == "L111":
+        inventory_identity = [
+            str(violation.get("file") or ""),
+            str(violation.get("line") or ""),
+            str(violation.get("message") or ""),
+        ]
+        return hashlib.sha256(json.dumps(inventory_identity, ensure_ascii=False).encode("utf-8")).hexdigest()
     if rule_id not in {"L058", "L059"}:
         return ""
     message = str(violation.get("message") or "")

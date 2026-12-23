@@ -6,7 +6,7 @@ import json
 import logging
 import os
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass, field
 from typing import cast
 
@@ -67,6 +67,7 @@ def _run_graph(
     dirty_node_ids: frozenset[str] | None = None,
     opt_in_rule_ids: list[str] | None = None,
     enforced_rule_ids: list[str] | None = None,
+    source_files: Mapping[str, bytes] | None = None,
 ) -> _GraphRunResult:
     """Blocking function: deserialize ContentGraph, load GraphRules, and scan.
 
@@ -83,6 +84,8 @@ def _run_graph(
         dirty_node_ids: Optional set of node IDs to rescan.
         opt_in_rule_ids: Disabled-by-default GraphRule IDs to enable for this scan.
         enforced_rule_ids: Enforced rule IDs that bypass inline ``# noqa`` (ADR-041).
+        source_files: Project-relative file contents from ``ValidateRequest.files``;
+            rules that inspect sibling files use these instead of the filesystem.
 
     Returns:
         _GraphRunResult with violations and the raw report.
@@ -93,7 +96,13 @@ def _run_graph(
     rules, missing = load_graph_rules(rules_dir=rules_dir, opt_in_rule_ids=opt_in_rule_ids or [])
     enforced = list(enforced_rule_ids or [])
     if dirty_node_ids:
-        report = rescan_dirty(content_graph, rules, dirty_node_ids, enforced_rule_ids=enforced)
+        report = rescan_dirty(
+            content_graph,
+            rules,
+            dirty_node_ids,
+            enforced_rule_ids=enforced,
+            source_files=source_files,
+        )
         if missing:
             report.missing_requested_rule_ids = missing
     else:
@@ -102,6 +111,7 @@ def _run_graph(
             rules,
             missing_requested_rule_ids=missing,
             enforced_rule_ids=enforced,
+            source_files=source_files,
         )
     violations = graph_report_to_violations(report, enforced_rule_ids=enforced)
     return _GraphRunResult(violations=violations, report=report)
@@ -109,6 +119,14 @@ def _run_graph(
 
 def _run_native(request: validate_pb2.ValidateRequest) -> _GraphRunResult:
     """Assess supplied files and optional graph data in the executor.
+
+    An empty file list is treated as "no file transport" rather than an
+    authoritative empty project snapshot, so graph rules keep their
+    filesystem fallback when the caller cannot supply file contents.
+
+    Incremental rescans carry files only as source-file transport for graph
+    rules; file-level findings are reassessed separately against the session's
+    applied snapshot, so they are not regenerated here.
 
     Args:
         request: Immutable request snapshot for this validation.
@@ -118,8 +136,6 @@ def _run_native(request: validate_pb2.ValidateRequest) -> _GraphRunResult:
     """
     file_messages = cast(list[common_pb2.File], list(request.files))
     files = {file.path: bytes(file.content) for file in file_messages}
-    file_findings = validate_molecule(files)
-    file_findings.extend(validate_inventory_plugins(files))
     if request.content_graph_data:
         dirty = frozenset(request.dirty_node_ids) if request.dirty_node_ids else None
         result = _run_graph(
@@ -127,9 +143,14 @@ def _run_native(request: validate_pb2.ValidateRequest) -> _GraphRunResult:
             dirty,
             list(request.graph_rule_opt_in),
             list(request.enforced_rule_ids),
+            source_files=files or None,
         )
-        result.violations.extend(file_findings)
+        if dirty is None:
+            result.violations.extend(validate_molecule(files))
+            result.violations.extend(validate_inventory_plugins(files))
         return result
+    file_findings = validate_molecule(files)
+    file_findings.extend(validate_inventory_plugins(files))
     return _GraphRunResult(violations=file_findings)
 
 

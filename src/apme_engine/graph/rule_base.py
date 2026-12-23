@@ -22,6 +22,8 @@ from typing import TYPE_CHECKING
 from apme_engine.graph.types import RuleMetadata, YAMLDict
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from apme_engine.graph.content_graph import ContentGraph, ContentNode
 
 
@@ -141,6 +143,19 @@ class GraphRule(RuleMetadata):
             ``True`` when a matching ``# noqa`` on the node skips the rule.
         """
         return True
+
+    def set_source_files(self, source_files: Mapping[str, bytes] | None) -> None:
+        """Receive the source files transported with the current scan.
+
+        Rules that inspect files outside the graph (for example inventory
+        files next to a playbook) read them from this mapping instead of the
+        filesystem, whose layout is not guaranteed inside validator
+        processes.  The default implementation ignores the files.
+
+        Args:
+            source_files: Mapping of project-relative path to raw content, or
+                None when the scan carries no file transport.
+        """
 
     def reset_scan_state(self) -> None:
         """Clear per-scan mutable state before ``scan()`` or ``rescan_dirty()``."""

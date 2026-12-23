@@ -1,0 +1,9 @@
+---
+- name: Named clean fixture play
+  hosts: apme_fixture_hosts
+  gather_facts: false
+  tasks:
+    - name: Show fixture label
+      ansible.builtin.debug:
+        msg: fixture
+        verbosity: 1

@@ -191,7 +191,7 @@ class TestNativeValidatorServicer:
         assert len(resp.violations) == 1  # type: ignore[attr-defined]
         assert resp.violations[0].rule_id == "L026"  # type: ignore[attr-defined]
         assert resp.request_id == "native-1"  # type: ignore[attr-defined]
-        mock_run.assert_called_once_with(graph_data, None, [], [])
+        mock_run.assert_called_once_with(graph_data, None, [], [], source_files=None)
 
     async def test_validate_passes_graph_rule_opt_in(self) -> None:
         """graph_rule_opt_in from ValidateRequest is forwarded to _run_graph."""
@@ -211,7 +211,7 @@ class TestNativeValidatorServicer:
         with patch("apme_engine.daemon.native_validator_server._run_graph", return_value=mock_result) as mock_run:
             await servicer.Validate(request, FakeGrpcContext())  # type: ignore[arg-type]
 
-        mock_run.assert_called_once_with(graph_data, None, ["R402", "R404"], [])
+        mock_run.assert_called_once_with(graph_data, None, ["R402", "R404"], [], source_files=None)
 
     async def test_validate_passes_enforced_rule_ids(self) -> None:
         """enforced_rule_ids from ValidateRequest reaches _run_graph."""
@@ -231,7 +231,7 @@ class TestNativeValidatorServicer:
         with patch("apme_engine.daemon.native_validator_server._run_graph", return_value=mock_result) as mock_run:
             await servicer.Validate(request, FakeGrpcContext())  # type: ignore[arg-type]
 
-        mock_run.assert_called_once_with(graph_data, None, [], ["L026"])
+        mock_run.assert_called_once_with(graph_data, None, [], ["L026"], source_files=None)
 
     async def test_validate_returns_diagnostics(self) -> None:
         """Validate returns ValidatorDiagnostics with violation count."""

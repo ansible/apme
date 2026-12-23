@@ -13,7 +13,7 @@ import logging
 import os
 import re
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
 import yaml
@@ -24,7 +24,7 @@ from apme_engine.graph.types import RuleScope, Severity, YAMLDict, YAMLValue
 from apme_engine.graph.types import RuleTag as Tag
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping
 
 logger = logging.getLogger(__name__)
 
@@ -80,6 +80,92 @@ def _find_inventory_files(playbook_path: str) -> Iterator[Path]:
             if candidate.is_file() and candidate not in seen:
                 seen.add(candidate)
                 yield candidate
+
+
+def _inventory_search_dirs(playbook_path: str) -> list[PurePosixPath]:
+    """Return project-relative directories searched for inventory files.
+
+    Args:
+        playbook_path: Playbook path as stored on the graph node.
+
+    Returns:
+        Playbook directory, its parent when the playbook lives under
+        ``playbooks/``/``plays/``, and each directory's inventory subdirs.
+    """
+    playbook = PurePosixPath(playbook_path.replace("\\", "/"))
+    search_dirs = [playbook.parent]
+    if playbook.parent.name.lower() in ("playbooks", "plays"):
+        search_dirs.append(playbook.parent.parent)
+    for base in list(search_dirs):
+        for dirname in ("inventory", "inventories"):
+            search_dirs.append(base / dirname)
+    return search_dirs
+
+
+def _inventory_source_index(source_files: Mapping[str, bytes]) -> dict[str, tuple[str, ...]]:
+    """Index transported source files by parent directory.
+
+    Only paths whose basename matches a known inventory pattern are indexed,
+    so each playbook lookup touches a handful of candidates instead of the
+    whole project file mapping.
+
+    Args:
+        source_files: Project-relative path to raw file content.
+
+    Returns:
+        Mapping of normalized parent directory to sorted inventory paths.
+    """
+    indexed: dict[str, list[str]] = {}
+    for raw_path in source_files:
+        candidate = PurePosixPath(raw_path.replace("\\", "/"))
+        if candidate.name in _INVENTORY_PATTERNS:
+            indexed.setdefault(str(candidate.parent), []).append(raw_path)
+    return {directory: tuple(sorted(paths)) for directory, paths in indexed.items()}
+
+
+def _find_inventory_files_in_sources(
+    playbook_path: str,
+    source_files: Mapping[str, bytes],
+    inventory_index: Mapping[str, tuple[str, ...]] | None = None,
+) -> Iterator[tuple[str, str]]:
+    """Find inventory files among the source files transported with a scan.
+
+    Mirrors :func:`_find_inventory_files` for validator scans, where the
+    project tree is not the process working directory: graph nodes carry
+    project-relative paths and file contents arrive in the request.
+
+    Args:
+        playbook_path: Playbook path as stored on the graph node.
+        source_files: Project-relative path to raw file content.
+        inventory_index: Pre-built index from :func:`_inventory_source_index`
+            for this scan's files; rebuilt when omitted.
+
+    Yields:
+        tuple[str, str]: Discovered inventory path and decoded content.
+    """
+    search_dirs = {str(directory) for directory in _inventory_search_dirs(playbook_path)}
+    index = _inventory_source_index(source_files) if inventory_index is None else inventory_index
+    candidate_paths = sorted(path for directory in search_dirs for path in index.get(directory, ()))
+    for raw_path in candidate_paths:
+        yield raw_path, source_files[raw_path].decode("utf-8", errors="replace")
+
+
+def _read_disk_inventory_files(playbook_path: str) -> Iterator[tuple[str, str]]:
+    """Read inventory files next to a playbook from the local filesystem.
+
+    Args:
+        playbook_path: Path to a playbook file.
+
+    Yields:
+        tuple[str, str]: Discovered inventory path and decoded content.
+    """
+    for inv_file in _find_inventory_files(playbook_path):
+        try:
+            content = inv_file.read_text(encoding="utf-8", errors="replace")
+        except OSError as err:
+            logger.warning("Skipping unreadable inventory file %s: %s", inv_file, err)
+            continue
+        yield str(inv_file), content
 
 
 def _parse_ini_groups(content: str, file_path: str) -> Iterator[tuple[str, int]]:
@@ -228,15 +314,34 @@ class InventoryGroupHyphensGraphRule(GraphRule):
 
     # Per-scan state: directories already scanned (reset via reset_scan_state)
     _scanned_dirs: set[str] = field(default_factory=set, repr=False)
+    # Source files transported with the scan; None means no file transport.
+    _source_files: dict[str, bytes] | None = field(default=None, repr=False)
+    # Inventory-pattern paths grouped by parent directory, built once per scan.
+    _inventory_index: dict[str, tuple[str, ...]] | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
         """Initialize mutable state and validate rule metadata."""
         super().__post_init__()
         object.__setattr__(self, "_scanned_dirs", set())
+        object.__setattr__(self, "_source_files", None)
+        object.__setattr__(self, "_inventory_index", None)
 
     def reset_scan_state(self) -> None:
         """Clear directory deduplication state for a new scan pass."""
         self._scanned_dirs.clear()
+
+    def set_source_files(self, source_files: Mapping[str, bytes] | None) -> None:
+        """Keep the scan's source files for inventory discovery.
+
+        The inventory index is rebuilt lazily for the new snapshot, so each
+        scan pays for at most one pass over the transported paths.
+
+        Args:
+            source_files: Project-relative path to raw content, or None when
+                the scan carries no file transport.
+        """
+        object.__setattr__(self, "_source_files", None if source_files is None else dict(source_files))
+        object.__setattr__(self, "_inventory_index", None)
 
     def match(self, graph: ContentGraph, node_id: str) -> bool:
         """Match PLAYBOOK nodes to trigger inventory file scanning.
@@ -276,33 +381,38 @@ class InventoryGroupHyphensGraphRule(GraphRule):
 
         violations: list[YAMLValue] = []
 
-        for inv_file in _find_inventory_files(node.file_path):
-            try:
-                content = inv_file.read_text(encoding="utf-8", errors="replace")
-            except OSError:
-                logger.debug("Skipping unreadable inventory file: %s", inv_file)
-                continue
+        if self._source_files is not None and not os.path.isabs(node.file_path):
+            if self._inventory_index is None:
+                object.__setattr__(self, "_inventory_index", _inventory_source_index(self._source_files))
+            inventory_files = _find_inventory_files_in_sources(
+                node.file_path,
+                self._source_files,
+                self._inventory_index,
+            )
+        else:
+            inventory_files = _read_disk_inventory_files(node.file_path)
 
+        for inv_path, content in inventory_files:
             groups_with_hyphens: list[tuple[str, int]] = []
 
             # Detect format by extension or content
-            suffix = inv_file.suffix.lower()
+            suffix = PurePosixPath(inv_path).suffix.lower()
             if suffix in (".yml", ".yaml"):
-                groups_with_hyphens.extend(_parse_yaml_inventory(content, str(inv_file)))
+                groups_with_hyphens.extend(_parse_yaml_inventory(content, inv_path))
             elif suffix == ".ini" or _looks_like_ini(content):
                 seen_ini: set[str] = set()
-                for group_name, line in _parse_ini_groups(content, str(inv_file)):
+                for group_name, line in _parse_ini_groups(content, inv_path):
                     if "-" in group_name and group_name not in seen_ini:
                         seen_ini.add(group_name)
                         groups_with_hyphens.append((group_name, line))
             elif suffix == "" and _looks_like_yaml(content):
                 # Extensionless inventory files (e.g., "inventory", "hosts")
-                groups_with_hyphens.extend(_parse_yaml_inventory(content, str(inv_file)))
+                groups_with_hyphens.extend(_parse_yaml_inventory(content, inv_path))
 
             for group_name, line in groups_with_hyphens:
                 violations.append(
                     {
-                        "file": str(inv_file),
+                        "file": inv_path,
                         "line": line,
                         "group_name": group_name,
                         "suggested": group_name.replace("-", "_"),
