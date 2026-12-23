@@ -104,7 +104,7 @@ collection_info_dir_re = re.compile(r"^[a-z0-9_]+\.[a-z0-9_]+-[0-9]+\.[0-9]+\.[0
 
 string_module_options_re = re.compile(r"^(?:[^ ]* ?)([a-z0-9_]+=(?:[^ ]*{{ [^*]+ }}[^ ]*|[^ ])+\s?)")
 
-string_module_option_parts_re = re.compile(r"([a-z0-9_]+=(?:[^ ]*{{ [^*]+ }}[^ ]*|[^ ])+\s?)")
+module_option_token_re = re.compile(r"^[a-z0-9_]+=")
 
 loop_task_option_names = [
     "loop",
@@ -1832,6 +1832,75 @@ def _load_block_children(
         task.options[section] = child_tasks  # type: ignore[assignment]
 
 
+def _split_module_option_parts(text: str) -> list[str]:
+    """Split string-form module arguments on unquoted whitespace.
+
+    Ansible's ``parse_kv`` splits on whitespace outside quotes and Jinja
+    blocks, so a quoted value may contain spaces. Each returned part keeps
+    its trailing whitespace and may be a bare word instead of a
+    ``key=value`` pair; callers decide which parts are options. Jinja spans
+    end only at a closing delimiter outside nested mapping braces, so a
+    value such as ``{{ {'a': {}} | combine({'b': play_hosts}) }}`` stays
+    whole.
+
+    Args:
+        text: String-form module arguments.
+
+    Returns:
+        Whitespace-separated parts, with quoted and Jinja spans kept whole.
+    """
+    parts: list[str] = []
+    current: list[str] = []
+    quote: str | None = None
+    jinja_depth = 0
+    brace_depth = 0
+    index = 0
+    while index < len(text):
+        char = text[index]
+        pair = text[index : index + 2]
+        if quote is not None:
+            current.append(char)
+            if char == "\\" and index + 1 < len(text):
+                current.append(text[index + 1])
+                index += 2
+                continue
+            if char == quote:
+                quote = None
+            index += 1
+            continue
+        if pair in {"{{", "{%"}:
+            jinja_depth += 1
+            current.extend(pair)
+            index += 2
+            continue
+        if jinja_depth and brace_depth == 0 and pair in {"}}", "%}"}:
+            jinja_depth -= 1
+            current.extend(pair)
+            index += 2
+            continue
+        if jinja_depth:
+            if char == "{":
+                brace_depth += 1
+            elif char == "}" and brace_depth > 0:
+                brace_depth -= 1
+        if char in {"'", '"'}:
+            quote = char
+            current.append(char)
+            index += 1
+            continue
+        current.append(char)
+        if char.isspace() and jinja_depth == 0:
+            part = "".join(current)
+            if part.strip():
+                parts.append(part)
+            current = []
+        index += 1
+    part = "".join(current)
+    if part.strip():
+        parts.append(part)
+    return parts
+
+
 def load_task(
     path: str,
     index: int,
@@ -1949,17 +2018,34 @@ def load_task(
             "include",
         ]:
             unknown_key = "file"
-        matched_options = string_module_option_parts_re.findall(module_options)
+        tokens = _split_module_option_parts(module_options)
+        option_flags = [bool(module_option_token_re.match(token.strip())) for token in tokens]
+        matched_options = [token for token, is_option in zip(tokens, option_flags, strict=True) if is_option]
         if len(matched_options) == 0:
             new_module_options[unknown_key] = module_options
         else:
-            unknown_key_val = module_options.split(matched_options[0])[0]
+            first_match = option_flags.index(True)
+            unknown_key_val = "".join(tokens[:first_match]).strip()
             if unknown_key_val != "":
-                new_module_options[unknown_key] = unknown_key_val.strip()
+                new_module_options[unknown_key] = unknown_key_val
             for p in matched_options:
-                key = p.split("=")[0]
-                val = "=".join(p.split("=")[1:]).rstrip()
+                key, _, val = p.strip().partition("=")
+                val = val.rstrip()
+                # Ansible's parse_kv unquotes matching outer quotes on
+                # string-form ``k=v`` values; mapping-form values keep theirs.
+                if len(val) >= 2 and val[0] == val[-1] and val[0] in {"'", '"'}:
+                    val = val[1:-1]
                 new_module_options[key] = val
+            # Bare text after or between ``k=v`` options is the module's
+            # free-form argument list (e.g. command operands). Keep it so
+            # rules scanning module options still see templates in it.
+            raw_params = "".join(
+                token
+                for token, is_option in zip(tokens[first_match:], option_flags[first_match:], strict=True)
+                if not is_option
+            ).strip()
+            if raw_params:
+                new_module_options["_raw_params"] = raw_params
         module_options = cast(YAMLDict, new_module_options)
     executable = module_name
     executable_type = ExecutableType.MODULE_TYPE
