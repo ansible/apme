@@ -94,6 +94,26 @@ def _make_graph_with_role() -> ContentGraph:
     return g
 
 
+def _add_play_child(
+    g: ContentGraph,
+    play_id: str,
+    child_id: str,
+    position: int,
+    section: str,
+) -> None:
+    """Add a play CONTAINS edge annotated with its play section.
+
+    Args:
+        g: Graph to extend.
+        play_id: Play node ID.
+        child_id: Child node ID.
+        position: Sibling position.
+        section: Play section name (``pre_tasks``, ``tasks``, ``handlers``, ...).
+    """
+    key = g.add_edge(play_id, child_id, EdgeType.CONTAINS, position=position)
+    g.g[play_id][child_id][key]["play_section"] = section
+
+
 def _make_graph_with_data_flow() -> ContentGraph:
     """Graph with register + set_fact data flow.
 
@@ -506,6 +526,187 @@ class TestPrecedingRuntimeDefinitions:
             play_scope=g.play_scoped_node_ids(play.node_id),
         )
         assert [prov.defining_node_id for prov in result["shared_name"]] == [shared.node_id]
+
+    def test_pre_tasks_notified_handler_precedes_tasks(self) -> None:
+        """A handler notified in pre_tasks flushes before the tasks section."""
+        g = ContentGraph()
+        play = ContentNode(
+            identity=NodeIdentity(path="play", node_type=NodeType.PLAY),
+            file_path="site.yml",
+        )
+        notifier = ContentNode(
+            identity=NodeIdentity(path="play/pre_tasks[0]", node_type=NodeType.TASK),
+            file_path="site.yml",
+            line_start=3,
+            notify=["restart service"],
+        )
+        later = ContentNode(
+            identity=NodeIdentity(path="play/tasks[0]", node_type=NodeType.TASK),
+            file_path="site.yml",
+            line_start=8,
+            module="ansible.builtin.set_fact",
+            set_facts={"shared_name": "task"},
+        )
+        handler = ContentNode(
+            identity=NodeIdentity(path="play/handlers[0]", node_type=NodeType.HANDLER),
+            file_path="site.yml",
+            line_start=20,
+            name="restart service",
+            module="ansible.builtin.set_fact",
+            set_facts={"shared_name": "handler"},
+        )
+        for node in (play, notifier, later, handler):
+            g.add_node(node)
+        _add_play_child(g, play.node_id, notifier.node_id, 0, "pre_tasks")
+        _add_play_child(g, play.node_id, later.node_id, 1, "tasks")
+        _add_play_child(g, play.node_id, handler.node_id, 2, "handlers")
+        g.add_edge(notifier.node_id, handler.node_id, EdgeType.NOTIFY)
+
+        resolver = VariableProvenanceResolver(g)
+        scope = g.play_scoped_node_ids(play.node_id)
+        result = resolver.preceding_runtime_definitions(
+            later.node_id,
+            ["shared_name"],
+            play_context_id=play.node_id,
+            play_scope=scope,
+        )
+        assert [prov.defining_node_id for prov in result["shared_name"]] == [handler.node_id]
+        assert (
+            resolver.preceding_runtime_definitions(
+                handler.node_id,
+                ["shared_name"],
+                play_context_id=play.node_id,
+                play_scope=scope,
+            )
+            == {}
+        )
+
+    def test_tasks_notified_role_handler_follows_tasks(self) -> None:
+        """A role handler notified from tasks runs after the tasks section."""
+        g = ContentGraph()
+        play = ContentNode(
+            identity=NodeIdentity(path="play", node_type=NodeType.PLAY),
+            file_path="site.yml",
+        )
+        role = ContentNode(
+            identity=NodeIdentity(path="roles/web", node_type=NodeType.ROLE),
+            file_path="roles/web",
+        )
+        handler = ContentNode(
+            identity=NodeIdentity(path="roles/web/handlers[0]", node_type=NodeType.HANDLER),
+            file_path="roles/web/handlers/main.yml",
+            line_start=2,
+            name="restart service",
+            module="ansible.builtin.set_fact",
+            set_facts={"shared_name": "handler"},
+        )
+        notifier = ContentNode(
+            identity=NodeIdentity(path="play/tasks[0]", node_type=NodeType.TASK),
+            file_path="site.yml",
+            line_start=6,
+            notify=["restart service"],
+        )
+        later = ContentNode(
+            identity=NodeIdentity(path="play/tasks[1]", node_type=NodeType.TASK),
+            file_path="site.yml",
+            line_start=12,
+            module="ansible.builtin.set_fact",
+            set_facts={"shared_name": "task"},
+        )
+        for node in (play, role, handler, notifier, later):
+            g.add_node(node)
+        g.add_edge(play.node_id, role.node_id, EdgeType.DEPENDENCY, position=0)
+        g.add_edge(role.node_id, handler.node_id, EdgeType.CONTAINS, position=0)
+        _add_play_child(g, play.node_id, notifier.node_id, 1, "tasks")
+        _add_play_child(g, play.node_id, later.node_id, 2, "tasks")
+        g.add_edge(notifier.node_id, handler.node_id, EdgeType.NOTIFY)
+
+        resolver = VariableProvenanceResolver(g)
+        scope = g.play_scoped_node_ids(play.node_id)
+        assert (
+            resolver.preceding_runtime_definitions(
+                later.node_id,
+                ["shared_name"],
+                play_context_id=play.node_id,
+                play_scope=scope,
+            )
+            == {}
+        )
+        result = resolver.preceding_runtime_definitions(
+            handler.node_id,
+            ["shared_name"],
+            play_context_id=play.node_id,
+            play_scope=scope,
+        )
+        assert [prov.defining_node_id for prov in result["shared_name"]] == [later.node_id]
+
+    def test_explicit_flush_handlers_moves_handler_before_later_tasks(self) -> None:
+        """An explicit meta: flush_handlers flushes before later tasks."""
+        g = ContentGraph()
+        play = ContentNode(
+            identity=NodeIdentity(path="play", node_type=NodeType.PLAY),
+            file_path="site.yml",
+        )
+        notifier = ContentNode(
+            identity=NodeIdentity(path="play/tasks[0]", node_type=NodeType.TASK),
+            file_path="site.yml",
+            line_start=3,
+            notify=["restart service"],
+        )
+        between = ContentNode(
+            identity=NodeIdentity(path="play/tasks[1]", node_type=NodeType.TASK),
+            file_path="site.yml",
+            line_start=5,
+            module="ansible.builtin.set_fact",
+            set_facts={"shared_name": "between"},
+        )
+        flush = ContentNode(
+            identity=NodeIdentity(path="play/tasks[2]", node_type=NodeType.TASK),
+            file_path="site.yml",
+            line_start=7,
+            module="ansible.builtin.meta",
+            module_options={"_raw_params": "flush_handlers"},
+        )
+        later = ContentNode(
+            identity=NodeIdentity(path="play/tasks[3]", node_type=NodeType.TASK),
+            file_path="site.yml",
+            line_start=9,
+            module="ansible.builtin.set_fact",
+            set_facts={"shared_name": "later"},
+        )
+        handler = ContentNode(
+            identity=NodeIdentity(path="play/handlers[0]", node_type=NodeType.HANDLER),
+            file_path="site.yml",
+            line_start=20,
+            name="restart service",
+            module="ansible.builtin.set_fact",
+            set_facts={"shared_name": "handler"},
+        )
+        for node in (play, notifier, between, flush, later, handler):
+            g.add_node(node)
+        for position, task_id in enumerate((notifier, between, flush, later)):
+            _add_play_child(g, play.node_id, task_id.node_id, position, "tasks")
+        _add_play_child(g, play.node_id, handler.node_id, 4, "handlers")
+        g.add_edge(notifier.node_id, handler.node_id, EdgeType.NOTIFY)
+
+        resolver = VariableProvenanceResolver(g)
+        scope = g.play_scoped_node_ids(play.node_id)
+        assert (
+            resolver.preceding_runtime_definitions(
+                between.node_id,
+                ["shared_name"],
+                play_context_id=play.node_id,
+                play_scope=scope,
+            )
+            == {}
+        )
+        result = resolver.preceding_runtime_definitions(
+            later.node_id,
+            ["shared_name"],
+            play_context_id=play.node_id,
+            play_scope=scope,
+        )
+        assert handler.node_id in [prov.defining_node_id for prov in result["shared_name"]]
 
     def test_tasks_between_repeated_includes_run_once_in_order(self) -> None:
         """Play tasks between two includes of one file do not precede each other."""
@@ -1182,6 +1383,40 @@ class TestPrecedingRuntimeDefinitions:
             )
             == {}
         )
+
+    def test_dependency_invocation_wins_over_later_play_entry(self) -> None:
+        """The invocation Ansible runs is the dependency, not the later play entry.
+
+        With ``roles: [web, common]`` and ``web`` depending on ``common``,
+        Ansible runs ``common`` once as ``web``'s dependency. The play-level
+        ``common`` entry is the duplicate that does not execute, so the
+        execution order must keep ``web -> common``.
+        """
+        g = ContentGraph()
+        play = ContentNode(
+            identity=NodeIdentity(path="play", node_type=NodeType.PLAY),
+            file_path="site.yml",
+        )
+        web = ContentNode(
+            identity=NodeIdentity(path="roles/web", node_type=NodeType.ROLE),
+            file_path="roles/web",
+        )
+        common = ContentNode(
+            identity=NodeIdentity(path="roles/common", node_type=NodeType.ROLE),
+            file_path="roles/common",
+        )
+        for node in (play, web, common):
+            g.add_node(node)
+        g.add_edge(play.node_id, web.node_id, EdgeType.DEPENDENCY, position=0)
+        g.add_edge(play.node_id, common.node_id, EdgeType.DEPENDENCY, position=1)
+        g.add_edge(web.node_id, common.node_id, EdgeType.DEPENDENCY, position=0)
+
+        resolver = VariableProvenanceResolver(g)
+        scope = g.play_scoped_node_ids(play.node_id)
+        scoped = resolver._execution_order_index().scoped(scope)
+
+        assert common.node_id in scoped._children.get(web.node_id, [])
+        assert common.node_id not in scoped._children.get(play.node_id, [])
 
 
 # ---------------------------------------------------------------------------

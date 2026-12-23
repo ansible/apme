@@ -524,7 +524,8 @@ class GraphBuilder:
                     task_obj = cast("Task", resolved) if resolved else None
                 if task_obj is not None:
                     task_nid = self._build_task(task_obj, nid, file_path, play_index, position, scope)
-                    self._graph.add_edge(nid, task_nid, EdgeType.CONTAINS, position=position)
+                    key = self._graph.add_edge(nid, task_nid, EdgeType.CONTAINS, position=position)
+                    self._graph.g[nid][task_nid][key]["play_section"] = task_list_attr
                     position += 1
 
         # Ansible executes pre_tasks before static roles, then regular tasks
@@ -556,7 +557,8 @@ class GraphBuilder:
                 handler_obj = cast("Task", resolved) if resolved else None
             if handler_obj is not None:
                 h_nid = self._build_handler(handler_obj, nid, file_path, play_index, h_idx, scope)
-                self._graph.add_edge(nid, h_nid, EdgeType.CONTAINS, position=position)
+                key = self._graph.add_edge(nid, h_nid, EdgeType.CONTAINS, position=position)
+                self._graph.g[nid][h_nid][key]["play_section"] = "handlers"
                 position += 1
 
     # -- Task ---------------------------------------------------------------

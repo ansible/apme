@@ -125,6 +125,26 @@ class _Expansion:
     counts: dict[str, int]
 
 
+@dataclass(frozen=True)
+class _HandlerOrdering:
+    """Graph facts used to place notified handlers at their flush points.
+
+    Attributes:
+        handler_ids: Handler node IDs in the graph.
+        play_ids: Play node IDs in the graph.
+        play_sections: Play child edges mapped to their play section
+            (``pre_tasks``, ``roles``, ``tasks``, ``post_tasks``, ``handlers``).
+        notify_sources: Handler ID to the node IDs that notify it.
+        flush_task_ids: Task IDs whose command is ``meta: flush_handlers``.
+    """
+
+    handler_ids: frozenset[str]
+    play_ids: frozenset[str]
+    play_sections: dict[tuple[str, str], str]
+    notify_sources: dict[str, list[str]]
+    flush_task_ids: frozenset[str]
+
+
 class _ScopeReachability:
     """Execution-order facts for one play scope.
 
@@ -142,6 +162,7 @@ class _ScopeReachability:
         positional_children: dict[str, list[tuple[int, str]]],
         include_edges: list[tuple[str, str]],
         static_role_edges: list[tuple[str, str, dict[str, object] | None, bool]],
+        handler_ordering: _HandlerOrdering | None = None,
     ) -> None:
         """Build the scope facts.
 
@@ -152,6 +173,8 @@ class _ScopeReachability:
             include_edges: Include/import and static role parent-to-target edges.
             static_role_edges: Static role invocation edges as
                 ``(source, target, options, allows_duplicates)``.
+            handler_ordering: Optional graph facts used to order handlers at
+                the flush that runs them instead of their builder position.
         """
         self._universe = universe
         self._children = {
@@ -161,16 +184,24 @@ class _ScopeReachability:
         }
         # Ansible runs a static role once per play even when several parents
         # depend on it, unless duplicates are allowed. Keep the first
-        # invocation in execution order and drop the later identical ones so
-        # the role has one position in this play's expansion and cannot form
-        # a cycle with the roles that depend on it.
-        preorder_rank = {node_id: rank for rank, node_id in enumerate(self._preorder(self._children))}
+        # invocation Ansible reaches and drop the later identical ones so the
+        # role has one position in this play's expansion and cannot form a
+        # cycle with the roles that depend on it. Invocations are ordered by
+        # the point their edge is reached in the inlined traversal, not by the
+        # invoking parent's preorder rank: a role's dependency is considered
+        # inside that role's expansion, before the play continues with the
+        # next entry, so web -> common is kept ahead of a later play -> common.
+        invocation_rank = self._edge_ranks(self._children)
         seen_invocations: dict[str, list[dict[str, object] | None]] = {}
         kept_static: set[tuple[str, str]] = set()
         dropped_static: set[tuple[str, str]] = set()
         for source_id, target_id, options, allows_duplicates in sorted(
             static_role_edges,
-            key=lambda edge: (preorder_rank.get(edge[0], len(preorder_rank)), edge[0], edge[1]),
+            key=lambda edge: (
+                invocation_rank.get((edge[0], edge[1]), len(invocation_rank)),
+                edge[0],
+                edge[1],
+            ),
         ):
             if source_id not in universe or target_id not in universe:
                 continue
@@ -232,6 +263,7 @@ class _ScopeReachability:
         self._repeated = repeated
         self._first_parent: dict[str, str] = {}
         self._position_rank = self._first_occurrence_ranks()
+        self._handler_keys = self._handler_flush_keys(handler_ordering) if handler_ordering is not None else None
         # Repeated includes run a node several times. Tracking every
         # occurrence lets ordering use the last run before a consumer instead
         # of the first run in the play. When the expansion is too large to
@@ -279,6 +311,36 @@ class _ScopeReachability:
             order.append(node_id)
         return order
 
+    def _edge_ranks(self, children: dict[str, list[str]]) -> dict[tuple[str, str], int]:
+        """Return the inlined-traversal rank of each positional edge.
+
+        The rank is the order in which the traversal reaches the edge, which
+        matches the order Ansible considers invocations: a role's dependencies
+        are considered inside that role's expansion, before the play continues
+        with its next entry.
+
+        Args:
+            children: Positional parent-to-ordered-children map.
+
+        Returns:
+            Map from ``(parent, child)`` edge to its first traversal rank.
+        """
+        has_parent = {child_id for child_ids in children.values() for child_id in child_ids}
+        ranks: dict[tuple[str, str], int] = {}
+        visited: set[str] = set()
+        for root_id in sorted(self._universe - has_parent):
+            stack: list[tuple[str, str | None]] = [(root_id, None)]
+            while stack:
+                node_id, parent_id = stack.pop()
+                if parent_id is not None:
+                    ranks.setdefault((parent_id, node_id), len(ranks))
+                if node_id in visited:
+                    continue
+                visited.add(node_id)
+                for child_id in reversed(children.get(node_id, ())):
+                    stack.append((child_id, node_id))
+        return ranks
+
     def _first_occurrence_ranks(self) -> dict[str, int]:
         """Return first-occurrence preorder ranks inside this scope.
 
@@ -309,6 +371,150 @@ class _ScopeReachability:
         for node_id in sorted(self._universe - visited):
             ranks[node_id] = len(ranks)
         return ranks
+
+    def _handler_flush_keys(self, ordering: _HandlerOrdering) -> dict[str, tuple[float, int]] | None:
+        """Return flush-point keys for notified handlers in this scope.
+
+        Ansible runs handlers at section boundaries rather than where the
+        builder declares them: after pre_tasks, after roles and tasks, and
+        after post_tasks, or at an earlier explicit ``meta: flush_handlers``.
+        The key gives each handler its position at the first such flush, so a
+        handler notified in pre_tasks precedes the tasks section and a role
+        handler notified in tasks follows it.
+
+        Args:
+            ordering: Graph facts describing sections, handlers, and
+                notification edges.
+
+        Returns:
+            Map from handler ID to its flush key, or ``None`` when this scope
+            has no single enclosing play or no handler.
+        """
+        handler_ids = ordering.handler_ids & self._universe
+        play_ids = ordering.play_ids & self._universe
+        if not handler_ids or len(play_ids) != 1:
+            return None
+        play_id = next(iter(play_ids))
+        ranks = self._position_rank
+        parent_of: dict[str, list[str]] = {}
+        for parent_id, child_ids in self._children.items():
+            for child_id in child_ids:
+                parent_of.setdefault(child_id, []).append(parent_id)
+
+        def top_level_child(node_id: str) -> str | None:
+            frontier = [node_id]
+            seen: set[str] = set()
+            while frontier:
+                current_id = frontier.pop()
+                if current_id in seen or current_id == play_id:
+                    continue
+                seen.add(current_id)
+                if play_id in parent_of.get(current_id, ()):
+                    return current_id
+                frontier.extend(parent_of.get(current_id, ()))
+            return None
+
+        def section_of(node_id: str) -> str | None:
+            child_id = top_level_child(node_id)
+            if child_id is None:
+                return None
+            return ordering.play_sections.get((play_id, child_id))
+
+        ordered_sections = [
+            (ordering.play_sections[(play_id, child_id)], child_id)
+            for child_id in self._children.get(play_id, [])
+            if (play_id, child_id) in ordering.play_sections
+        ]
+
+        def boundary(after_sections: frozenset[str]) -> float:
+            for section, child_id in ordered_sections:
+                if section not in after_sections:
+                    return float(ranks.get(child_id, len(ranks)))
+            return float(len(ranks)) + 1.0
+
+        pre_boundary = boundary(frozenset({"pre_tasks"}))
+        main_boundary = boundary(frozenset({"pre_tasks", "roles", "tasks"}))
+        post_boundary = boundary(frozenset({"pre_tasks", "roles", "tasks", "post_tasks"}))
+
+        def flush_for_source(source_id: str) -> float | None:
+            section = section_of(source_id)
+            if section == "pre_tasks":
+                implicit = pre_boundary - 0.25
+            elif section in {"roles", "tasks"}:
+                implicit = main_boundary - 0.25
+            elif section == "post_tasks":
+                implicit = post_boundary - 0.25
+            else:
+                return None
+            source_rank = ranks.get(source_id, len(ranks))
+            explicit: float | None = None
+            for flush_id in ordering.flush_task_ids & self._universe:
+                if section_of(flush_id) != section:
+                    continue
+                flush_rank = ranks.get(flush_id, len(ranks))
+                if flush_rank <= source_rank:
+                    continue
+                candidate = float(flush_rank) + 0.25
+                if explicit is None or candidate < explicit:
+                    explicit = candidate
+            return explicit if explicit is not None and explicit < implicit else implicit
+
+        anchors: dict[str, float] = {}
+        for _ in range(len(handler_ids) + 1):
+            changed = False
+            for handler_id in sorted(handler_ids, key=lambda item: (ranks.get(item, len(ranks)), item)):
+                if handler_id in anchors:
+                    continue
+                best: float | None = None
+                for source_id in ordering.notify_sources.get(handler_id, []):
+                    if source_id not in self._universe:
+                        continue
+                    candidate = anchors.get(source_id) if source_id in handler_ids else flush_for_source(source_id)
+                    if candidate is not None and (best is None or candidate < best):
+                        best = candidate
+                if best is not None:
+                    anchors[handler_id] = best
+                    changed = True
+            if not changed:
+                break
+
+        groups: dict[float, list[str]] = {}
+        for handler_id, anchor in anchors.items():
+            groups.setdefault(anchor, []).append(handler_id)
+        keys: dict[str, tuple[float, int]] = {}
+        for anchor, members in groups.items():
+            for index, handler_id in enumerate(self._order_handler_group(members, ordering)):
+                keys[handler_id] = (anchor, index)
+        return keys
+
+    def _order_handler_group(self, members: list[str], ordering: _HandlerOrdering) -> list[str]:
+        """Order handlers that run at one flush, keeping notifier order.
+
+        Args:
+            members: Handler IDs flushed together.
+            ordering: Graph facts describing notification edges.
+
+        Returns:
+            Handler IDs with notifiers before the handlers they notify.
+        """
+        member_set = set(members)
+        remaining = sorted(members, key=lambda item: (self._position_rank.get(item, len(self._position_rank)), item))
+        ordered: list[str] = []
+        placed: set[str] = set()
+        while remaining:
+            ready = [
+                handler_id
+                for handler_id in remaining
+                if all(
+                    source_id in placed or source_id not in member_set
+                    for source_id in ordering.notify_sources.get(handler_id, ())
+                )
+            ]
+            next_id = ready[0] if ready else remaining[0]
+            ordered.append(next_id)
+            placed.add(next_id)
+            remaining.remove(next_id)
+        return ordered
 
     def _expansion_counts(self) -> _Expansion | None:
         """Count how often each node runs in the full inlined expansion.
@@ -603,6 +809,39 @@ class _ScopeReachability:
             target_id, len(self._position_rank)
         )
 
+    def execution_key(self, node_id: str) -> tuple[float, int]:
+        """Return a comparable execution position for a node.
+
+        Args:
+            node_id: Node to place.
+
+        Returns:
+            Flush key for a notified handler, otherwise the node's
+            first-occurrence rank. Larger values run later.
+        """
+        if self._handler_keys is not None:
+            handler_key = self._handler_keys.get(node_id)
+            if handler_key is not None:
+                return handler_key
+        return (float(self._position_rank.get(node_id, len(self._position_rank))), 0)
+
+    def handler_precedes(self, source_id: str, target_id: str) -> bool | None:
+        """Order two nodes when a handler's flush point decides it.
+
+        Args:
+            source_id: Candidate earlier node.
+            target_id: Candidate later node.
+
+        Returns:
+            ``True`` or ``False`` when either node is a notified handler, or
+            ``None`` when normal execution-graph ordering applies.
+        """
+        if self._handler_keys is None:
+            return None
+        if source_id not in self._handler_keys and target_id not in self._handler_keys:
+            return None
+        return self.execution_key(source_id) < self.execution_key(target_id)
+
 
 class _ExecutionOrderIndex:
     """Shared execution-order ranks and per-scope reachability for one graph.
@@ -617,7 +856,9 @@ class _ExecutionOrderIndex:
         Args:
             graph: Graph whose execution order is indexed.
         """
-        self._successors = graph.execution_successors()
+        self._successors = {
+            source_id: set(target_ids) for source_id, target_ids in graph.execution_successors().items()
+        }
         self._universe = set(graph.g.nodes)
         self._reachability: dict[frozenset[str] | None, _ScopeReachability] = {}
         self._scope_key_memo: tuple[set[str], frozenset[str]] | None = None
@@ -625,10 +866,19 @@ class _ExecutionOrderIndex:
         include_edges: list[tuple[str, str]] = []
         static_role_edges: list[tuple[str, str, dict[str, object] | None, bool]] = []
         static_role_options: dict[tuple[str, str], list[object]] = {}
+        play_sections: dict[tuple[str, str], str] = {}
+        notify_sources: dict[str, list[str]] = {}
         for source_id, target_id, data in graph.g.edges(data=True):
             edge_type = data.get("edge_type", "")
+            if edge_type in (EdgeType.NOTIFY.value, EdgeType.LISTEN.value):
+                notify_sources.setdefault(target_id, []).append(source_id)
             if not graph.is_positional_edge(source_id, target_id, edge_type):
                 continue
+            section = data.get("play_section")
+            if isinstance(section, str):
+                play_sections[(source_id, target_id)] = section
+            elif edge_type == EdgeType.DEPENDENCY.value:
+                play_sections.setdefault((source_id, target_id), "roles")
             position = int(data.get("position") or 0)
             if edge_type == EdgeType.DEPENDENCY.value:
                 # A positional DEPENDENCY edge is a static role invocation
@@ -655,6 +905,34 @@ class _ExecutionOrderIndex:
         self._positional_children = positional_children
         self._include_edges = include_edges
         self._static_role_edges = static_role_edges
+        self._handler_ordering = _HandlerOrdering(
+            handler_ids=frozenset(node.node_id for node in graph.nodes() if node.node_type == NodeType.HANDLER),
+            play_ids=frozenset(node.node_id for node in graph.nodes() if node.node_type == NodeType.PLAY),
+            play_sections=play_sections,
+            notify_sources=notify_sources,
+            flush_task_ids=frozenset(
+                node.node_id
+                for node in graph.nodes()
+                if node.node_type in {NodeType.TASK, NodeType.HANDLER} and self._is_flush_handlers(node)
+            ),
+        )
+
+    @staticmethod
+    def _is_flush_handlers(node: ContentNode) -> bool:
+        """Return whether a node runs ``meta: flush_handlers``.
+
+        Args:
+            node: Candidate task or handler node.
+
+        Returns:
+            True when the node's module command flushes handlers.
+        """
+        module = (node.module or "").rsplit(".", maxsplit=1)[-1]
+        if module != "meta":
+            return False
+        options = node.module_options or {}
+        command = options.get("free_form") or options.get("_raw_params") or options.get("_raw") or options.get("cmd")
+        return isinstance(command, str) and command.strip() == "flush_handlers"
 
     def _scope_key(self, scope: set[str] | None) -> frozenset[str] | None:
         """Return the cache key for a play scope.
@@ -698,6 +976,7 @@ class _ExecutionOrderIndex:
                 self._positional_children,
                 self._include_edges,
                 self._static_role_edges,
+                self._handler_ordering,
             )
             self._reachability[key] = cached
         return cached
@@ -1879,6 +2158,10 @@ class VariableProvenanceResolver:
             # Only a node that executes more than once (a repeated include)
             # can precede itself.
             return scoped.executes_before_itself(node_id)
+        handler_order = scoped.handler_precedes(source_id, node_id)
+        if handler_order is not None:
+            # A handler runs at its flush, not where the builder placed it.
+            return handler_order
         if (
             not scoped.is_repeated(source_id)
             and not scoped.is_repeated(node_id)
