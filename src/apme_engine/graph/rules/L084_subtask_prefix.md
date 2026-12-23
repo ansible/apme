@@ -7,7 +7,7 @@ scope: task
 
 ## Sub-task prefix (L084)
 
-Task names in included sub-task files should use the filename (without extension) as a prefix separator so logs show the origin (e.g. `install | Install package` for tasks in `install.yml`).
+Task names in included sub-task files should use the filename (without extension) as a prefix separator so logs show the origin (e.g. `install | Install package` for tasks in `install.yml`). This applies to role task files (other than `main.yml`) and to standalone task files pulled in with `include_tasks` / `import_tasks`.
 
 ### Example: violation
 

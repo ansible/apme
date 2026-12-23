@@ -131,6 +131,10 @@ class GraphBuilder:
 
         self._build_from_loaded(root_loaded, NodeScope.OWNED)
         self._build_from_loaded(ext_loaded, NodeScope.REFERENCED)
+        # Root plays are built before external role nodes exist, so a play can
+        # record a role as unresolved that an external definition later
+        # provides.  Reconcile against the completed role graph.
+        self._reconcile_unresolved_role_refs()
 
         for parent_id, options, position in self._pending_role_dependencies:
             name = options.get("role", options.get("name", ""))
@@ -475,6 +479,7 @@ class GraphBuilder:
         if file_content and line_start > 0:
             node.yaml_lines = _extract_play_header(file_content, line_start, line_end, self._graph, nid)
             node.indent_depth = detect_indent(node.yaml_lines)
+        node.unresolved_role_refs = self._collect_unresolved_role_refs(play, file_content, line_start, line_end)
 
         return nid
 
@@ -1131,6 +1136,68 @@ class GraphBuilder:
         name = getattr(rip, "name", "") or ""
         return self._resolve_role_nid_by_name(name)
 
+    def _collect_unresolved_role_refs(
+        self,
+        play: Play,
+        file_content: str,
+        play_line_start: int,
+        play_line_end: int,
+    ) -> list[YAMLDict]:
+        """Record role references in ``play.roles`` that resolve to no role node.
+
+        Args:
+            play: Parsed play whose ``roles`` list is inspected.
+            file_content: Full playbook file text (used for source lookup).
+            play_line_start: 1-based first line of the play (0 when unknown).
+            play_line_end: 1-based last line of the play (0 when unknown).
+
+        Returns:
+            One mapping per unresolved reference with ``name``, ``line``,
+            ``role_index``, and the entry ``yaml`` when it can be located.
+        """
+        from .models import RoleInPlay
+
+        entry_spans, roles_line = _role_entry_spans(file_content, play_line_start, play_line_end)
+        file_lines = file_content.splitlines() if file_content else []
+        refs: list[YAMLDict] = []
+        for rip_or_key in getattr(play, "roles", []) or []:
+            if not isinstance(rip_or_key, RoleInPlay):
+                continue
+            if self._resolve_role_nid(rip_or_key) is not None:
+                continue
+            name = getattr(rip_or_key, "name", "") or ""
+            role_index = getattr(rip_or_key, "role_index", -1)
+            span = entry_spans.get(role_index)
+            if span is not None:
+                line, end_line = span
+            else:
+                line = roles_line or play_line_start
+                end_line = line
+            ref: YAMLDict = {"name": name, "line": line, "role_index": role_index}
+            if 0 < line <= len(file_lines):
+                ref["yaml"] = "\n".join(file_lines[line - 1 : end_line])
+            refs.append(ref)
+        return refs
+
+    def _reconcile_unresolved_role_refs(self) -> None:
+        """Drop play-level role references resolved by external definitions.
+
+        Playbooks are built before referenced role nodes in ``build()``, so
+        collection can see a role as missing that is supplied later through
+        ``ext_definitions``.  Re-check each recorded reference against the
+        completed role graph and keep only the genuinely missing ones.
+        """
+        for node in self._graph.nodes(NodeType.PLAY):
+            if not node.unresolved_role_refs:
+                continue
+            remaining: list[YAMLDict] = []
+            for ref in node.unresolved_role_refs:
+                name = ref.get("name", "")
+                if isinstance(name, str) and self._resolve_role_nid_by_name(name) is not None:
+                    continue
+                remaining.append(ref)
+            node.unresolved_role_refs = remaining
+
     def _resolve_role_nid_by_name(self, name: str) -> str | None:
         """Resolve a role name to an existing role node ID.
 
@@ -1408,6 +1475,99 @@ def _find_play_lines(file_content: str, play_index: int) -> tuple[int, int]:
     start = play_starts[play_index]
     end = play_starts[play_index + 1] - 1 if play_index + 1 < len(play_starts) else len(lines)
     return start, end
+
+
+_PLAY_ROLES_KEY = re.compile(r"^(?P<marker>-\s+)?roles:(?P<value>.*)$")
+
+
+def _role_entry_spans(
+    file_content: str,
+    play_line_start: int,
+    play_line_end: int,
+) -> tuple[dict[int, tuple[int, int]], int]:
+    """Map play ``roles`` entry indexes to their 1-based source line spans.
+
+    Block-style entries get their own ``(start, end)`` span, including when
+    the ``-`` items share the indent of the ``roles:`` key (unindented
+    sequence style) and when the ``roles:`` key follows the play list marker
+    (``- roles:``).  Flow-style declarations (``roles: [foo, bar]``) have no
+    per-entry lines, so the mapping is empty and callers attribute every
+    entry to the ``roles:`` line returned separately.
+
+    Args:
+        file_content: Full playbook file text.
+        play_line_start: 1-based first line of the play (0 when unknown).
+        play_line_end: 1-based last line of the play (0 when unknown).
+
+    Returns:
+        Tuple of entry index to ``(start, end)`` span mapping and the
+        1-based line of the ``roles:`` key (0 when the block is absent).
+    """
+    if not file_content or play_line_start < 1:
+        return {}, 0
+
+    file_lines = file_content.splitlines()
+    end = play_line_end if play_line_end >= play_line_start else len(file_lines)
+    play_lines = file_lines[play_line_start - 1 : end]
+
+    # The play-level ``roles:`` key has the smallest key column; a task-level
+    # or nested ``roles:`` is indented further.  The key may follow the play
+    # list marker (``- roles:``), so measure the column of ``roles`` itself.
+    candidates: list[tuple[int, int, re.Match[str]]] = []
+    for index, line in enumerate(play_lines):
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        match = _PLAY_ROLES_KEY.match(stripped)
+        if match is None:
+            continue
+        indent = len(line) - len(line.lstrip())
+        candidates.append((indent + len(match.group("marker") or ""), index, match))
+    if not candidates:
+        return {}, 0
+    roles_indent, roles_index, roles_match = min(candidates, key=lambda candidate: (candidate[0], candidate[1]))
+    roles_line = play_line_start + roles_index
+
+    inline_value = roles_match.group("value").split("#", 1)[0].strip()
+    if inline_value:
+        # Flow-style list: every entry lives on the roles declaration line.
+        return {}, roles_line
+
+    # Collect the roles block by hand: ``find_child_yaml_block`` closes the
+    # block at the first line sharing the ``roles:`` indent, which is the
+    # first entry itself in unindented sequence style.
+    item_indent: int | None = None
+    block_end = roles_index + 1  # exclusive
+    for offset in range(roles_index + 1, len(play_lines)):
+        raw = play_lines[offset]
+        stripped = raw.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        indent = len(raw) - len(raw.lstrip())
+        is_item = stripped == "-" or stripped.startswith("- ")
+        if item_indent is None:
+            if not is_item or indent < roles_indent:
+                break
+            item_indent = indent
+        elif indent < item_indent or (indent == item_indent and not is_item):
+            break
+        block_end = offset + 1
+    if item_indent is None:
+        return {}, roles_line
+
+    spans: dict[int, tuple[int, int]] = {}
+    entry_start: int | None = None
+    for offset in range(roles_index + 1, block_end):
+        raw = play_lines[offset]
+        stripped = raw.strip()
+        indent = len(raw) - len(raw.lstrip())
+        if indent == item_indent and (stripped == "-" or stripped.startswith("- ")):
+            if entry_start is not None:
+                spans[len(spans)] = (play_line_start + entry_start, play_line_start + offset - 1)
+            entry_start = offset
+    if entry_start is not None:
+        spans[len(spans)] = (play_line_start + entry_start, play_line_start + block_end - 1)
+    return spans, roles_line
 
 
 def _extract_play_header(

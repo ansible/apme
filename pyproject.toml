@@ -58,7 +58,8 @@ dev = [
     "mypy",
     "pydoclint>=0.8.0",
     "types-protobuf",
-    "types-PyYAML",
+    # Keep in sync with the mypy hook pin in .pre-commit-config.yaml.
+    "types-PyYAML==6.0.12.20261223",
     "types-jsonschema",
     "grpc-stubs",
     "grpcio-tools>=1.84.0",
