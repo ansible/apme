@@ -458,8 +458,8 @@ class TestL049GraphRule:
         g.add_node(t)
         assert rule.match(g, t.node_id) is True
 
-    def test_violation_default_loop_var(self, rule: LoopVarPrefixGraphRule) -> None:
-        """Implicit default ``item`` loop variable violates.
+    def test_no_violation_default_loop_var(self, rule: LoopVarPrefixGraphRule) -> None:
+        """Implicit default ``item`` loop variable passes.
 
         Args:
             rule: Rule instance under test.
@@ -475,9 +475,29 @@ class TestL049GraphRule:
         g.add_node(t)
         r = rule.process(g, t.node_id)
         assert r is not None
-        assert r.verdict is True
-        assert r.detail is not None
-        assert r.detail.get("loop_var") == "item"
+        assert r.verdict is False
+        assert not r.detail
+
+    def test_no_violation_explicit_default_loop_var(self, rule: LoopVarPrefixGraphRule) -> None:
+        """Explicit ``loop_var: item`` passes like the implicit default.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        g = ContentGraph()
+        t = ContentNode(
+            identity=NodeIdentity(path="p.yml/plays[0]/tasks[0]", node_type=NodeType.TASK),
+            file_path="p.yml",
+            line_start=10,
+            scope=NodeScope.OWNED,
+            loop=["a", "b"],
+            loop_control={"loop_var": "item"},
+        )
+        g.add_node(t)
+        r = rule.process(g, t.node_id)
+        assert r is not None
+        assert r.verdict is False
+        assert not r.detail
 
     def test_no_violation_prefixed_loop_var(self, rule: LoopVarPrefixGraphRule) -> None:
         """``loop_var`` with ``item_`` prefix passes.
@@ -520,6 +540,29 @@ class TestL049GraphRule:
         assert r.verdict is True
         assert r.detail is not None
         assert r.detail.get("loop_var") == "my_var"
+        assert r.file == ("p.yml", 10)
+
+    def test_violation_empty_loop_var(self, rule: LoopVarPrefixGraphRule) -> None:
+        """Explicit empty ``loop_var`` is not treated as the implicit default.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        g = ContentGraph()
+        t = ContentNode(
+            identity=NodeIdentity(path="p.yml/plays[0]/tasks[0]", node_type=NodeType.TASK),
+            file_path="p.yml",
+            line_start=10,
+            scope=NodeScope.OWNED,
+            loop=["a", "b"],
+            loop_control={"loop_var": ""},
+        )
+        g.add_node(t)
+        r = rule.process(g, t.node_id)
+        assert r is not None
+        assert r.verdict is True
+        assert r.detail is not None
+        assert r.detail.get("loop_var") == ""
 
     def test_inherited_loop_control(self, rule: LoopVarPrefixGraphRule) -> None:
         """Effective ``loop_control`` from a block sets ``inherited_loop_control_from``.

@@ -105,7 +105,7 @@ Full analysis and promotion candidates: [REMEDIATION_TIER_REPORT.md](../../contr
 | L046 | L | Native | low | task | auto | Avoid raw/command/shell without args key. | Yes | Yes | Yes | Yes |
 | L047 | L | Native | high | task | auto | Set no_log for password-like parameters. | Yes | Yes | Yes | Yes |
 | L048 | L | Native | low | task | ai | copy with remote_src should set owner. | Yes | Yes | Yes | — |
-| L049 | L | Native | low | task | ai | Loop variable should use prefix (e.g. item_). | Yes | Yes | Yes | — |
+| L049 | L | Native | low | task | ai | Custom loop variable should use prefix (e.g. item_). | Yes | Yes | Yes | — |
 | L050 | L | Native | low | task | ai | Variable names: lowercase, underscores. | Yes | Yes | Yes | — |
 | L051 | L | Native | low | task | ai | Jinja spacing: {{ var }} not {{var}}. | Yes | Yes | Yes | — |
 | L052 | L | Native | low | role | manual | Galaxy version in meta should be semantic. | Yes | Yes | Yes | — |
@@ -309,7 +309,7 @@ Full analysis and promotion candidates: [REMEDIATION_TIER_REPORT.md](../../contr
 | L046 | low | task | auto | Avoid raw/command/shell without args key. | Yes | Yes | Yes | Yes |
 | L047 | high | task | auto | Set no_log for password-like parameters. | Yes | Yes | Yes | Yes |
 | L048 | low | task | ai | copy with remote_src should set owner. | Yes | Yes | Yes | — |
-| L049 | low | task | ai | Loop variable should use prefix (e.g. item_). | Yes | Yes | Yes | — |
+| L049 | low | task | ai | Custom loop variable should use prefix (e.g. item_). | Yes | Yes | Yes | — |
 | L050 | low | task | ai | Variable names: lowercase, underscores. | Yes | Yes | Yes | — |
 | L051 | low | task | ai | Jinja spacing: {{ var }} not {{var}}. | Yes | Yes | Yes | — |
 | L052 | low | role | manual | Galaxy version in meta should be semantic. | Yes | Yes | Yes | — |

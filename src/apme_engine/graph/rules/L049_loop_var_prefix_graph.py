@@ -44,7 +44,11 @@ def _effective_loop_control(
 
 @dataclass
 class LoopVarPrefixGraphRule(GraphRule):
-    """Require loop variables to use the ``item_`` prefix when not default ``item``.
+    """Require custom loop variables to use the ``item_`` prefix.
+
+    Ansible's default loop variable ``item`` is allowed, whether implicit or
+    set explicitly with ``loop_var: item``. Only a custom loop variable must
+    carry the ``item_`` prefix so it cannot shadow another loop's variable.
 
     Attributes:
         rule_id: Rule identifier.
@@ -58,7 +62,7 @@ class LoopVarPrefixGraphRule(GraphRule):
     """
 
     rule_id: str = "L049"
-    description: str = "Loop variable should use a prefix (e.g. item_) to avoid shadowing"
+    description: str = "Custom loop variable should use a prefix (e.g. item_) to avoid shadowing"
     enabled: bool = True
     name: str = "LoopVarPrefix"
     version: str = "v0.0.2"
@@ -106,16 +110,16 @@ class LoopVarPrefixGraphRule(GraphRule):
         if inherited_from is not None:
             detail["inherited_loop_control_from"] = inherited_from
 
-        if not loop_var or loop_var == DEFAULT_LOOP_VAR:
-            verdict = True
-            detail["loop_var"] = loop_var or DEFAULT_LOOP_VAR
-            detail["message"] = "use a loop variable with prefix (e.g. item_) to avoid shadowing"
-        elif isinstance(loop_var, str) and loop_var.startswith(LOOP_VAR_PREFIX):
-            verdict = False
-        else:
+        # ``item`` is Ansible's native default loop variable: an implicit loop
+        # and an explicit ``loop_var: item`` are both conventional and must not
+        # be reported. Only a custom loop variable is required to carry the
+        # ``item_`` prefix so it cannot shadow another loop's variable.
+        if loop_var is not None and loop_var != DEFAULT_LOOP_VAR and not loop_var.startswith(LOOP_VAR_PREFIX):
             verdict = True
             detail["loop_var"] = loop_var
             detail["message"] = "use a loop variable with prefix (e.g. item_) to avoid shadowing"
+        else:
+            verdict = False
 
         return GraphRuleResult(
             verdict=verdict,
