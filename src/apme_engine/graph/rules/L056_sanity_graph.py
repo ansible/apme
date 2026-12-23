@@ -12,7 +12,7 @@ _MATCH_TYPES = frozenset({NodeType.TASK, NodeType.HANDLER, NodeType.ROLE})
 
 _SANITY_IGNORE_PATTERNS = [
     re.compile(r"\.git/"),
-    re.compile(r"/\.ansible/"),
+    re.compile(r"(?:^|/)\.ansible/"),
     re.compile(r"\.pyc$"),
     re.compile(r"__pycache__"),
 ]
