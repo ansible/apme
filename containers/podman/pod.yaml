@@ -224,6 +224,11 @@ spec:
           value: "${APME_FEEDBACK_GITHUB_REPO}"
         - name: APME_FEEDBACK_GITHUB_TOKEN
           value: "${APME_FEEDBACK_GITHUB_TOKEN}"
+        # Token encryption key for Galaxy server credentials at rest (issue #628).
+        # Must persist across pod recreation like the PostgreSQL data above —
+        # losing the key makes stored tokens undecryptable.
+        - name: APME_GATEWAY_TOKEN_KEY_FILE
+          value: "/var/lib/apme/gateway/token.key"
         # Shared admin token for Gateway -> proxy /admin/* pushes (ADR-048).
         # Must match the engine and galaxy-proxy containers; up.sh supplies it
         # (generating an ephemeral per-run token when unset).
@@ -247,6 +252,8 @@ spec:
           mountPath: /tmp/abbenay-run
         - name: git-fetch
           mountPath: /run/apme-git:Z
+        - name: gateway-state
+          mountPath: /var/lib/apme/gateway
     - name: ui
       image: apme-ui:latest
       ports:
@@ -346,6 +353,9 @@ spec:
     - name: git-fetch
       persistentVolumeClaim:
         claimName: apme-git-fetch
+    - name: gateway-state
+      persistentVolumeClaim:
+        claimName: apme-gateway-state
     - name: abbenay-config
       hostPath:
         path: ${APME_ROOT}/containers/abbenay/config

@@ -5,6 +5,10 @@ After=apme-pod.service
 [Container]
 Image=ghcr.io/ansible/apme-gateway@sha256:c4a14d5c197b23cd733121cbd18655b259ee4e959e3b438f979e8e27be9c56bb
 Pod=apme.pod
+# Defaults first, operator configuration second: later environment files win,
+# so /etc/apme/env/apme.env can override every default without the Quadlet
+# forcing a value with Environment= (which podman applies after env files).
+EnvironmentFile=/usr/share/apme/apme.env.defaults
 EnvironmentFile=/etc/apme/env/apme.env
 Environment=APME_GATEWAY_GRPC_LISTEN=0.0.0.0:50060
 Environment=APME_GATEWAY_HTTP_HOST=0.0.0.0
@@ -12,6 +16,14 @@ Environment=APME_GATEWAY_HTTP_PORT=8080
 Environment=APME_GIT_FETCH_ROOT=/run/apme-git
 Environment=COLLECTION_HEALTH_GRPC_ADDRESS=127.0.0.1:50058
 Environment=DEP_AUDIT_GRPC_ADDRESS=127.0.0.1:50059
+# Token encryption key for Galaxy server credentials at rest (issue #628).
+# APME_GATEWAY_TOKEN_KEY_FILE is set in /etc/apme/env/apme.env (see
+# apme.env.example): Environment= here would override the operator's value,
+# because podman applies --env after --env-file. The volume must persist
+# across container recreation (losing the key makes stored tokens
+# undecryptable), and `U` hands it to the Gateway's UID 1001 even when the
+# host directory was created for the `apme` system account.
+Volume=/var/lib/apme/gateway:/var/lib/apme/gateway:rw,z,U
 Tmpfs=/run/apme-git:rw,size=512m,nr_inodes=8192,mode=0700,uid=1001,gid=0
 
 [Install]

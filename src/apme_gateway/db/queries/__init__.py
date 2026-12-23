@@ -54,6 +54,9 @@ from apme_gateway.db.queries.galaxy import (
     list_galaxy_servers as list_galaxy_servers,
 )
 from apme_gateway.db.queries.galaxy import (
+    reencrypt_plaintext_galaxy_tokens as reencrypt_plaintext_galaxy_tokens,
+)
+from apme_gateway.db.queries.galaxy import (
     update_galaxy_server as update_galaxy_server,
 )
 from apme_gateway.db.queries.notifications import (

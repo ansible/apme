@@ -119,7 +119,10 @@ sudo systemctl restart apme-pod.service
 ```
 
 Edit `/etc/apme/env/apme.env` on the running VM and restart
-`apme-pod.service` to apply configuration changes.
+`apme-pod.service` to apply configuration changes. The Gateway Quadlet also
+reads the image-shipped defaults at `/usr/share/apme/apme.env.defaults`
+first, so every variable there (for example the token key path) has a safe
+default that `apme.env` can override.
 
 For browser access from another host, set `APME_PUBLIC_BASE_URL` to that
 browser-facing origin (for example `http://192.0.2.10:8081`) in
@@ -215,6 +218,8 @@ catalog during normal startup and does not need a separate restart.
 |----------|---------|
 | `APME_DATABASE_URL` | Required external PostgreSQL connection URL |
 | `APME_PROXY_ADMIN_TOKEN` | Required shared ASCII admin token for Engine, Gateway, and Galaxy Proxy |
+| `APME_GATEWAY_TOKEN_KEY_FILE` | Fernet key file for encrypting Galaxy server tokens at rest (issue #628), default `/var/lib/apme/gateway/token.key` from the shipped `apme.env.defaults` (persistent volume). Set it in `apme.env` to mount a key from elsewhere. |
+| `APME_GATEWAY_TOKEN_KEY` | Optional direct comma-separated Fernet key list (first key encrypts, all decrypt) for secret-store injection instead of the key file; takes precedence |
 | `APME_PUBLIC_BASE_URL` | Optional browser-facing UI origin (`http://<vm-ip>:8081`) |
 | `APME_ABBENAY_ADDR` | Optional gRPC endpoint of a separately provisioned Abbenay service |
 | `APME_ABBENAY_TOKEN` | Engine gRPC consumer token required when Abbenay enforces consumer authentication |
@@ -257,7 +262,7 @@ systemctl disable apme-pod.service
 | Path | Purpose | Backup? |
 |------|---------|---------|
 | `/var/lib/apme/sessions/` | Session venvs (ephemeral, rebuilt on scan) | No |
-| `/var/lib/apme/gateway/` | Legacy Gateway mount (pre-PostgreSQL SQLite file) | Rollback only |
+| `/var/lib/apme/gateway/` | Gateway state: token encryption key (`token.key`, issue #628); previously the pre-PostgreSQL SQLite file (rollback only) | Yes |
 | `/var/lib/apme/proxy-cache/` | Galaxy Proxy wheel cache | No |
 | `/run/apme-git` | Ephemeral 512 MiB tmpfs for Gateway Git dependency fetches (8192 inodes; not persistent) | No |
 
@@ -272,6 +277,24 @@ credentials, database, and TLS query parameters:
 libpq_url="$(grep '^APME_DATABASE_URL=' /etc/apme/env/apme.env | cut -d= -f2- | sed 's#^postgresql+asyncpg://#postgresql://#')"
 pg_dump --dbname="$libpq_url" -F c -f apme-gateway.dump
 ```
+
+### Galaxy token encryption key
+
+Galaxy server tokens are encrypted at rest (issue #628) with the key from
+`APME_GATEWAY_TOKEN_KEY`, or from the file at `APME_GATEWAY_TOKEN_KEY_FILE`
+(default `/var/lib/apme/gateway/token.key`). **Back up that configured key
+material with the PostgreSQL dump** — without it, stored tokens cannot be
+recovered. The Gateway refuses to replace a missing key when encrypted rows
+already exist, and refuses to start when no stored token decrypts with the
+active keys.
+
+Key rotation and rollback require care: add the new key to every replica
+before promoting it to primary, and keep the old key until all rows are
+re-encrypted. Re-entering tokens through the Gateway API is required after
+rolling back to a release without decryption support (the older release
+would send the stored `enc:v1:...` string to Galaxy as the credential). The
+full rotation, rolling-upgrade, and rollback procedure lives in
+[DEPLOYMENT.md](../../docs/admin/DEPLOYMENT.md#galaxy-token-encryption-key-lifecycle).
 
 ### Upgrading from SQLite (pre-PostgreSQL-only Gateway)
 
@@ -338,6 +361,7 @@ deploy/bootc/
 ├── README.md                         # This file
 ├── apme-firewall.xml                 # firewalld service definition (UI 8081 only)
 ├── apme.env.example                  # Runtime configuration → /etc/apme/env/apme.env
+├── apme.env.defaults                 # Image defaults, read before the operator file
 └── quadlet/
     ├── apme.pod                      # Pod definition (ports, dependencies)
     ├── apme-engine.container        # Engine orchestrator

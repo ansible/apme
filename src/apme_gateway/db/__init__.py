@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from contextlib import AsyncExitStack
 
 from sqlalchemy.exc import OperationalError
@@ -11,6 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from apme_gateway.db.dialect import in_clause_chunk_size
 from apme_gateway.db.migrations import initialize_schema
 from apme_gateway.db.url import resolve_database_url
+
+logger = logging.getLogger(__name__)
 
 _engine: AsyncEngine | None = None
 _session_factory: async_sessionmaker[AsyncSession] | None = None
@@ -38,10 +41,17 @@ async def init_db(database_url: str) -> None:
     for attempt in range(1, _DB_INIT_MAX_ATTEMPTS + 1):
         try:
             async with AsyncExitStack() as cleanup:
-                engine = create_async_engine(url, echo=False)
+                # hide_parameters keeps bind values (Galaxy tokens) out of
+                # SQLAlchemy error messages and any log that records them.
+                engine = create_async_engine(url, echo=False, hide_parameters=True)
                 cleanup.push_async_callback(engine.dispose)
                 async with engine.begin() as conn:
                     await conn.run_sync(initialize_schema)
+                # Run the token migration against local handles before the
+                # engine is published globally: a failure disposes the
+                # attempted engine and leaves no half-initialized state.
+                session_factory = async_sessionmaker(engine, expire_on_commit=False)
+                await _migrate_plaintext_tokens(session_factory)
                 cleanup.pop_all()
         except (OperationalError, OSError):
             if attempt < _DB_INIT_MAX_ATTEMPTS:
@@ -50,8 +60,37 @@ async def init_db(database_url: str) -> None:
             raise
         else:
             _engine = engine
-            _session_factory = async_sessionmaker(_engine, expire_on_commit=False)
+            _session_factory = session_factory
             return
+
+
+async def _migrate_plaintext_tokens(
+    session_factory: async_sessionmaker[AsyncSession] | None = None,
+) -> None:
+    """Re-encrypt legacy plaintext Galaxy tokens after schema init (issue #628).
+
+    Key misconfiguration and database failures propagate so the gateway
+    fails to start rather than silently leaving credentials plaintext at
+    rest. Rows no active key can decrypt are skipped inside the pass and
+    logged for the operator.
+
+    Args:
+        session_factory: Session factory to migrate with. Defaults to the
+            module-level factory once ``init_db`` has published it.
+
+    Raises:
+        RuntimeError: When no session factory is available.
+    """
+    from apme_gateway.db import queries
+
+    factory = session_factory or _session_factory
+    if factory is None:
+        msg = "Database not initialised"
+        raise RuntimeError(msg)
+    async with factory() as db:
+        migrated = await queries.reencrypt_plaintext_galaxy_tokens(db)
+    if migrated:
+        logger.info("Re-encrypted %d legacy plaintext Galaxy token(s) at rest", migrated)
 
 
 async def init_db_from_config(*, database_url: str | None = None) -> str:

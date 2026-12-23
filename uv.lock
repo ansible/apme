@@ -244,6 +244,7 @@ source = { editable = "." }
 dependencies = [
     { name = "ansible-core" },
     { name = "certifi" },
+    { name = "cryptography" },
     { name = "fastapi" },
     { name = "filelock" },
     { name = "grpcio" },
@@ -309,6 +310,7 @@ requires-dist = [
     { name = "ansible-core", specifier = ">=2.20.7" },
     { name = "asyncpg", marker = "extra == 'gateway'", specifier = ">=0.30" },
     { name = "certifi", specifier = ">=2026.10.19" },
+    { name = "cryptography", specifier = ">=50.0.0" },
     { name = "fastapi", specifier = ">=0.100" },
     { name = "filelock" },
     { name = "grpc-stubs", marker = "extra == 'dev'" },

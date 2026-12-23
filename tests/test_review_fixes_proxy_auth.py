@@ -141,7 +141,7 @@ def _install_push_stubs(
         ) -> None:
             return None
 
-    async def _fake_list_servers(db: object) -> list[object]:
+    async def _fake_list_servers(db: object, **kwargs: object) -> list[object]:
         return [_FakeServer()] if servers is None else list(servers)
 
     def _fake_get_session() -> _FakeSession:

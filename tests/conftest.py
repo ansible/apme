@@ -1,10 +1,18 @@
 """Pytest configuration and shared fixtures."""
 
+import os
 from pathlib import Path
 
 import pytest
 
 from apme_engine.engine.models import YAMLDict
+
+# Deterministic, test-only Fernet key so gateway credential columns are
+# encrypted without touching the developer working directory (issue #628).
+# Always assign (never setdefault) so a developer's real key cannot leak
+# into the suite and make assertions depend on the host environment.
+_TEST_TOKEN_KEY = "bF7ioDA6OXtrvwiESwiFiWzUqOrSHGGYC30BQVtv7-A="
+os.environ["APME_GATEWAY_TOKEN_KEY"] = _TEST_TOKEN_KEY
 
 try:
     import sqlalchemy  # noqa: F401

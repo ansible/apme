@@ -50,8 +50,24 @@ Configuration is environment-variable driven:
 | `APME_GATEWAY_GRPC_LISTEN` | `0.0.0.0:50060` | gRPC bind address |
 | `APME_GATEWAY_HTTP_PORT` | `8080` | HTTP bind port |
 | `APME_DATABASE_URL` | *(required)* | PostgreSQL SQLAlchemy URL (`postgresql+asyncpg://...`). Loopback hosts (`127.0.0.1`, `localhost`, `::1`) may omit TLS. Non-loopback hosts require certificate-validated TLS (`?sslmode=verify-full` with a configured CA); see [DEPLOYMENT.md](../../admin/DEPLOYMENT.md). |
+| `APME_GATEWAY_TOKEN_KEY_FILE` | *(see DEPLOYMENT.md)* | Fernet key file for Galaxy token encryption at rest (issue #628); must be persistent and shared across replicas. |
+| `APME_GATEWAY_TOKEN_KEY` | — | Direct comma-separated Fernet keys (first encrypts, all decrypt); takes precedence over the key file. |
 
-## gRPC Reporting Servicer
+### Credential Encryption
+
+`src/apme_gateway/db/types.py` defines `EncryptedText`, a SQLAlchemy
+`TypeDecorator` over `Text`: `process_bind_param` always encrypts non-empty
+values with the Gateway cipher, and `process_result_value` decrypts rows on
+load. `src/apme_gateway/db/token_crypto.py` owns key resolution and the
+`enc:v1:` envelope (a well-formed Fernet body is required, so legacy
+plaintext that merely starts with the prefix is still migrated).
+
+Startup re-encryption (`reencrypt_plaintext_galaxy_tokens`) resolves keys off
+the event loop and follows a data-aware policy: an empty database defers key
+creation, existing ciphertext forbids generating a replacement key, and a
+key set that decrypts none of the stored ciphertext aborts startup. API
+serializers mask tokens; only outbound Galaxy request builders consume the
+decrypted value.
 
 `src/apme_gateway/grpc_reporting/servicer.py` — `ReportingServicer`
 implements two RPCs defined in `proto/apme/v1/reporting.proto`:
