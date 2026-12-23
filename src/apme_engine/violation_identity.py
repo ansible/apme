@@ -36,13 +36,14 @@ def diagnostic_discriminator(violation: Mapping[str, object]) -> str:
     changes during FQCN remediation do not change the diagnostic's identity.
     L095 distinguishes multiple structural diagnostics reported from one play
     node. Molecule L115-L119 findings distinguish YAML paths and diagnostic
-    messages, including separate keys in one flow mapping. M040 and L094
-    distinguish multiple matches on a single source line. L038 distinguishes
-    separate play-level role references, including entries from different
-    plays that share a line, while task-level findings keep the legacy
-    identity. L111 distinguishes inventory findings that share one playbook
-    node but name different files or groups. R200 distinguishes Python
-    package advisories without a source line. Other rules retain their
+    messages, including separate keys in one flow mapping. M023 distinguishes
+    separate follow_redirects values reported on one task by their message.
+    M040 and L094 distinguish multiple matches on a single source line. L038
+    distinguishes separate play-level role references, including entries from
+    different plays that share a line, while task-level findings keep the
+    legacy identity. L111 distinguishes inventory findings that share one
+    playbook node but name different files or groups. R200 distinguishes
+    Python package advisories without a source line. Other rules retain their
     existing per-node, per-rule identity.
 
     Args:
@@ -76,7 +77,7 @@ def diagnostic_discriminator(violation: Mapping[str, object]) -> str:
             str(violation.get("role_index", "")),
         ]
         return json.dumps(identity, ensure_ascii=False)
-    if rule_id in {"L095", "L115", "L116", "L117", "L118", "L119"}:
+    if rule_id in {"L095", "L115", "L116", "L117", "L118", "L119", "M023"}:
         identity = [str(violation.get("path") or ""), str(violation.get("message") or "")]
         return hashlib.sha256(json.dumps(identity, ensure_ascii=False).encode("utf-8")).hexdigest()
     if rule_id == "L111":

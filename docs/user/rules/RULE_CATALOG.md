@@ -56,6 +56,50 @@ Routing follows `src/apme_engine/remediation/partition.py` (ADR-026 scope metada
 
 Full analysis and promotion candidates: [REMEDIATION_TIER_REPORT.md](../../contributor/rules/REMEDIATION_TIER_REPORT.md).
 
+## ansible-core Target Matrix
+
+Modernization rules declare the ansible-core versions they apply to (ADR-057);
+rules without an entry are version-agnostic. The scan does not filter rules by
+these targets; this matrix lists the declared targets only.
+
+The locked development runtime is ansible-core **2.21.2** (`uv.lock`).
+An **Applicable** value of **No** explicitly records a declared target above
+that runtime, which remains unsupported for validation until the runtime advances.
+
+| Rule | Validator | Target ansible-core | Applicable at 2.21.2 |
+|------|-----------|---------------------|-----------------------|
+| M014 | Native | >=2.24 | No |
+| M024 | OPA | >=2.24 | No |
+| M015 | Native | >=2.23 | No |
+| M016 | OPA | >=2.23 | No |
+| M017 | OPA | >=2.23 | No |
+| M019 | Native | >=2.23 | No |
+| M020 | Native | >=2.23 | No |
+| M021 | OPA | >=2.23 | No |
+| M022 | Native | >=2.23 | No |
+| M025 | OPA | >=2.23 | No |
+| M026 | Native | >=2.23 | No |
+| M027 | Native | >=2.23 | No |
+| M028 | OPA | >=2.23 | No |
+| M029 | Native | >=2.23 | No |
+| M030 | Native | >=2.23 | No |
+| M040 | Native | >=2.23 | No |
+| M047 | Native | >=2.23 | No |
+| M023 | OPA | >=2.22 | No |
+| M031 | Native | >=2.22 | No |
+| M018 | OPA | >=2.21 | Yes |
+| M005 | Native | >=2.19 | Yes |
+| M006 | OPA | >=2.19 | Yes |
+| M008 | OPA | >=2.19 | Yes |
+| M009 | OPA | >=2.19 | Yes |
+| M011 | OPA | >=2.19 | Yes |
+| M010 | Native | >=2.18 | Yes |
+| M001 | Ansible | >=2.9 | Yes |
+| M002 | Ansible | >=2.9 | Yes |
+| M003 | Ansible | >=2.9 | Yes |
+| M004 | Ansible | >=2.9 | Yes |
+| M048 | Ansible | >=2.9 | Yes |
+
 ## All Rules
 
 | Rule ID | Cat | Validator | Severity | Scope | Tier | Description | Impl | Test | Doc | Fix |

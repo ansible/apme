@@ -145,6 +145,7 @@ class RuleMetadata:
     remediation_tier: str  # "auto" | "ai" | "manual"
     remediation_reason: str
     has_fixer: bool
+    ansible_core_version: str = ""  # PEP 440 specifier from rule doc frontmatter
     auto_candidate: str | None = None
     adr043_mismatch: str | None = None
 
@@ -211,6 +212,25 @@ def get_rule_scope(rule_id: str, validator: str) -> str:
                 if m:
                     return _RULE_SCOPE_NAMES.get(m.group(1), "task")
     return "task"
+
+
+def get_rule_ansible_core_version(rule_id: str, validator: str) -> str:
+    """Look up ansible-core applicability from rule doc frontmatter (ADR-057)."""
+    dirs: dict[str, Path | tuple[Path, ...]] = {
+        "OPA": OPA_DIR,
+        "Native": (GRAPH_RULES_DIR, NATIVE_DIR),
+        "Ansible": ANSIBLE_DIR,
+    }
+    d = dirs.get(validator)
+    if d:
+        search_dirs = (d,) if isinstance(d, Path) else d
+        for doc_dir in search_dirs:
+            doc = _find_doc(rule_id, doc_dir)
+            if doc:
+                fm = _parse_frontmatter(doc)
+                if fm.get("ansible_core_version"):
+                    return fm["ansible_core_version"]
+    return ""
 
 
 def tier3_breakdown_reason(meta: RuleMetadata) -> str:
@@ -295,6 +315,7 @@ def enrich_rule(
         remediation_tier=tier,
         remediation_reason=reason,
         has_fixer=has_fixer,
+        ansible_core_version=get_rule_ansible_core_version(rule_id, validator),
         auto_candidate=auto_cand,
         adr043_mismatch=mismatch,
     )

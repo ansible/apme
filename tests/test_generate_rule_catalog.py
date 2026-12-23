@@ -21,6 +21,7 @@ if _TOOLS_DIR not in sys.path:
     sys.path.insert(0, _TOOLS_DIR)
 
 _mod: types.ModuleType = importlib.import_module("generate_rule_catalog")
+_ra: types.ModuleType = importlib.import_module("rule_analysis")
 _is_incidental_reference = _mod._is_incidental_reference
 _parse_frontmatter = _mod._parse_frontmatter
 _normalize_validator = _mod._normalize_validator
@@ -481,3 +482,75 @@ class TestParseFrontmatterYamlFallback:
         md.write_text("---\nrule_id: R402\nstatus: [unclosed\ndescription: ok\n---\n", encoding="utf-8")
         result = _parse_frontmatter(md)
         assert result["rule_id"] == "R402"
+
+
+class TestAnsibleCoreMatrix:
+    """Tests for the ansible-core target matrix section."""
+
+    @staticmethod
+    def _rule(rule_id: str, version: str) -> object:
+        """Build minimal rule metadata carrying an ansible-core target.
+
+        Args:
+            rule_id: Rule identifier.
+            version: Declared ansible-core specifier.
+
+        Returns:
+            Rule metadata instance.
+        """
+        return _ra.RuleMetadata(
+            rule_id=rule_id,
+            validator="OPA",
+            description="",
+            category="M",
+            scope="task",
+            severity="high",
+            severity_enum=_ra.Severity.HIGH,
+            severity_source="assigned",
+            remediation_tier="ai",
+            remediation_reason="",
+            has_fixer=False,
+            ansible_core_version=version,
+        )
+
+    def test_version_tuple_parses_minimum(self) -> None:
+        """Only ``>=X.Y`` specifiers yield a comparable minimum."""
+        assert _mod._version_tuple(">=2.23") == (2, 23)
+        assert _mod._version_tuple("") is None
+        assert _mod._version_tuple("!=2.20") is None
+
+    def test_locked_version_read_from_uv_lock(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The locked runtime comes from the ansible-core package entry.
+
+        Args:
+            tmp_path: Pytest temporary directory fixture.
+            monkeypatch: Pytest monkeypatch fixture.
+        """
+        lock = tmp_path / "uv.lock"
+        lock.write_text('[[package]]\nname = "ansible-core"\nversion = "2.22.1"\n')
+        monkeypatch.setattr(_mod, "REPO_ROOT", tmp_path)
+        assert _mod._locked_ansible_core_version() == "2.22.1"
+
+    def test_section_marks_targets_above_locked_runtime(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Targets the locked runtime cannot reach are recorded as not applicable.
+
+        Args:
+            monkeypatch: Pytest monkeypatch fixture.
+        """
+        monkeypatch.setattr(_mod, "_locked_ansible_core_version", lambda: "2.21.2")
+        text = "\n".join(
+            _mod._ansible_core_matrix_section([self._rule("M023", ">=2.22"), self._rule("M018", ">=2.21")])
+        )
+        assert "| M023 | OPA | >=2.22 | No |" in text
+        assert "| M018 | OPA | >=2.21 | Yes |" in text
+
+    def test_section_omits_column_without_lock(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Without a lockfile the matrix still lists targets, without a status column.
+
+        Args:
+            monkeypatch: Pytest monkeypatch fixture.
+        """
+        monkeypatch.setattr(_mod, "_locked_ansible_core_version", lambda: "")
+        text = "\n".join(_mod._ansible_core_matrix_section([self._rule("M023", ">=2.22")]))
+        assert "Applicable at" not in text
+        assert "| M023 | OPA | >=2.22 |" in text

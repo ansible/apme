@@ -65,6 +65,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   collections from `collections/ansible_collections`, so collection-scoped and
   plugin code-quality rules reach them
   ([#1123](https://github.com/ansible/apme/issues/1123)).
+- **M023** — Detect `follow_redirects: yes/no` string booleans passed as `url`
+  lookup keyword arguments inside Jinja expressions, not only as direct module
+  options ([#1125](https://github.com/ansible/apme/issues/1125)).
+- **Rule catalog** — Record every modernization rule's declared ansible-core
+  target and whether the locked development runtime can validate it, making
+  unsupported targets explicit (ADR-057,
+  [#1125](https://github.com/ansible/apme/issues/1125)).
 - Pin the ten bootc Quadlet application images to immutable APME 2026.10.4
   manifest digests and document authentication for separately provisioned Abbenay.
 
