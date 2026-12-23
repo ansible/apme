@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from typing import Literal, overload
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,12 +36,15 @@ class RiskProfile:
             The first non-``None`` value found in ``module_options`` wins.
         method_gate: If set, the profile applies only when the
             ``method`` option is one of these values (uri PUT/POST/PATCH).
+        dest_is_dir: Whether the module treats ``dest`` as a directory
+            even when the value has no trailing separator.
     """
 
     risk_type: str
     fields: dict[str, str] = field(default_factory=dict)
     field_chains: dict[str, tuple[str, ...]] = field(default_factory=dict)
     method_gate: frozenset[str] | None = None
+    dest_is_dir: bool = False
 
 
 # -- CMD_EXEC ---------------------------------------------------------------
@@ -65,16 +69,19 @@ _INBOUND_GET_URL = RiskProfile(
 _INBOUND_GIT = RiskProfile(
     risk_type="inbound",
     fields={"src": "repo", "dest": "dest"},
+    dest_is_dir=True,
 )
 
 _INBOUND_SUBVERSION = RiskProfile(
     risk_type="inbound",
     fields={"src": "repo", "dest": "dest"},
+    dest_is_dir=True,
 )
 
 _INBOUND_UNARCHIVE = RiskProfile(
     risk_type="inbound",
     fields={"src": "src", "dest": "dest"},
+    dest_is_dir=True,
 )
 
 # -- OUTBOUND ----------------------------------------------------------------
@@ -230,35 +237,72 @@ def get_risk_profile(module: str) -> RiskProfile | None:
     return RISK_PROFILES.get(module)
 
 
+def _field_value(raw: object, *, keep_list: bool) -> str | list[str] | None:
+    """Render a raw module option value.
+
+    Args:
+        raw: Raw option value.
+        keep_list: Preserve list values instead of rendering them with ``str()``.
+
+    Returns:
+        The rendered value, or ``None`` when the value is absent.
+    """
+    if raw is None:
+        return None
+    if keep_list and isinstance(raw, (list, tuple)):
+        return [str(item) for item in raw]
+    return str(raw)
+
+
+@overload
 def resolve_field(
     module_options: Mapping[str, object],
     profile: RiskProfile,
     semantic_name: str,
-) -> str | None:
+) -> str | None: ...
+
+
+@overload
+def resolve_field(
+    module_options: Mapping[str, object],
+    profile: RiskProfile,
+    semantic_name: str,
+    *,
+    keep_list: Literal[True],
+) -> str | list[str] | None: ...
+
+
+def resolve_field(
+    module_options: Mapping[str, object],
+    profile: RiskProfile,
+    semantic_name: str,
+    *,
+    keep_list: bool = False,
+) -> str | list[str] | None:
     """Extract a semantic field value from module_options.
 
     Checks ``profile.fields`` for a direct key, then
     ``profile.field_chains`` for a fallback chain.  Returns the
-    first non-``None`` string value found, or ``None``.
+    first non-``None`` value found, or ``None``.
 
     Args:
         module_options: The raw module arguments dict.
         profile: Risk profile with field mappings.
         semantic_name: Semantic role name (``src``, ``dest``, etc.).
+        keep_list: Preserve list values (such as ``argv`` words) as a list
+            instead of rendering them with ``str()``.
 
     Returns:
-        The string value, or ``None`` if not present.
+        The string value, a list of words when ``keep_list`` is set and the
+        value is a list, or ``None`` if not present.
     """
     if semantic_name in profile.fields:
-        val = module_options.get(profile.fields[semantic_name])
-        if val is not None:
-            return str(val)
-        return None
+        return _field_value(module_options.get(profile.fields[semantic_name]), keep_list=keep_list)
 
     chain = profile.field_chains.get(semantic_name)
     if chain:
         for key in chain:
             val = module_options.get(key)
             if val is not None:
-                return str(val)
+                return _field_value(val, keep_list=keep_list)
     return None

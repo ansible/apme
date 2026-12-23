@@ -246,8 +246,11 @@ class TestR103DownloadExecGraphRule:
         assert result is not None
         assert result.verdict is False
 
-    def test_static_src_no_trigger(self, rule: DownloadExecGraphRule) -> None:
-        """Inbound with static src does not trigger even if dest matches.
+    def test_static_src_triggers(self, rule: DownloadExecGraphRule) -> None:
+        """Inbound with a literal src triggers when its dest is executed.
+
+        Executing downloaded content is the risk; a literal URL does not
+        make the artifact trusted.
 
         Args:
             rule: Rule instance under test.
@@ -258,6 +261,578 @@ class TestR103DownloadExecGraphRule:
             task1_line=5,
             task2_module="ansible.builtin.shell",
             task2_options={"_raw_params": "/tmp/script.sh"},
+            task2_line=15,
+        )
+        result = rule.process(g, exec_id)
+        assert result is not None
+        assert result.verdict is True
+        assert result.detail is not None
+        assert result.detail["executed_file"] == "/tmp/script.sh"
+
+    def test_similarly_named_dest_no_trigger(self, rule: DownloadExecGraphRule) -> None:
+        """A longer path with the dest as a prefix is not the same artifact.
+
+        Executing ``/tmp/script.sh.bak`` must not be attributed to a
+        download of ``/tmp/script.sh``.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        g, _, exec_id = _make_two_tasks(
+            task1_module="ansible.builtin.get_url",
+            task1_options={"url": "{{ url }}", "dest": "/tmp/script.sh"},
+            task1_line=5,
+            task2_module="ansible.builtin.shell",
+            task2_options={"_raw_params": "/tmp/script.sh.bak"},
+            task2_line=15,
+        )
+        result = rule.process(g, exec_id)
+        assert result is not None
+        assert result.verdict is False
+
+    def test_dest_embedded_in_longer_path_no_trigger(self, rule: DownloadExecGraphRule) -> None:
+        """A dest that is only a suffix of the executed path does not trigger.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        g, _, exec_id = _make_two_tasks(
+            task1_module="ansible.builtin.get_url",
+            task1_options={"url": "{{ url }}", "dest": "script.sh"},
+            task1_line=5,
+            task2_module="ansible.builtin.shell",
+            task2_options={"_raw_params": "/tmp/myscript.sh"},
+            task2_line=15,
+        )
+        result = rule.process(g, exec_id)
+        assert result is not None
+        assert result.verdict is False
+
+        g, _, exec_id = _make_two_tasks(
+            task1_module="ansible.builtin.get_url",
+            task1_options={"url": "{{ url }}", "dest": "script.sh"},
+            task1_line=5,
+            task2_module="ansible.builtin.shell",
+            task2_options={"_raw_params": "bash sub/script.sh"},
+            task2_line=15,
+        )
+        result = rule.process(g, exec_id)
+        assert result is not None
+        assert result.verdict is False
+
+    def test_dest_executed_with_arguments_triggers(self, rule: DownloadExecGraphRule) -> None:
+        """The dest is still executed when the command passes arguments.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        g, _, exec_id = _make_two_tasks(
+            task1_module="ansible.builtin.get_url",
+            task1_options={"url": "{{ url }}", "dest": "/tmp/install.sh"},
+            task1_line=5,
+            task2_module="ansible.builtin.shell",
+            task2_options={"_raw_params": "bash /tmp/install.sh --force"},
+            task2_line=15,
+        )
+        result = rule.process(g, exec_id)
+        assert result is not None
+        assert result.verdict is True
+
+    def test_quoted_dest_triggers(self, rule: DownloadExecGraphRule) -> None:
+        """A shell-quoted destination still names the same artifact.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        g, _, exec_id = _make_two_tasks(
+            task1_module="ansible.builtin.get_url",
+            task1_options={"url": "{{ url }}", "dest": "/tmp/install.sh"},
+            task1_line=5,
+            task2_module="ansible.builtin.shell",
+            task2_options={"_raw_params": "bash '/tmp/install.sh'"},
+            task2_line=15,
+        )
+        result = rule.process(g, exec_id)
+        assert result is not None
+        assert result.verdict is True
+
+    def test_directory_dest_requires_file_reference(self, rule: DownloadExecGraphRule) -> None:
+        """A directory dest only triggers when a file inside it is executed.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        g, _, exec_id = _make_two_tasks(
+            task1_module="ansible.builtin.get_url",
+            task1_options={"url": "{{ url }}", "dest": "/tmp/downloads/"},
+            task1_line=5,
+            task2_module="ansible.builtin.shell",
+            task2_options={"_raw_params": "bash /tmp/downloads/install.sh"},
+            task2_line=15,
+        )
+        result = rule.process(g, exec_id)
+        assert result is not None
+        assert result.verdict is True
+
+        g, _, exec_id = _make_two_tasks(
+            task1_module="ansible.builtin.get_url",
+            task1_options={"url": "{{ url }}", "dest": "/tmp/downloads/"},
+            task1_line=5,
+            task2_module="ansible.builtin.shell",
+            task2_options={"_raw_params": "ls /tmp/downloads/"},
+            task2_line=15,
+        )
+        result = rule.process(g, exec_id)
+        assert result is not None
+        assert result.verdict is False
+
+    def test_suffix_characters_no_trigger(self, rule: DownloadExecGraphRule) -> None:
+        """Suffixed names with ``+``, ``@`` or non-ASCII are not the artifact.
+
+        Filename characters outside an ASCII allowlist still continue a
+        path, so ``script.sh+backup`` is not the downloaded ``script.sh``.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        for executed in ("/tmp/script.sh+backup", "/tmp/script.sh@old", "/tmp/script.shé"):
+            g, _, exec_id = _make_two_tasks(
+                task1_module="ansible.builtin.get_url",
+                task1_options={"url": "{{ url }}", "dest": "/tmp/script.sh"},
+                task1_line=5,
+                task2_module="ansible.builtin.shell",
+                task2_options={"_raw_params": executed},
+                task2_line=15,
+            )
+            result = rule.process(g, exec_id)
+            assert result is not None
+            assert result.verdict is False, executed
+
+    def test_relative_dest_with_dot_slash_triggers(self, rule: DownloadExecGraphRule) -> None:
+        """``./script.sh`` names the relatively downloaded ``script.sh``.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        for executed in ("./script.sh", "bash ./script.sh"):
+            g, _, exec_id = _make_two_tasks(
+                task1_module="ansible.builtin.get_url",
+                task1_options={"url": "{{ url }}", "dest": "script.sh"},
+                task1_line=5,
+                task2_module="ansible.builtin.shell",
+                task2_options={"_raw_params": executed},
+                task2_line=15,
+            )
+            result = rule.process(g, exec_id)
+            assert result is not None
+            assert result.verdict is True, executed
+
+    def test_directory_module_dest_without_separator_triggers(self, rule: DownloadExecGraphRule) -> None:
+        """A checkout dest is a directory even without a trailing slash.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        g, _, exec_id = _make_two_tasks(
+            task1_module="ansible.builtin.git",
+            task1_options={"repo": "https://example.invalid/repo.git", "dest": "/tmp/checkout"},
+            task1_line=5,
+            task2_module="ansible.builtin.shell",
+            task2_options={"_raw_params": "/tmp/checkout/bin/run"},
+            task2_line=15,
+        )
+        result = rule.process(g, exec_id)
+        assert result is not None
+        assert result.verdict is True
+
+    @pytest.mark.parametrize(  # type: ignore[untyped-decorator]
+        ("remote_src", "expected"),
+        [
+            (None, False),
+            (False, False),
+            ("no", False),
+            (True, True),
+            ("yes", True),
+            (1, True),
+            ("{{ download_remote }}", True),
+        ],
+    )
+    def test_unarchive_requires_remote_src(
+        self,
+        rule: DownloadExecGraphRule,
+        remote_src: object,
+        expected: bool,
+    ) -> None:
+        """A controller-local archive is not a download of its destination.
+
+        Args:
+            rule: Rule instance under test.
+            remote_src: Raw ``remote_src`` option value.
+            expected: Whether R103 must report the executed destination.
+        """
+        options: YAMLDict = {"src": "https://example.invalid/bundle.tar.gz", "dest": "/tmp/app"}
+        if remote_src is not None:
+            options["remote_src"] = remote_src  # type: ignore[assignment]
+        g, _, exec_id = _make_two_tasks(
+            task1_module="ansible.builtin.unarchive",
+            task1_options=options,
+            task1_line=5,
+            task2_module="ansible.builtin.shell",
+            task2_options={"_raw_params": "/tmp/app/bin/run"},
+            task2_line=15,
+        )
+        result = rule.process(g, exec_id)
+        assert result is not None
+        assert result.verdict is expected
+
+    def test_file_dest_child_no_trigger(self, rule: DownloadExecGraphRule) -> None:
+        """A child path of a file destination is not the downloaded file.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        g, _, exec_id = _make_two_tasks(
+            task1_module="ansible.builtin.get_url",
+            task1_options={"url": "{{ url }}", "dest": "/tmp/script.sh"},
+            task1_line=5,
+            task2_module="ansible.builtin.shell",
+            task2_options={"_raw_params": "bash /tmp/script.sh/child"},
+            task2_line=15,
+        )
+        result = rule.process(g, exec_id)
+        assert result is not None
+        assert result.verdict is False
+
+    def test_read_only_operand_no_trigger(self, rule: DownloadExecGraphRule) -> None:
+        """Reading a downloaded file is not executing it.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        for command in ("sha256sum /tmp/file", "cat /tmp/file", 'bash -c "cat /tmp/file"'):
+            g, _, exec_id = _make_two_tasks(
+                task1_module="ansible.builtin.get_url",
+                task1_options={"url": "https://example.invalid/file", "dest": "/tmp/file"},
+                task1_line=5,
+                task2_module="ansible.builtin.shell",
+                task2_options={"_raw_params": command},
+                task2_line=15,
+            )
+            result = rule.process(g, exec_id)
+            assert result is not None
+            assert result.verdict is False, command
+
+        g, _, exec_id = _make_two_tasks(
+            task1_module="ansible.builtin.get_url",
+            task1_options={"url": "https://example.invalid/file", "dest": "/tmp/file"},
+            task1_line=5,
+            task2_module="ansible.builtin.shell",
+            task2_options={"_raw_params": "bash /tmp/file"},
+            task2_line=15,
+        )
+        result = rule.process(g, exec_id)
+        assert result is not None
+        assert result.verdict is True
+
+    @pytest.mark.parametrize(  # type: ignore[untyped-decorator]
+        ("command", "expected"),
+        [
+            # A separator inside quotes is text, not a second command.
+            ('echo "status; /tmp/run.sh"', False),
+            # Shell control words and grouping still expose the command.
+            ("if test -x /tmp/run.sh; then /tmp/run.sh; fi", True),
+            ("for i in 1; do /tmp/run.sh; done", True),
+            ("{ /tmp/run.sh; }", True),
+            ("! /tmp/run.sh", True),
+            ("(/tmp/run.sh)", True),
+            ("out=$(/tmp/run.sh)", True),
+            # A shell fed the script on stdin executes it.
+            ("bash < /tmp/run.sh", True),
+            # A script argument is data for the script, not a nested command.
+            ("bash /opt/show-args.sh '/tmp/run.sh --help'", False),
+            ("bash /opt/show-args.sh -c '/tmp/run.sh --help'", False),
+            # Interpreter options that take a value do not hide the script.
+            ("bash -o pipefail /tmp/run.sh", True),
+            ("bash -euo pipefail /tmp/run.sh", True),
+            ("bash -o pipefail -c '/tmp/run.sh'", True),
+            ("python -W ignore /tmp/run.sh", True),
+            # Versioned Python and templated interpreter names are interpreters.
+            ("python3.11 /tmp/run.sh", True),
+            ("{{ ansible_python_interpreter }} /tmp/run.sh", True),
+            # Command strings are commands even when they contain no space.
+            ("bash -c '/tmp/run.sh;echo'", True),
+            # Command substitutions execute their body.
+            ("echo $(/tmp/run.sh)", True),
+            ('echo "$(/tmp/run.sh)"', True),
+            ("echo `/tmp/run.sh`", True),
+            ("echo $(cat /tmp/run.sh)", False),
+            # eval assembles all of its arguments into one command.
+            ('eval "sh" "-c" "/tmp/run.sh"', True),
+            ('eval "echo" " /tmp/run.sh --help"', False),
+            # case subjects and patterns are compared, not executed.
+            ("case /tmp/run.sh in *) echo no;; esac", False),
+            ("case x in /tmp/run.sh) echo no;; esac", False),
+            ("case x in a) /tmp/run.sh;; esac", True),
+            # Here-document bodies are data unless an interpreter runs them.
+            ("cat <<'EOF'\n/tmp/run.sh\nEOF", False),
+            ("tee /tmp/log <<EOF\n/tmp/run.sh\nEOF", False),
+            ("bash <<'EOF'\n/tmp/run.sh\nEOF", True),
+            ("sudo sh -s <<EOF\n/tmp/run.sh\nEOF", True),
+            ("bash <<-EOF\n\t/tmp/run.sh\n\tEOF", True),
+            ("cat <<EOF\n/tmp/run.sh\nEOF\n/tmp/run.sh", True),
+            # Each here-document body is classified by its own consumer.
+            ("cat <<'DATA'; bash <<'SCRIPT'\n/tmp/run.sh\nDATA\necho safe\nSCRIPT", False),
+            ("cat <<'DATA'; bash <<'SCRIPT'\necho safe\nDATA\n/tmp/run.sh\nSCRIPT", True),
+            # A redirection before the command does not hide the command.
+            (">/dev/null /tmp/run.sh", True),
+            ("bash 0</tmp/run.sh", True),
+            ("bash 0< /tmp/run.sh", True),
+            # Shell comments are not commands; a quoted or embedded # is text.
+            ("echo ok # do not run; /tmp/run.sh", False),
+            ('echo "#; /tmp/run.sh"', False),
+            ("echo ok#notacomment; /tmp/run.sh", True),
+            # Process substitutions execute their body; quoted text does not.
+            ("cat <(/tmp/run.sh)", True),
+            ("cat >(/tmp/run.sh)", True),
+            ("echo '<(/tmp/run.sh)'", False),
+            ('echo "<(/tmp/run.sh)"', False),
+            # Wrapper command-string and lookup forms.
+            ("env -S 'bash /tmp/run.sh'", True),
+            ("env --split-string='bash /tmp/run.sh'", True),
+            ("env -S 'cat /tmp/run.sh'", False),
+            ("command /tmp/run.sh", True),
+            ("command -v /tmp/run.sh", False),
+            ("command -V /tmp/run.sh", False),
+            # Wrapper long options with separate values do not hide the command.
+            ("sudo --user root /tmp/run.sh", True),
+            ("sudo --group root /tmp/run.sh", True),
+            ("env --unset NAME /tmp/run.sh", True),
+            ("env --chdir /tmp /tmp/run.sh", True),
+            ("timeout --signal TERM 10 /tmp/run.sh", True),
+            ("timeout --kill-after 5 10 /tmp/run.sh", True),
+            # Launchers run their operand; read-only forms do not.
+            ("java -jar /tmp/run.sh", True),
+            ("java -cp lib -jar /tmp/run.sh", True),
+            ("java -cp /tmp/run.sh Main", False),
+            ("setsid /tmp/run.sh", True),
+            ("setsid -f /tmp/run.sh", True),
+            ("su -c /tmp/run.sh", True),
+            ("su -c 'bash /tmp/run.sh --flag'", True),
+            ("su -c 'cat /tmp/run.sh'", False),
+            ("runuser -u root -c '/tmp/run.sh --flag'", True),
+            # find -exec vectors run through the interpreter and wrapper logic.
+            ("find /work -exec sh /tmp/run.sh \\;", True),
+            ("find /work -exec /tmp/run.sh \\;", True),
+            ("find /work -execdir /tmp/run.sh +", True),
+            ("find /work -exec cat /tmp/run.sh \\;", False),
+            ("echo -exec /tmp/run.sh", False),
+            # Command-string operands, not script options or later arguments.
+            ("bash -c '-x' /tmp/run.sh", False),
+            ("bash -c '/tmp/run.sh'", True),
+            # Shell and PowerShell strings are commands.
+            ("sh -c '/tmp/run.sh'", True),
+            ("pwsh -Command '/tmp/run.sh'", True),
+            # Non-shell literals are not parsed as shell command words.
+            ("python -c \"'/tmp/run.sh'\"", False),
+            ("node -e 'console.log(\"/tmp/run.sh\")'", False),
+            ("node -e 'console.log(`/tmp/run.sh`)'", False),
+            ("ruby -e 'puts \"/tmp/run.sh\"'", False),
+            ("php -r 'echo \"/tmp/run.sh\";'", False),
+            ("lua -e 'print(\"/tmp/run.sh\")'", False),
+            # Python and Perl launch calls execute the downloaded path.
+            ("python -c 'import os; os.system(\"/tmp/run.sh\")'", True),
+            ('python -c \'import subprocess; subprocess.run(["/tmp/run.sh", "--flag"])\'', True),
+            ('python -c \'import subprocess; subprocess.run(["bash", "/tmp/run.sh"])\'', True),
+            ("python -c 'import subprocess; subprocess.run(\"/tmp/run.sh\", shell=True)'", True),
+            ('python -c \'import os; os.execv("/tmp/run.sh", ["/tmp/run.sh"])\'', True),
+            ("python -c 'open(\"/tmp/run.sh\").read()'", False),
+            ("python -c 'import os; os.system(\"cat /tmp/run.sh\")'", False),
+            ("perl -e 'system(\"/tmp/run.sh\")'", True),
+            ('perl -e \'system("bash", "/tmp/run.sh")\'', True),
+            ("perl -e 'exec(\"/tmp/run.sh\")'", True),
+            ('perl -e \'open(my $fh, "<", "/tmp/run.sh"); print <$fh>\'', False),
+            ("perl -e 'system(\"cat /tmp/run.sh\")'", False),
+            # Backticks execute only in interpreters that run them.
+            ("perl -e '`/tmp/run.sh`'", True),
+            ("ruby -e '`/tmp/run.sh`'", True),
+            ("php -r '`/tmp/run.sh`;'", True),
+            # Here-documents piped into an interpreter execute their body.
+            ("cat <<EOF | sh\n/tmp/run.sh\nEOF", True),
+            ("cat <<'EOF' | sudo sh -s\n/tmp/run.sh\nEOF", True),
+            ("cat <<EOF | grep x\n/tmp/run.sh\nEOF", False),
+            ("cat <<EOF | bash /opt/other.sh\n/tmp/run.sh\nEOF", False),
+            # Here-doc bodies whose interpreter does not read stdin are data.
+            ("sh -c 'cat' <<'EOF'\n/tmp/run.sh\nEOF", False),
+            ("bash /opt/other.sh <<'EOF'\n/tmp/run.sh\nEOF", False),
+            ('bash -s -- "$VERSION" <<EOF\n/tmp/run.sh\nEOF', True),
+            ("<<'EOF' bash\n/tmp/run.sh\nEOF", True),
+            # Unquoted here-document data still expands command substitutions.
+            ("cat <<EOF\n$(/tmp/run.sh)\nEOF", True),
+            ("cat <<'EOF'\n$(/tmp/run.sh)\nEOF", False),
+            # Unclosed data here-documents do not turn their body into commands.
+            ("cat <<EOF\n/tmp/run.sh", False),
+            # Piped download content executed by a stdin-reading interpreter.
+            ("cat /tmp/run.sh | sudo bash", True),
+            ("cat /tmp/run.sh | sh -s -- --flag", True),
+            ("cat /tmp/run.sh | sh", True),
+            ("echo /tmp/run.sh | sh", True),
+            ("printf '%s\\n' /tmp/run.sh | sh", True),
+            ("ls /tmp/run.sh | sh", True),
+            ("cat /tmp/run.sh | grep x", False),
+            ("cat /tmp/run.sh | bash /opt/other.sh", False),
+            ("cat /tmp/run.sh && bash", False),
+            ("cat /tmp/run.sh; sh", False),
+            # A path printed after another word does not start a command line.
+            ("printf 'echo %s\\n' /tmp/run.sh | sh", False),
+            ("echo x /tmp/run.sh | sh", False),
+            ("sha256sum /tmp/run.sh | sh", False),
+        ],
+    )
+    def test_command_forms(self, rule: DownloadExecGraphRule, command: str, expected: bool) -> None:
+        """Execution positions are recognised through shell syntax.
+
+        Args:
+            rule: Rule instance under test.
+            command: Command executed after the download.
+            expected: Whether R103 must report the downloaded artifact.
+        """
+        g, _, exec_id = _make_two_tasks(
+            task1_module="ansible.builtin.get_url",
+            task1_options={"url": "https://example.invalid/run.sh", "dest": "/tmp/run.sh"},
+            task1_line=5,
+            task2_module="ansible.builtin.shell",
+            task2_options={"_raw_params": command},
+            task2_line=15,
+        )
+        result = rule.process(g, exec_id)
+        assert result is not None
+        assert result.verdict is expected, command
+
+    def test_deeply_nested_command_substitutions(self, rule: DownloadExecGraphRule) -> None:
+        """Deep nesting is segmented iteratively instead of hitting recursion limits.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        depth = 1500
+        command = "$(" * depth + "/tmp/run.sh" + ")" * depth
+        g, _, exec_id = _make_two_tasks(
+            task1_module="ansible.builtin.get_url",
+            task1_options={"url": "https://example.invalid/run.sh", "dest": "/tmp/run.sh"},
+            task1_line=5,
+            task2_module="ansible.builtin.shell",
+            task2_options={"_raw_params": command},
+            task2_line=15,
+        )
+        result = rule.process(g, exec_id)
+        assert result is not None
+        assert result.verdict is True
+
+    def test_argv_list_triggers(self, rule: DownloadExecGraphRule) -> None:
+        """List-valued ``argv`` words still identify the executed artifact.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        g, _, exec_id = _make_two_tasks(
+            task1_module="ansible.builtin.get_url",
+            task1_options={"url": "{{ url }}", "dest": "/tmp/run.sh"},
+            task1_line=5,
+            task2_module="ansible.builtin.command",
+            task2_options={"argv": ["/tmp/run.sh"]},
+            task2_line=15,
+        )
+        result = rule.process(g, exec_id)
+        assert result is not None
+        assert result.verdict is True
+
+    def test_wrapper_named_explicit_path_triggers(self, rule: DownloadExecGraphRule) -> None:
+        """An explicit path to a wrapper-named binary is still executed.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        for command, expected in (
+            ("/tmp/env", True),
+            ("/tmp/time --version", True),
+            ("/usr/bin/sudo /tmp/run.sh", True),
+            ("/tmp/env bash /tmp/run.sh", True),
+        ):
+            dest = command.split()[0]
+            g, _, exec_id = _make_two_tasks(
+                task1_module="ansible.builtin.get_url",
+                task1_options={"url": "https://example.invalid/tool", "dest": dest},
+                task1_line=5,
+                task2_module="ansible.builtin.shell",
+                task2_options={"_raw_params": command},
+                task2_line=15,
+            )
+            result = rule.process(g, exec_id)
+            assert result is not None
+            assert result.verdict is expected, command
+
+    def test_templated_dest_requires_execution_position(self, rule: DownloadExecGraphRule) -> None:
+        """Inspecting a templated destination is not executing it.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        for command, expected in (
+            ('cat "{{ download_dir }}/run.sh"', False),
+            ('bash "{{ download_dir }}/run.sh"', True),
+        ):
+            g, _, exec_id = _make_two_tasks(
+                task1_module="ansible.builtin.get_url",
+                task1_options={
+                    "url": "https://example.invalid/run.sh",
+                    "dest": "{{ download_dir }}/run.sh",
+                },
+                task1_line=5,
+                task2_module="ansible.builtin.shell",
+                task2_options={"_raw_params": command},
+                task2_line=15,
+            )
+            result = rule.process(g, exec_id)
+            assert result is not None
+            assert result.verdict is expected, command
+
+    def test_templated_directory_dest_boundary(self, rule: DownloadExecGraphRule) -> None:
+        """A templated directory matches children, not similarly named siblings.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        for command, expected in (
+            ("bash {{ checkout }}/bin/run", True),
+            ("bash {{ checkout }}.bak/bin/run", False),
+        ):
+            g, _, exec_id = _make_two_tasks(
+                task1_module="ansible.builtin.git",
+                task1_options={
+                    "repo": "https://example.invalid/repo.git",
+                    "dest": "{{ checkout }}",
+                },
+                task1_line=5,
+                task2_module="ansible.builtin.shell",
+                task2_options={"_raw_params": command},
+                task2_line=15,
+            )
+            result = rule.process(g, exec_id)
+            assert result is not None
+            assert result.verdict is expected, command
+
+    def test_directory_listing_no_trigger(self, rule: DownloadExecGraphRule) -> None:
+        """Listing a directory does not name a file inside it.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        g, _, exec_id = _make_two_tasks(
+            task1_module="ansible.builtin.get_url",
+            task1_options={"url": "{{ url }}", "dest": "/tmp/downloads/"},
+            task1_line=5,
+            task2_module="ansible.builtin.shell",
+            task2_options={"_raw_params": "ls /tmp/downloads/; echo done"},
             task2_line=15,
         )
         result = rule.process(g, exec_id)

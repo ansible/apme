@@ -16,7 +16,7 @@ ai_prompt: |
 
 ## Download exec (R103)
 
-Checks APME's inbound and command module profiles. It searches preceding tasks in the same play for a templated download source, then checks whether that task's destination string appears in a later command. This is a local string-based analysis, not ARI annotation or path containment analysis.
+Checks APME's inbound and command module profiles. It searches preceding tasks in the same play for a download, then checks whether the downloaded destination is the artifact executed by a later command. The source URL may be literal or templated; the destination must name the same path (executing `/tmp/script.sh.bak` is not attributed to a download of `/tmp/script.sh`), and the path must be in an execution position (an operand of a read-only command such as `cat` does not count). Directory destinations match a file inside them, never the directory itself. Command execution is approximated locally: content run by an interpreter (shell/PowerShell command strings such as `bash -c`, Python/Perl launch calls and Perl/Ruby/PHP backtick commands, command substitutions, here-document bodies fed to a shell, piped content that a shell reads as commands, `find -exec` commands and launchers such as `java -jar`, `su -c` or `setsid`) is followed, while read-only operands (for example `cat`, `open(...).read()`, or a path printed after another word in a pipeline producer), comments, literal non-shell command strings and here-document bodies read as data are not. For `unarchive`, the destination only counts as downloaded content when `remote_src` is set. This is a local string-based analysis, not ARI annotation or path containment analysis.
 
 ### Example: violation
 
