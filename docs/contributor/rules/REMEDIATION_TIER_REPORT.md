@@ -45,7 +45,7 @@ Analysis of default remediation routing for all rules. Regenerate with:
 | L012 | OPA | low | task | Avoid state=latest; pin package versions. |
 | L013 | OPA | medium | task | command/shell/raw need changed_when or creates/removes. |
 | L015 | OPA | low | task | Avoid Jinja in when; use variables. |
-| L018 | OPA | high | play | become_user should have corresponding become. |
+| L018 | OPA | high | play | become_user requires become to be enabled. |
 | L020 | OPA | high | task | mode should be string with leading zero. |
 | L021 | OPA | low | task | Set mode explicitly for file/copy/template. |
 | L022 | OPA | low | task | Shell with pipe should set set -o pipefail. |
