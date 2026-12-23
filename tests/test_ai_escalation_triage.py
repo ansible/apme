@@ -177,7 +177,7 @@ async def test_skip_all_ai_reports_declined_findings() -> None:
     Returns:
         None.
     """
-    from unittest.mock import AsyncMock, patch
+    from unittest.mock import Mock, patch
 
     from apme_engine.daemon.engine_server import EngineServicer
     from apme_engine.daemon.session import SessionState
@@ -202,7 +202,7 @@ async def test_skip_all_ai_reports_declined_findings() -> None:
     session.awaiting_ai_triage = True
     session.file_violations = [{"rule_id": "L001", "file": "play.yml", "line": 2, "scope": "file"}]
 
-    with patch("apme_engine.daemon.engine_server.emit_fix_completed", new_callable=AsyncMock) as emit:
+    with patch("apme_engine.daemon.engine_server.schedule_fix_completed", new_callable=Mock) as emit:
         events = [event async for event in EngineServicer()._session_handle_ai_escalate(session, [])]
 
     assert [event.WhichOneof("event") for event in events] == ["result"]
@@ -215,7 +215,7 @@ async def test_skip_all_ai_reports_declined_findings() -> None:
     assert result.report is not None
     assert result.report.remaining_manual == 2
     assert result.report.remaining_ai == 0
-    emitted = emit.await_args
+    emitted = emit.call_args
     assert emitted is not None
     assert emitted.args[0].summary.total == 2
     assert emitted.args[0].summary.manual_review == 2

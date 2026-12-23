@@ -57,6 +57,7 @@ from apme_engine.daemon.engine_session_result import EngineSessionResultMixin
 from apme_engine.daemon.engine_session_stream import EngineSessionStreamMixin
 from apme_engine.daemon.event_emitter import emit_fix_completed as emit_fix_completed
 from apme_engine.daemon.event_emitter import emit_register_rules, start_sinks
+from apme_engine.daemon.event_emitter import schedule_fix_completed as schedule_fix_completed
 from apme_engine.daemon.grpc_tls import (
     EngineTlsConfigError,
     engine_server_credentials,

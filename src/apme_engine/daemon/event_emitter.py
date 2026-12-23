@@ -17,6 +17,7 @@ import logging
 from typing import Protocol
 
 from apme.v1 import reporting_pb2
+from apme_engine.daemon.shutdown import EMIT_DRAIN_TIMEOUT_S as EMIT_DRAIN_TIMEOUT_S
 
 logger = logging.getLogger("apme.events")
 
@@ -62,6 +63,13 @@ _sinks: list[EventSink] = []
 _rule_retry_task: asyncio.Task[None] | None = None
 _rule_catalog_registered: bool = False
 
+#: In-flight fix-completed emissions (issue #537); drained at shutdown.
+_emit_tasks: set[asyncio.Task[None]] = set()
+
+#: Set while ``stop_sinks`` drains: no new emission may be scheduled once
+#: shutdown began, so the drain cannot race with producers adding work.
+_shutting_down: bool = False
+
 
 async def _emit_fix_to_sink(
     sink: EventSink,
@@ -85,6 +93,30 @@ async def emit_fix_completed(event: reporting_pb2.FixCompletedEvent) -> None:
         *(_emit_fix_to_sink(sink, event) for sink in list(_sinks)),
         return_exceptions=True,
     )
+
+
+def schedule_fix_completed(event: reporting_pb2.FixCompletedEvent) -> asyncio.Task[None] | None:
+    """Schedule best-effort FixCompletedEvent fan-out without blocking (issue #537).
+
+    Session streams must not wait on reporting-sink RPCs: a slow or down
+    Gateway would otherwise delay ``SessionResult`` delivery and session
+    teardown after the result was already yielded.  The emission runs as a
+    tracked background task and is drained (with a bounded grace) by
+    ``stop_sinks`` at engine shutdown.
+
+    Args:
+        event: Completed fix event to broadcast.
+
+    Returns:
+        The background task delivering the event, or None when no sinks
+        are registered or shutdown is already draining (nothing accepted).
+    """
+    if _shutting_down or not _sinks:
+        return None
+    task = asyncio.create_task(emit_fix_completed(event), name="fix-completed-emit")
+    _emit_tasks.add(task)
+    task.add_done_callback(_emit_tasks.discard)
+    return task
 
 
 async def _attempt_register_rules(
@@ -210,19 +242,43 @@ async def start_sinks() -> None:
 
 
 async def stop_sinks() -> None:
-    """Stop all registered sinks and cancel any pending retry task."""
-    global _rule_retry_task, _rule_catalog_registered  # noqa: PLW0603
+    """Stop all registered sinks and cancel any pending retry task.
 
-    if _rule_retry_task is not None:
-        _rule_retry_task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await _rule_retry_task
-        _rule_retry_task = None
+    In-flight fix-completed emissions scheduled by
+    ``schedule_fix_completed`` are drained first with a bounded grace
+    (``EMIT_DRAIN_TIMEOUT_S``, the longest reporting RPC deadline).  New
+    emissions are refused for the duration of the drain, so producers
+    cannot add work after it started; tasks still stuck when the grace
+    expires are cancelled so shutdown cannot hang on an unresponsive
+    reporting sink.
+    """
+    global _rule_retry_task, _rule_catalog_registered, _shutting_down  # noqa: PLW0603
 
-    for sink in _sinks:
-        try:
-            await sink.stop()
-        except Exception:
-            logger.warning("Failed to stop sink %s", type(sink).__name__)
-    _sinks.clear()
-    _rule_catalog_registered = False
+    _shutting_down = True
+    try:
+        if _rule_retry_task is not None:
+            _rule_retry_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await _rule_retry_task
+            _rule_retry_task = None
+
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + EMIT_DRAIN_TIMEOUT_S
+        while _emit_tasks:
+            remaining = deadline - loop.time()
+            if remaining <= 0:
+                stuck = list(_emit_tasks)
+                for task in stuck:
+                    task.cancel()
+                await asyncio.gather(*stuck, return_exceptions=True)
+                break
+            await asyncio.wait(set(_emit_tasks), timeout=remaining)
+    finally:
+        for sink in _sinks:
+            try:
+                await sink.stop()
+            except Exception:
+                logger.warning("Failed to stop sink %s", type(sink).__name__)
+        _sinks.clear()
+        _rule_catalog_registered = False
+        _shutting_down = False
