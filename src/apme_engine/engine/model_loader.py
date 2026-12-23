@@ -1332,6 +1332,104 @@ def load_role(
     return roleObj
 
 
+def _is_test_content_path(root: str, target: str) -> bool:
+    """Return True when target is test content relative to root.
+
+    Every component of the relative path is inspected, so nested test
+    trees (e.g. ``roles/app/tests/roles/helper``) are recognized too, not
+    just a ``tests/`` directory directly below ``root``.
+
+    Args:
+        root: Directory the path was discovered under.
+        target: Discovered path.
+
+    Returns:
+        True if any component of the path is tests/ or molecule/.
+    """
+    try:
+        rel = os.path.relpath(target, root)
+    except ValueError:
+        return False
+    if rel == os.pardir or rel.startswith(os.pardir + os.sep):
+        return False
+    parts = rel.split(os.sep)
+    return any(part in ("tests", "molecule") for part in parts)
+
+
+def _has_hidden_path_component(root: str, target: str) -> bool:
+    """Return True when target has a dot-prefixed component below root.
+
+    Playbook discovery skips dot-prefixed directories (``.ansible/``,
+    ``.venv/``, etc.); role discovery must apply the same scope rule so
+    dependency/tool directories do not leak into ordinary scans.
+
+    Args:
+        root: Directory the path was discovered under.
+        target: Discovered path.
+
+    Returns:
+        True if any relative path component starts with a dot.
+    """
+    try:
+        rel = os.path.relpath(target, root)
+    except ValueError:
+        return False
+    if rel == os.pardir or rel.startswith(os.pardir + os.sep):
+        return False
+    return any(part.startswith(".") for part in rel.split(os.sep))
+
+
+def _effective_role_path(role_dir: str, basedir: str = "") -> str:
+    """Return the path ``load_role`` will actually read for a role directory.
+
+    ``load_role`` may redirect a role directory to a same-named child
+    directory (``.../role.name/role.name``). Resolve that redirect before
+    validating containment so a symlinked child cannot escape the scan root.
+
+    Args:
+        role_dir: Candidate role directory.
+        basedir: Base directory used by ``load_role`` for relative paths.
+
+    Returns:
+        Effective path that ``load_role`` would read.
+    """
+    fullpath = ""
+    if os.path.exists(role_dir) and role_dir not in ("", "."):
+        fullpath = role_dir
+    if os.path.exists(os.path.join(basedir, role_dir)):
+        fullpath = os.path.normpath(os.path.join(basedir, role_dir))
+    if not fullpath:
+        return role_dir
+    basename = os.path.basename(fullpath)
+    redirected = os.path.join(fullpath, basename)
+    if os.path.exists(redirected):
+        fullpath = redirected
+    return fullpath
+
+
+def _is_within_root(root: str, target: str) -> bool:
+    """Return True when target resolves inside root.
+
+    Recursive role discovery can encounter symlinked directories. Without
+    this check a ``roles`` symlink inside the project could pull role
+    content from an arbitrary external directory into the scan.
+
+    Args:
+        root: Scan root directory.
+        target: Path discovered under root.
+
+    Returns:
+        True when the resolved target stays inside the resolved root.
+    """
+    root_real = os.path.realpath(root)
+    target_real = os.path.realpath(target)
+    try:
+        return os.path.commonpath([root_real, target_real]) == root_real
+    except ValueError:
+        # Different drives on Windows cannot share a common path.
+        return False
+
+
 def load_roles(
     path: str,
     basedir: str = "",
@@ -1364,18 +1462,28 @@ def load_roles(
     if path == "":
         return []
     roles_patterns = ["roles", "playbooks/roles", "playbook/roles"]
-    roles_dir_path = ""
+    roles_dir_paths: list[str] = []
     for r_p in roles_patterns:
         candidate = os.path.join(path, r_p)
-        if os.path.exists(candidate):
-            roles_dir_path = candidate
-            break
-    if not roles_dir_path:
-        pattern = os.path.join(path, "**", "roles")
-        found_roles = safe_glob(pattern, recursive=True)
-        found_roles = [r for r in found_roles if r.endswith("/roles")]
-        if found_roles:
-            roles_dir_path = found_roles[0]
+        if os.path.isdir(candidate) and _is_within_root(path, candidate):
+            roles_dir_paths.append(candidate)
+    # A repository can define roles next to any playbook (e.g. one roles/ dir
+    # per fixture or per playbook subdirectory), so collect every roles dir,
+    # not just the first one found.
+    for found in safe_glob(os.path.join(path, "**", "roles"), recursive=True):
+        if found.endswith("/roles") and os.path.isdir(found) and _is_within_root(path, found):
+            roles_dir_paths.append(found)
+    # Deduplicate (explicit patterns overlap the recursive search) and sort so
+    # loading order is deterministic.
+    roles_dir_paths = sorted({os.path.normpath(r) for r in roles_dir_paths})
+    # Hidden directories (e.g. .ansible/roles) are not project content and
+    # must never be scanned, regardless of include_test_contents.
+    roles_dir_paths = [r for r in roles_dir_paths if not _has_hidden_path_component(path, r)]
+
+    # Test content is excluded by default, matching load_playbooks(): roles
+    # under tests/ or molecule/ are only loaded when explicitly requested.
+    if not include_test_contents:
+        roles_dir_paths = [r for r in roles_dir_paths if not _is_test_content_path(path, r)]
 
     def is_role_dir(found_dirs: list[str]) -> bool:
         """Check if a directory contains role structure (tasks, handlers, etc.).
@@ -1405,23 +1513,27 @@ def load_roles(
         return len(role_dir_patterns.intersection(set(found_dirs))) > 0
 
     role_dirs = []
-    if roles_dir_path:
+    for roles_dir_path in roles_dir_paths:
         dirs = sorted(os.listdir(roles_dir_path))
         for dir_name in dirs:
             candidate = os.path.join(roles_dir_path, dir_name)
-            # Skip non-directories (e.g. roles/requirements.yml as a file)
-            if not os.path.isdir(candidate):
+            # Skip non-directories (e.g. roles/requirements.yml as a file),
+            # dot-prefixed role entries, and symlinked roles that resolve
+            # outside the scan root.
+            if dir_name.startswith(".") or not os.path.isdir(candidate) or not _is_within_root(path, candidate):
                 continue
             dirs_in_cand = os.listdir(candidate)
-            if is_role_dir(dirs_in_cand):
+            if is_role_dir(dirs_in_cand) and candidate not in role_dirs:
                 role_dirs.append(candidate)
 
     if include_test_contents:
         test_targets_dir = os.path.join(path, "tests/integration/targets")
-        if os.path.exists(test_targets_dir):
+        if os.path.exists(test_targets_dir) and _is_within_root(path, test_targets_dir):
             test_names = os.listdir(test_targets_dir)
             for test_name in test_names:
                 test_dir = os.path.join(test_targets_dir, test_name)
+                if not os.path.isdir(test_dir) or not _is_within_root(path, test_dir):
+                    continue
                 test_tasks_dir = os.path.join(test_dir, "tasks")
                 test_sub_roles_dir = os.path.join(test_dir, "roles")
                 if os.path.exists(test_tasks_dir):
@@ -1431,7 +1543,8 @@ def load_roles(
                     for test_sub_role_name in test_sub_role_names:
                         test_sub_role_dir = os.path.join(test_sub_roles_dir, test_sub_role_name)
                         # Skip non-directories (e.g. requirements.yml as a file)
-                        if not os.path.isdir(test_sub_role_dir):
+                        # and symlinked roles that resolve outside the scan root.
+                        if not os.path.isdir(test_sub_role_dir) or not _is_within_root(path, test_sub_role_dir):
                             continue
                         role_dirs.append(test_sub_role_dir)
 
@@ -1447,11 +1560,19 @@ def load_roles(
                 if _role_path not in role_dirs:
                     role_dirs.append(str(_role_path))
 
+    # The same role can be discovered through multiple routes (explicit
+    # patterns, recursive search, test targets, yaml_label_list).
+    role_dirs = list(dict.fromkeys(os.path.normpath(r) for r in role_dirs))
+
     if not role_dirs:
         return []
 
     roles: list[Role | str] = []
     for role_dir in role_dirs:
+        # Validate the effective path after load_role's same-name redirect so a
+        # symlinked redirect or test target cannot read outside the scan root.
+        if not _is_within_root(path, _effective_role_path(role_dir, basedir)):
+            continue
         try:
             # A role found through the recursive fallback may live inside a
             # vendored collection. The nearest collection metadata wins over

@@ -154,6 +154,151 @@ def default_engine_handler(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[io
 class TestLoadRoles:
     """Tests for load_roles directory discovery."""
 
+    def test_loads_roles_from_every_roles_dir(self, tmp_path: Path) -> None:
+        """Roles in nested per-playbook roles dirs are all loaded.
+
+        Regression test for a repository that defines one roles/ dir per
+        playbook subtree: only the first roles dir used to be loaded, so
+        every other subtree's roles were silently dropped.
+
+        Args:
+            tmp_path: Pytest temporary directory fixture.
+        """
+        for subtree in ("one", "two"):
+            tasks_dir = tmp_path / subtree / "roles" / "shared_role" / "tasks"
+            tasks_dir.mkdir(parents=True)
+            (tasks_dir / "main.yml").write_text("---\n- name: Hello\n  ansible.builtin.debug:\n    msg: hi\n")
+
+        roles = load_roles(str(tmp_path), basedir=str(tmp_path), load_children=False)
+
+        assert [str(r) for r in roles] == ["one/roles/shared_role", "two/roles/shared_role"]
+
+    def test_test_content_roles_are_opt_in(self, tmp_path: Path) -> None:
+        """Roles under tests/ or molecule/ load only with include_test_contents.
+
+        Nested test trees (a tests/ dir below the project root) are excluded
+        too, not just tests/ as the first path component.
+
+        Args:
+            tmp_path: Pytest temporary directory fixture.
+        """
+        for location in (
+            "tests/integration/targets/demo/roles/helper",
+            "molecule/default/roles/helper",
+            "roles/app/tests/roles/helper",
+        ):
+            tasks_dir = tmp_path / location / "tasks"
+            tasks_dir.mkdir(parents=True)
+            (tasks_dir / "main.yml").write_text("---\n- name: Hello\n  ansible.builtin.debug:\n    msg: hi\n")
+
+        assert load_roles(str(tmp_path), basedir=str(tmp_path), load_children=False) == []
+
+        roles = load_roles(
+            str(tmp_path),
+            basedir=str(tmp_path),
+            include_test_contents=True,
+            load_children=False,
+        )
+
+        assert sorted(str(r) for r in roles) == [
+            "molecule/default/roles/helper",
+            "roles/app/tests/roles/helper",
+            "tests/integration/targets/demo/roles/helper",
+        ]
+
+    def test_symlinked_roles_outside_scan_root_are_ignored(self, tmp_path: Path) -> None:
+        """Roles reached through a symlink outside the scan root are not loaded.
+
+        Args:
+            tmp_path: Pytest temporary directory fixture.
+        """
+        outside_role = tmp_path / "outside" / "roles" / "external"
+        (outside_role / "tasks").mkdir(parents=True)
+        (outside_role / "tasks" / "main.yml").write_text("---\n- name: Hello\n  ansible.builtin.debug:\n    msg: hi\n")
+
+        root = tmp_path / "project"
+        root.mkdir()
+        # Nested roles symlink discovered by the recursive search.
+        (root / "sub").mkdir()
+        (root / "sub" / "roles").symlink_to(tmp_path / "outside" / "roles", target_is_directory=True)
+        # A role symlink inside a real roles dir.
+        (root / "roles").mkdir()
+        (root / "roles" / "linked").symlink_to(outside_role, target_is_directory=True)
+
+        assert load_roles(str(root), basedir=str(root), load_children=False) == []
+
+    def test_same_name_redirect_symlink_outside_scan_root_is_ignored(self, tmp_path: Path) -> None:
+        """A same-named child redirect escaping the scan root is not loaded.
+
+        Args:
+            tmp_path: Pytest temporary directory fixture.
+        """
+        outside_role = tmp_path / "outside" / "role"
+        (outside_role / "tasks").mkdir(parents=True)
+        (outside_role / "tasks" / "main.yml").write_text(
+            "---\n- name: Outside\n  ansible.builtin.debug:\n    msg: outside\n"
+        )
+
+        root = tmp_path / "project"
+        app_role = root / "roles" / "app"
+        (app_role / "tasks").mkdir(parents=True)
+        (app_role / "tasks" / "main.yml").write_text("---\n- name: Inside\n  ansible.builtin.debug:\n    msg: inside\n")
+        (app_role / "app").symlink_to(outside_role, target_is_directory=True)
+
+        assert load_roles(str(root), basedir=str(root), load_children=False) == []
+
+    def test_test_target_symlink_outside_scan_root_is_ignored(self, tmp_path: Path) -> None:
+        """A symlinked test target resolving outside the scan root is ignored.
+
+        Args:
+            tmp_path: Pytest temporary directory fixture.
+        """
+        outside_target = tmp_path / "outside" / "target"
+        (outside_target / "tasks").mkdir(parents=True)
+        (outside_target / "tasks" / "main.yml").write_text(
+            "---\n- name: Outside\n  ansible.builtin.debug:\n    msg: outside\n"
+        )
+
+        root = tmp_path / "project"
+        targets = root / "tests" / "integration" / "targets"
+        targets.mkdir(parents=True)
+        (targets / "demo").symlink_to(outside_target, target_is_directory=True)
+
+        assert (
+            load_roles(
+                str(root),
+                basedir=str(root),
+                include_test_contents=True,
+                load_children=False,
+            )
+            == []
+        )
+
+    def test_hidden_role_directories_are_ignored(self, tmp_path: Path) -> None:
+        """Dot-prefixed role directories are not project content.
+
+        Args:
+            tmp_path: Pytest temporary directory fixture.
+        """
+        for location in (".ansible/roles/helper", "roles/.hidden"):
+            tasks_dir = tmp_path / location / "tasks"
+            tasks_dir.mkdir(parents=True)
+            (tasks_dir / "main.yml").write_text("---\n- name: Hello\n  ansible.builtin.debug:\n    msg: hi\n")
+
+        visible_tasks = tmp_path / "roles" / "visible" / "tasks"
+        visible_tasks.mkdir(parents=True)
+        (visible_tasks / "main.yml").write_text("---\n- name: Hello\n  ansible.builtin.debug:\n    msg: hi\n")
+
+        assert load_roles(str(tmp_path), basedir=str(tmp_path), load_children=False) == ["roles/visible"]
+
+        roles = load_roles(
+            str(tmp_path),
+            basedir=str(tmp_path),
+            include_test_contents=True,
+            load_children=False,
+        )
+        assert roles == ["roles/visible"]
+
     def test_skips_requirements_yml_file_under_roles(self, tmp_path: Path) -> None:
         """roles/requirements.yml as a file must not raise NotADirectoryError.
 
@@ -179,7 +324,8 @@ class TestLoadRoles:
         Args:
             tmp_path: Pytest temporary directory fixture.
         """
-        # Anchor top-level roles/ so discovery does not latch onto tests/.../roles.
+        # A top-level roles/ dir exercises the explicit pattern alongside the
+        # nested test roles dir found by the recursive search.
         (tmp_path / "roles").mkdir()
 
         # Target has roles/ but no top-level tasks/ (hits the elif branch).

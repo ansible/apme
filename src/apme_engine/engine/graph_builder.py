@@ -7,6 +7,7 @@ ContentGraph data structure lives in apme_engine.graph.
 
 from __future__ import annotations
 
+import copy
 import os
 import re
 from typing import TYPE_CHECKING, cast
@@ -39,6 +40,7 @@ if TYPE_CHECKING:
     )
 
 _JINJA_VAR = re.compile(r"\{\{.*?\}\}")
+_TASKFILE_INSTANCE_TYPES = frozenset({NodeType.TASKFILE, NodeType.TASK, NodeType.HANDLER, NodeType.BLOCK})
 
 
 def _has_template(value: str) -> bool:
@@ -84,6 +86,15 @@ class GraphBuilder:
         self._visited: set[str] = set()
         self._object_by_key: dict[str, object] = {}
         self._pending_role_dependencies: list[tuple[str, YAMLDict, int]] = []
+        # Role references from tasks/handlers are wired after every role node
+        # exists so a role built early cannot bind to a same-named role from
+        # another subtree. Entries: (task nid, executable, edge type, options,
+        # dynamic, conditional, referencing file).
+        self._pending_role_task_refs: list[tuple[str, str, EdgeType, YAMLDict, bool, bool, str]] = []
+        self._role_context_by_node: dict[str, str] = {}
+        self._role_context_owner_by_node: dict[str, str] = {}
+        self._role_instances: dict[str, dict[str, str]] = {}
+        self._instance_node_ids: set[str] = set()
 
         self.extra_requirements: list[dict[str, object]] = []
         self.resolve_failures: dict[str, dict[str, int]] = {
@@ -134,6 +145,10 @@ class GraphBuilder:
 
         self._build_from_loaded(root_loaded, NodeScope.OWNED)
         self._build_from_loaded(ext_loaded, NodeScope.REFERENCED)
+        # Shared task files can be reached by multiple playbooks whose role
+        # resolution contexts differ. Split them into per-caller instances
+        # before wiring deferred role references.
+        self._instantiate_shared_taskfiles()
         # Root plays are built before external role nodes exist, so a play can
         # record a role as unresolved that an external definition later
         # provides.  Reconcile against the completed role graph.
@@ -141,9 +156,42 @@ class GraphBuilder:
 
         for parent_id, options, position in self._pending_role_dependencies:
             name = options.get("role", options.get("name", ""))
-            target_id = self._resolve_role_nid_by_name(name) if isinstance(name, str) else None
+            parent_node = self._graph.get_node(parent_id)
+            from_file = (parent_node.file_path if parent_node is not None else "") or ""
+            target_id = (
+                self._resolve_role_nid_by_name(
+                    name,
+                    from_file=from_file,
+                    playbook_dir=self._role_context_by_node.get(parent_id),
+                )
+                if isinstance(name, str)
+                else None
+            )
             if target_id:
+                target_id = self._bind_role_instance(target_id, parent_id)
                 self._add_role_invocation_edge(parent_id, target_id, EdgeType.DEPENDENCY, options, position=position)
+
+        # Resolve import_role/include_role references last: while roles are
+        # being built, a same-named role from another subtree may not have a
+        # node yet, and the global fallback would bind to the wrong one.
+        for nid, executable, edge_type, options, dynamic, conditional, from_file in self._pending_role_task_refs:
+            role_nid = self._resolve_role_nid_by_name(
+                executable,
+                from_file=from_file,
+                playbook_dir=self._role_context_by_node.get(nid),
+            )
+            if role_nid:
+                role_nid = self._bind_role_instance(role_nid, nid)
+                self._add_role_invocation_edge(
+                    nid,
+                    role_nid,
+                    edge_type,
+                    options,
+                    dynamic=dynamic,
+                    conditional=conditional,
+                )
+            else:
+                self.resolve_failures["role"][executable] = self.resolve_failures["role"].get(executable, 0) + 1
         self._wire_notify_listen()
         self._wire_data_flow()
 
@@ -643,7 +691,7 @@ class GraphBuilder:
         # Static roles
         for rip_or_key in getattr(play, "roles", []) or []:
             if isinstance(rip_or_key, RoleInPlay):
-                role_nid = self._resolve_role_nid(rip_or_key)
+                role_nid = self._resolve_role_nid(rip_or_key, from_file=file_path)
                 if role_nid:
                     self._add_role_invocation_edge(
                         nid, role_nid, EdgeType.DEPENDENCY, _safe_dict(rip_or_key.options), position=position
@@ -829,18 +877,18 @@ class GraphBuilder:
         elif exec_type == ExecutableType.ROLE_TYPE:
             is_import = getattr(task, "module", "") in ("ansible.builtin.import_role", "import_role")
             edge_type = EdgeType.IMPORT if is_import else EdgeType.INCLUDE
-            role_nid = self._resolve_role_nid_by_name(executable)
-            if role_nid:
-                self._add_role_invocation_edge(
+            # Defer resolution until all role nodes exist (see build()).
+            self._pending_role_task_refs.append(
+                (
                     nid,
-                    role_nid,
+                    executable,
                     edge_type,
-                    node.effective_module_options,
-                    dynamic=is_dynamic,
-                    conditional=node.when_expr is not None,
+                    _safe_dict(node.effective_module_options),
+                    is_dynamic,
+                    node.when_expr is not None,
+                    file_path,
                 )
-            else:
-                self.resolve_failures["role"][executable] = self.resolve_failures["role"].get(executable, 0) + 1
+            )
 
     def _build_handler(
         self,
@@ -1226,17 +1274,22 @@ class GraphBuilder:
         resolved = os.path.normpath(os.path.join(parent_dir, reference))
         return resolved
 
-    def _resolve_role_nid(self, rip: RoleInPlay) -> str | None:
+    def _resolve_role_nid(self, rip: RoleInPlay, from_file: str = "") -> str | None:
         """Resolve a RoleInPlay to a role node ID.
 
         Args:
             rip: Role-in-play declaration from a play's ``roles`` list.
+            from_file: Path of the playbook declaring the role. Used to prefer
+                the role directory adjacent to that playbook.
 
         Returns:
             Matching role node id if already present in the graph, else ``None``.
         """
         name = getattr(rip, "name", "") or ""
-        return self._resolve_role_nid_by_name(name)
+        if not from_file:
+            from_file = getattr(rip, "defined_in", "") or ""
+        playbook_dir = os.path.dirname(os.path.normpath(from_file)) if from_file else ""
+        return self._resolve_role_nid_by_name(name, from_file=from_file, playbook_dir=playbook_dir)
 
     def _collect_unresolved_role_refs(
         self,
@@ -1300,22 +1353,574 @@ class GraphBuilder:
                 remaining.append(ref)
             node.unresolved_role_refs = remaining
 
-    def _resolve_role_nid_by_name(self, name: str) -> str | None:
+    def _playbook_dir_for_owner(self, owner_id: str) -> str | None:
+        """Return the playbook directory for a playbook owner node.
+
+        Args:
+            owner_id: Owner root node id from context collection.
+
+        Returns:
+            Playbook directory, or ``None`` for non-playbook owners.
+        """
+        node = self._graph.get_node(owner_id)
+        if node is None or node.node_type != NodeType.PLAYBOOK or not node.file_path:
+            return None
+        return os.path.dirname(os.path.normpath(node.file_path))
+
+    def _collect_context_owners(self) -> dict[str, set[str]]:
+        """Map graph nodes to the playbook or standalone roots that reach them.
+
+        Traversal follows graph edges and the deferred role references and
+        role dependencies that are not wired yet. Unlike the old taskfile-only
+        walk, playbook ownership continues through role nodes so role-internal
+        references can be bound in the calling playbook's context. Roles with
+        no playbook caller remain standalone roots; unowned taskfiles remain
+        standalone roots too.
+
+        Returns:
+            Node id -> set of root node ids that reach it.
+        """
+        pending_refs_by_source: dict[str, list[tuple[str, str, EdgeType, YAMLDict, bool, bool, str]]] = {}
+        for entry in self._pending_role_task_refs:
+            pending_refs_by_source.setdefault(entry[0], []).append(entry)
+        pending_deps_by_role: dict[str, list[YAMLDict]] = {}
+        for parent_id, options, _position in self._pending_role_dependencies:
+            pending_deps_by_role.setdefault(parent_id, []).append(options)
+
+        owners: dict[str, set[str]] = {}
+
+        def walk(root_id: str, start_ids: list[str]) -> None:
+            stack = [(nid, root_id) for nid in start_ids]
+            while stack:
+                nid, owner = stack.pop()
+                seen = owners.setdefault(nid, set())
+                if owner in seen:
+                    continue
+                seen.add(owner)
+                node = self._graph.get_node(nid)
+                playbook_dir = self._playbook_dir_for_owner(owner)
+                stack.extend((target, owner) for target, _attrs in self._graph.edges_from(nid))
+                for entry in pending_refs_by_source.get(nid, []):
+                    executable = entry[1]
+                    from_file = entry[6]
+                    if not isinstance(executable, str):
+                        continue
+                    target_id = self._resolve_role_nid_by_name(
+                        executable,
+                        from_file=from_file,
+                        playbook_dir=playbook_dir,
+                    )
+                    if target_id:
+                        stack.append((target_id, owner))
+                if node is not None and node.node_type == NodeType.ROLE:
+                    for options in pending_deps_by_role.get(nid, []):
+                        name = options.get("role", options.get("name", ""))
+                        if not isinstance(name, str) or not name:
+                            continue
+                        target_id = self._resolve_role_nid_by_name(
+                            name,
+                            from_file=node.file_path or "",
+                            playbook_dir=playbook_dir,
+                        )
+                        if target_id:
+                            stack.append((target_id, owner))
+
+        playbook_roots = sorted(node.node_id for node in self._graph.nodes(NodeType.PLAYBOOK))
+        for root_id in playbook_roots:
+            walk(root_id, [root_id])
+        for node in sorted(self._graph.nodes(NodeType.ROLE), key=lambda item: item.node_id):
+            if node.node_id not in owners:
+                walk(node.node_id, [node.node_id])
+        for node in sorted(self._graph.nodes(NodeType.TASKFILE), key=lambda item: item.node_id):
+            if node.node_id not in owners:
+                walk(node.node_id, [node.node_id])
+        return owners
+
+    def _role_subtree_node_ids(self, role_id: str) -> set[str]:
+        """Return the role node and its descendants without crossing roles.
+
+        Args:
+            role_id: Role node id to traverse.
+
+        Returns:
+            Role subtree node ids, including ``role_id``.
+        """
+        subtree = {role_id}
+        stack = [role_id]
+        while stack:
+            nid = stack.pop()
+            for target, _attrs in self._graph.edges_from(nid):
+                node = self._graph.get_node(target)
+                if node is None:
+                    continue
+                if target != role_id and node.node_type in (NodeType.PLAYBOOK, NodeType.ROLE):
+                    continue
+                if target not in subtree:
+                    subtree.add(target)
+                    stack.append(target)
+        return subtree
+
+    def _bind_role_instance(self, role_id: str, source_id: str) -> str:
+        """Map a resolved role node to the instance for a reference's caller.
+
+        Args:
+            role_id: Base role node id returned by name resolution.
+            source_id: Node containing the role reference.
+
+        Returns:
+            Role instance for the caller's owning context, or ``role_id``.
+        """
+        mapping = self._role_instances.get(role_id)
+        if not mapping:
+            return role_id
+        owner = self._role_context_owner_by_node.get(source_id)
+        if owner in mapping:
+            return mapping[owner]
+        playbook_dir = self._role_context_by_node.get(source_id)
+        if playbook_dir is not None:
+            for candidate_owner, instance_id in mapping.items():
+                if self._playbook_dir_for_owner(candidate_owner) == playbook_dir:
+                    return instance_id
+        return role_id
+
+    def _instantiate_shared_taskfiles(self) -> None:
+        """Create per-context role and taskfile instances before wiring refs.
+
+        A role or task file reached from more than one playbook can resolve an
+        internal role reference differently in each caller's context. Role
+        nodes are shared by design, so a conflicting role subtree is split
+        per owning context; shared task files outside roles get the same
+        treatment. Incoming edges are rewired to the matching instance and
+        each instance's deferred role references are resolved with that
+        caller's playbook directory.
+
+        This runs after definitions are built and before deferred role edges
+        are wired.
+        """
+        owners = self._collect_context_owners()
+
+        pending_refs_by_source: dict[str, list[tuple[str, str, EdgeType, YAMLDict, bool, bool, str]]] = {}
+        for entry in self._pending_role_task_refs:
+            pending_refs_by_source.setdefault(entry[0], []).append(entry)
+        pending_deps_by_role: dict[str, list[YAMLDict]] = {}
+        for parent_id, options, _position in self._pending_role_dependencies:
+            pending_deps_by_role.setdefault(parent_id, []).append(options)
+
+        role_nodes = sorted(self._graph.nodes(NodeType.ROLE), key=lambda item: item.node_id)
+        role_subtrees = {node.node_id: self._role_subtree_node_ids(node.node_id) for node in role_nodes}
+        role_owners = {node.node_id: sorted(owners.get(node.node_id, set())) for node in role_nodes}
+
+        def resolve_task_ref_target(
+            entry: tuple[str, str, EdgeType, YAMLDict, bool, bool, str], owner: str
+        ) -> str | None:
+            executable = entry[1]
+            if not isinstance(executable, str):
+                return None
+            return self._resolve_role_nid_by_name(
+                executable,
+                from_file=entry[6],
+                playbook_dir=self._playbook_dir_for_owner(owner),
+            )
+
+        def resolve_role_dep_target(options: YAMLDict, role_node: ContentNode, owner: str) -> str | None:
+            name = options.get("role", options.get("name", ""))
+            if not isinstance(name, str) or not name:
+                return None
+            return self._resolve_role_nid_by_name(
+                name,
+                from_file=role_node.file_path or "",
+                playbook_dir=self._playbook_dir_for_owner(owner),
+            )
+
+        # Find role subtrees whose internal bindings differ across callers.
+        # Propagate: a role referencing a context-split role is split too.
+        variant_roles: set[str] = set()
+        changed = True
+        while changed:
+            changed = False
+            for role_node in role_nodes:
+                role_id = role_node.node_id
+                if role_id in variant_roles:
+                    continue
+                owners_for_role = role_owners.get(role_id, [])
+                if len(owners_for_role) <= 1:
+                    continue
+                conflict = False
+                for nid in role_subtrees[role_id]:
+                    for entry in pending_refs_by_source.get(nid, []):
+                        targets = {resolve_task_ref_target(entry, owner) for owner in owners_for_role}
+                        if len(targets) > 1 or any(target in variant_roles for target in targets if target):
+                            conflict = True
+                            break
+                    if conflict:
+                        break
+                if not conflict:
+                    for options in pending_deps_by_role.get(role_id, []):
+                        targets = {resolve_role_dep_target(options, role_node, owner) for owner in owners_for_role}
+                        if len(targets) > 1 or any(target in variant_roles for target in targets if target):
+                            conflict = True
+                            break
+                if conflict:
+                    variant_roles.add(role_id)
+                    changed = True
+
+        instances: dict[str, dict[str, str]] = {}
+        role_instances: dict[str, dict[str, str]] = {}
+
+        def ensure_instance(nid: str, owner: str) -> str:
+            mapping = instances.setdefault(nid, {})
+            if owner in mapping:
+                return mapping[owner]
+            node = self._graph.get_node(nid)
+            if node is None:
+                return nid
+            if not mapping:
+                mapping[owner] = nid
+                return nid
+            clone_path = f"{nid}#{owner}"
+            clone_node = copy.deepcopy(node)
+            clone_node.identity = NodeIdentity(path=clone_path, node_type=node.node_type)
+            self._graph.add_node(clone_node)
+            self._visited.add(clone_path)
+            self._instance_node_ids.add(clone_path)
+            mapping[owner] = clone_path
+            return clone_path
+
+        for role_id in sorted(variant_roles):
+            subtree = sorted(role_subtrees[role_id])
+            role_mapping: dict[str, str] = {}
+            for owner in role_owners[role_id]:
+                for nid in subtree:
+                    instance_id = ensure_instance(nid, owner)
+                    if nid == role_id:
+                        role_mapping[owner] = instance_id
+            role_instances[role_id] = role_mapping
+        self._role_instances = role_instances
+
+        # Map every pending role reference to each taskfile ancestor that
+        # contains it (including parent taskfiles that include it).
+        refs_by_tf: dict[str, list[tuple[str, str, str]]] = {}
+        for nid, executable, _edge_type, _options, _dynamic, _conditional, from_file in self._pending_role_task_refs:
+            seen: set[str] = set()
+            stack = [nid]
+            while stack:
+                cur = stack.pop()
+                if cur in seen:
+                    continue
+                seen.add(cur)
+                cur_node = self._graph.get_node(cur)
+                if cur_node is None or cur_node.node_type in (NodeType.PLAYBOOK, NodeType.ROLE):
+                    continue
+                if cur_node.node_type == NodeType.TASKFILE:
+                    refs_by_tf.setdefault(cur, []).append((nid, executable, from_file))
+                stack.extend(source for source, _attrs in self._graph.edges_to(cur))
+
+        # A shared taskfile needs per-caller instances only if a role
+        # reference inside it resolves differently across its owner roots.
+        # Taskfiles already split as part of a role subtree are done.
+        conflict_taskfiles: set[str] = set()
+        for tf_id, refs in refs_by_tf.items():
+            if tf_id in instances:
+                continue
+            tf_owners = sorted(owners.get(tf_id, set()))
+            if len(tf_owners) <= 1:
+                continue
+            for _ref_nid, executable, from_file in refs:
+                targets = {
+                    self._resolve_role_nid_by_name(
+                        executable,
+                        from_file=from_file,
+                        playbook_dir=self._playbook_dir_for_owner(owner),
+                    )
+                    for owner in tf_owners
+                }
+                if len(targets) > 1 or any(target in variant_roles for target in targets if target):
+                    conflict_taskfiles.add(tf_id)
+                    break
+
+        nodes_to_clone: set[str] = set()
+        for tf_id in sorted(conflict_taskfiles):
+            stack = [tf_id]
+            seen_tf: set[str] = set()
+            while stack:
+                nid = stack.pop()
+                if nid in seen_tf:
+                    continue
+                seen_tf.add(nid)
+                node = self._graph.get_node(nid)
+                if node is None or node.node_type in (NodeType.PLAYBOOK, NodeType.ROLE):
+                    continue
+                if node.node_type in _TASKFILE_INSTANCE_TYPES and len(owners.get(nid, set())) > 1:
+                    nodes_to_clone.add(nid)
+                stack.extend(target for target, _attrs in self._graph.edges_from(nid))
+
+        for nid in sorted(nodes_to_clone):
+            node_owners = sorted(owners.get(nid, set()))
+            if len(node_owners) <= 1:
+                continue
+            for owner in node_owners:
+                ensure_instance(nid, owner)
+
+        if instances:
+
+            def node_owner_ids(nid: str) -> set[str]:
+                owned = owners.get(nid)
+                if owned:
+                    return set(owned)
+                node = self._graph.get_node(nid)
+                if node is not None and node.node_type in (NodeType.PLAYBOOK, NodeType.ROLE):
+                    return {nid}
+                return set()
+
+            original_edges = list(self._graph.g.edges(keys=True, data=True))
+            removes: list[tuple[str, str, int]] = []
+            adds: list[tuple[str, str, dict[str, object]]] = []
+            for source_id, target_id, key, attrs in original_edges:
+                if source_id not in instances and target_id not in instances:
+                    continue
+                source_owners = sorted(node_owner_ids(source_id))
+                if not source_owners:
+                    continue
+                desired: list[tuple[str, str]] = []
+                for owner in source_owners:
+                    src = instances.get(source_id, {}).get(owner, source_id)
+                    tgt = instances[target_id].get(owner, target_id) if target_id in instances else target_id
+                    if (src, tgt) not in desired:
+                        desired.append((src, tgt))
+                if (source_id, target_id) not in desired:
+                    removes.append((source_id, target_id, key))
+                for src, tgt in desired:
+                    if (src, tgt) != (source_id, target_id):
+                        adds.append((src, tgt, dict(attrs)))
+            for source_id, target_id, key in removes:
+                if self._graph.g.has_edge(source_id, target_id) and key in self._graph.g[source_id][target_id]:
+                    self._graph.g.remove_edge(source_id, target_id, key)
+            for source_id, target_id, attrs in adds:
+                self._graph.g.add_edge(source_id, target_id, **attrs)
+            if removes or adds:
+                self._graph._execution_successors_cache = None
+
+        expanded_refs: list[tuple[str, str, EdgeType, YAMLDict, bool, bool, str]] = []
+        for entry in self._pending_role_task_refs:
+            nid = entry[0]
+            if nid in instances:
+                for owner in sorted(instances[nid]):
+                    ref_nid = instances[nid][owner]
+                    expanded_refs.append((ref_nid, *entry[1:]))
+                    playbook_dir = self._playbook_dir_for_owner(owner)
+                    if playbook_dir is not None:
+                        self._role_context_by_node[ref_nid] = playbook_dir
+                    self._role_context_owner_by_node[ref_nid] = owner
+            else:
+                expanded_refs.append(entry)
+                node_owners = sorted(owners.get(nid, set()))
+                if node_owners:
+                    owner = node_owners[0]
+                    playbook_dir = self._playbook_dir_for_owner(owner)
+                    if playbook_dir is not None:
+                        self._role_context_by_node[nid] = playbook_dir
+                    self._role_context_owner_by_node[nid] = owner
+        self._pending_role_task_refs = expanded_refs
+
+        expanded_deps: list[tuple[str, YAMLDict, int]] = []
+        for parent_id, options, position in self._pending_role_dependencies:
+            if parent_id in instances:
+                for owner in sorted(instances[parent_id]):
+                    parent_instance = instances[parent_id][owner]
+                    expanded_deps.append((parent_instance, options, position))
+                    playbook_dir = self._playbook_dir_for_owner(owner)
+                    if playbook_dir is not None:
+                        self._role_context_by_node[parent_instance] = playbook_dir
+                    self._role_context_owner_by_node[parent_instance] = owner
+            else:
+                expanded_deps.append((parent_id, options, position))
+                node_owners = sorted(owners.get(parent_id, set()))
+                if node_owners:
+                    owner = node_owners[0]
+                    playbook_dir = self._playbook_dir_for_owner(owner)
+                    if playbook_dir is not None:
+                        self._role_context_by_node[parent_id] = playbook_dir
+                    self._role_context_owner_by_node[parent_id] = owner
+        self._pending_role_dependencies = expanded_deps
+
+    def _playbook_dir_for_file(self, from_file: str, _seen: set[str] | None = None) -> str | None:
+        """Return the unique playbook directory reaching a source file.
+
+        Used only as a fallback for callers that did not supply an explicit
+        owner context. When several playbooks reach a shared task file there
+        is no single unambiguous directory, so ``None`` is returned; shared
+        taskfile instances carry their own context instead.
+
+        Args:
+            from_file: Source file that contains or reaches a role reference.
+            _seen: Unused compatibility parameter retained for private callers.
+
+        Returns:
+            The playbook's directory (possibly ``""`` for a root playbook) when
+            exactly one playbook reaches the file, else ``None``.
+        """
+        if not from_file:
+            return None
+        norm = os.path.normpath(from_file)
+        playbook_dirs: set[str] = set()
+        visited: set[str] = set()
+        stack = [norm]
+        while stack:
+            current = stack.pop()
+            if current in visited:
+                continue
+            visited.add(current)
+            node = self._graph.get_node(current)
+            if node is not None and node.node_type == NodeType.PLAYBOOK:
+                playbook_dirs.add(os.path.dirname(current))
+                continue
+            if node is None:
+                continue
+            if node.node_type != NodeType.TASKFILE:
+                continue
+            for source_id, _attrs in self._graph.edges_to(current):
+                source = self._graph.get_node(source_id)
+                if source is None or source.node_type == NodeType.ROLE:
+                    continue
+                source_file = source.file_path or ""
+                if source_file:
+                    stack.append(os.path.normpath(source_file))
+        if len(playbook_dirs) == 1:
+            return next(iter(playbook_dirs))
+        return None
+
+    @staticmethod
+    def _role_search_dirs(from_file: str, playbook_dir: str | None = None) -> list[str]:
+        """Return candidate role directories for a file, in resolution order.
+
+        Inside a role, the calling playbook's ``roles/`` directory is searched
+        first when known, followed by the task file's own ``roles/`` directory
+        and the role's enclosing ``roles/`` directory. Each playbook that
+        reaches a role gets its own role-internal binding so this first entry
+        is caller-specific. Outside a role, the importing playbook's
+        ``<playbook_dir>/roles`` directory comes first, followed by the task
+        file's directory and ancestor ``roles/`` directories as fallbacks,
+        matching ansible-core 2.21.2's ``RoleDefinition._load_role_path``
+        order.
+
+        Args:
+            from_file: Path of the file containing the role reference.
+            playbook_dir: Directory of the playbook that reaches the file.
+
+        Returns:
+            Ordered, de-duplicated role search directories.
+        """
+        if not from_file:
+            return []
+        parent = os.path.dirname(os.path.normpath(from_file))
+        search_dirs: list[str] = []
+        current = parent
+        enclosing_roles = ""
+        while True:
+            if os.path.basename(current) == "roles":
+                enclosing_roles = current
+                break
+            parent_dir = os.path.dirname(current)
+            if parent_dir == current:
+                break
+            current = parent_dir
+        if enclosing_roles:
+            if playbook_dir is not None:
+                search_dirs.append(os.path.join(playbook_dir, "roles"))
+            search_dirs.extend((os.path.join(parent, "roles"), enclosing_roles))
+            return list(dict.fromkeys(search_dirs))
+        if playbook_dir is not None:
+            search_dirs.append(os.path.join(playbook_dir, "roles"))
+        current = parent
+        while True:
+            search_dirs.append(os.path.join(current, "roles"))
+            parent_dir = os.path.dirname(current)
+            if parent_dir == current:
+                break
+            current = parent_dir
+        return list(dict.fromkeys(search_dirs))
+
+    @staticmethod
+    def _role_name_matches(node: ContentNode, name: str) -> bool:
+        """Return True when a role node answers to the given reference name.
+
+        Args:
+            node: Role graph node.
+            name: Role name or FQCN as referenced from YAML.
+
+        Returns:
+            True for an exact FQCN, exact role name, or matching short name.
+        """
+        if node.role_fqcn == name or node.name == name:
+            return True
+        basename = node.role_fqcn.rsplit(".", 1)[-1] if "." in node.role_fqcn else node.role_fqcn
+        return basename == name
+
+    def _resolve_role_nid_near_file(
+        self,
+        name: str,
+        from_file: str,
+        playbook_dir: str | None = None,
+    ) -> str | None:
+        """Resolve a role name to the role defined closest to the referencing file.
+
+        Args:
+            name: Role name or FQCN as referenced from YAML.
+            from_file: Path of the file containing the role reference.
+            playbook_dir: Directory of the playbook that reaches the file.
+
+        Returns:
+            Role node id when a role matching ``name`` lives in one of the
+            search directories for ``from_file``, else ``None``.
+        """
+        candidates = [
+            node
+            for node in self._graph.nodes(NodeType.ROLE)
+            if node.node_id not in self._instance_node_ids and self._role_name_matches(node, name)
+        ]
+        if not candidates:
+            return None
+        if playbook_dir is None:
+            playbook_dir = self._playbook_dir_for_file(from_file)
+        short_name = name.rsplit(".", 1)[-1] if "." in name else name
+        for search_dir in self._role_search_dirs(from_file, playbook_dir=playbook_dir):
+            for role_dir_name in dict.fromkeys((name, short_name)):
+                role_path = os.path.normpath(os.path.join(search_dir, role_dir_name))
+                for node in candidates:
+                    node_path = os.path.normpath(node.file_path or node.node_id)
+                    if node_path == role_path or node_path == os.path.join(role_path, os.path.basename(role_path)):
+                        return node.node_id
+        return None
+
+    def _resolve_role_nid_by_name(
+        self,
+        name: str,
+        from_file: str = "",
+        playbook_dir: str | None = None,
+    ) -> str | None:
         """Resolve a role name to an existing role node ID.
 
         Args:
             name: Role name or FQCN as referenced from YAML.
+            from_file: Path of the file containing the role reference. When
+                given, a role defined next to that file wins over a same-named
+                role from another subtree.
+            playbook_dir: Directory of the playbook that reaches the file.
+                Used for task files outside a role.
 
         Returns:
             Role node id if a role node matches by FQCN, name, or short name.
         """
         if not name:
             return None
+        if from_file:
+            contextual = self._resolve_role_nid_near_file(name, from_file, playbook_dir=playbook_dir)
+            if contextual:
+                return contextual
         for node in self._graph.nodes(NodeType.ROLE):
-            if node.role_fqcn == name or node.name == name:
-                return node.node_id
-            basename = node.role_fqcn.rsplit(".", 1)[-1] if "." in node.role_fqcn else node.role_fqcn
-            if basename == name:
+            if node.node_id in self._instance_node_ids:
+                continue
+            if self._role_name_matches(node, name):
                 return node.node_id
         return None
 
