@@ -18,9 +18,13 @@ from apme_engine.graph.rules.L085_role_path_include_graph import RolePathInclude
 from apme_engine.graph.rules.L100_var_naming_keyword_graph import VarNamingKeywordGraphRule
 from apme_engine.graph.rules.L101_var_naming_reserved_graph import VarNamingReservedGraphRule
 from apme_engine.graph.rules.L102_var_naming_read_only_graph import VarNamingReadOnlyGraphRule
-from apme_engine.graph.rules.M027_legacy_kv_merged_with_args_graph import LegacyKvMergedWithArgsGraphRule
+from apme_engine.graph.rules.M027_legacy_kv_merged_with_args_graph import (
+    LegacyKvMergedWithArgsGraphRule,
+    _inline_kv_from_yaml,
+)
 from apme_engine.graph.scanner import graph_report_to_violations, scan
 from apme_engine.graph.types import RuleScope
+from apme_engine.runner import run_scan
 from apme_engine.violation_identity import deduplicate_violations
 from tests.support.content_graph_helpers import _parse_role_defaults_graph
 
@@ -33,6 +37,7 @@ def _make_task(
     options: YAMLDict | None = None,
     register: str | None = None,
     name: str | None = None,
+    yaml_lines: str | None = None,
     file_path: str = "site.yml",
     line_start: int = 10,
     path: str = "site.yml/plays[0]/tasks[0]",
@@ -46,6 +51,7 @@ def _make_task(
         options: Task options dict.
         register: Register variable name.
         name: Optional task name.
+        yaml_lines: Raw YAML lines for the task.
         file_path: Source file path for the task.
         line_start: Starting line number.
         path: YAML path identity for the task node.
@@ -74,6 +80,7 @@ def _make_task(
         set_facts=set_facts or {},
         options=options or {},
         register=register,
+        yaml_lines=yaml_lines or "",
         scope=NodeScope.OWNED,
     )
     g.add_node(pb)
@@ -881,6 +888,284 @@ class TestM027LegacyKvMergedWithArgsGraphRule:
         result = rule.process(g, tid)
         assert result is not None
         assert result.verdict is False
+
+    def test_violation_inline_kv_normalized_with_args(self, rule: LegacyKvMergedWithArgsGraphRule) -> None:
+        """Inline k=v normalized into module options still violates with args:.
+
+        The project loader expands ``copy: content=... dest=...`` into
+        ``module_options`` keys, so the authored YAML is what distinguishes an
+        inline invocation from a structured mapping.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        mo: YAMLDict = {"content": "fixture", "dest": "/tmp/apme-fixture/sample"}
+        opts: YAMLDict = {"args": {"mode": "0644"}}
+        yaml_lines = (
+            "- name: M027 trigger 1\n"
+            "  ansible.builtin.copy: content=fixture dest=/tmp/apme-fixture/sample\n"
+            "  args:\n"
+            "    mode: '0644'\n"
+        )
+        g, tid = _make_task(
+            module="ansible.builtin.copy",
+            module_options=mo,
+            options=opts,
+            yaml_lines=yaml_lines,
+            file_path="playbook.yml",
+            line_start=6,
+        )
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.file == ("playbook.yml", 6)
+
+    def test_no_violation_structured_mapping_with_args(self, rule: LegacyKvMergedWithArgsGraphRule) -> None:
+        """A structured module mapping with args: passes.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        mo: YAMLDict = {"content": "fixture", "dest": "/tmp/apme-fixture/sample", "mode": "0644"}
+        opts: YAMLDict = {"args": {"mode": "0644"}}
+        yaml_lines = (
+            "- name: M027 control 2\n"
+            "  ansible.builtin.copy:\n"
+            "    content: fixture\n"
+            "    dest: /tmp/apme-fixture/sample\n"
+            "    mode: '0644'\n"
+            "  args:\n"
+            "    mode: '0644'\n"
+        )
+        g, tid = _make_task(
+            module="ansible.builtin.copy",
+            module_options=mo,
+            options=opts,
+            yaml_lines=yaml_lines,
+            file_path="playbook.yml",
+            line_start=12,
+        )
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is False
+
+    def test_no_violation_command_operand_equals(self, rule: LegacyKvMergedWithArgsGraphRule) -> None:
+        """An equals sign in a command operand is not an inline module option.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        mo: YAMLDict = {"_raw": "/usr/bin/printf 'x=y'"}
+        opts: YAMLDict = {"args": {"chdir": "/tmp"}}
+        yaml_lines = (
+            "- name: M027 control 3\n"
+            "  ansible.builtin.command: /usr/bin/printf 'x=y'\n"
+            "  args:\n"
+            "    chdir: /tmp\n"
+            "  changed_when: false\n"
+        )
+        g, tid = _make_task(
+            module="ansible.builtin.command",
+            module_options=mo,
+            options=opts,
+            yaml_lines=yaml_lines,
+            file_path="playbook.yml",
+            line_start=17,
+        )
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is False
+
+    def test_no_violation_command_operand_equals_without_yaml(self, rule: LegacyKvMergedWithArgsGraphRule) -> None:
+        """Fallback parsing keeps command operands out of inline options.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        mo: YAMLDict = {"_raw_params": "/usr/bin/printf 'x=y'"}
+        opts: YAMLDict = {"args": {"chdir": "/tmp"}}
+        g, tid = _make_task(module="ansible.builtin.command", module_options=mo, options=opts)
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is False
+
+    def test_violation_command_inline_option_with_args(self, rule: LegacyKvMergedWithArgsGraphRule) -> None:
+        """A true inline command option still violates when args: is present.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        mo: YAMLDict = {"_raw": "echo hi creates=/tmp/out"}
+        opts: YAMLDict = {"args": {"chdir": "/tmp"}}
+        yaml_lines = (
+            "- name: command inline option\n"
+            "  ansible.builtin.command: echo hi creates=/tmp/out\n"
+            "  args:\n"
+            "    chdir: /tmp\n"
+        )
+        g, tid = _make_task(
+            module="ansible.builtin.command",
+            module_options=mo,
+            options=opts,
+            yaml_lines=yaml_lines,
+            file_path="playbook.yml",
+            line_start=20,
+        )
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.file == ("playbook.yml", 20)
+
+    def test_violation_custom_command_module_inline_option(self, rule: LegacyKvMergedWithArgsGraphRule) -> None:
+        """A collection module named command is not a free-form action.
+
+        Ansible decides free-form parsing by exact action name, so ``x=y`` on
+        ``acme.tools.command`` is an inline module option and mixing it with
+        ``args:`` violates.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        mo: YAMLDict = {"_raw_params": "x=y"}
+        opts: YAMLDict = {"args": {"chdir": "/tmp"}}
+        yaml_lines = "- name: custom command module\n  acme.tools.command: x=y\n  args:\n    chdir: /tmp\n"
+        g, tid = _make_task(
+            module="acme.tools.command",
+            module_options=mo,
+            options=opts,
+            yaml_lines=yaml_lines,
+            file_path="playbook.yml",
+            line_start=24,
+        )
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.file == ("playbook.yml", 24)
+
+    def test_violation_local_action_inline_option(self, rule: LegacyKvMergedWithArgsGraphRule) -> None:
+        """Inline options embedded in local_action still violate with args:.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        mo: YAMLDict = {"path": "/etc/x", "line": "A=B"}
+        opts: YAMLDict = {"args": {"mode": "0644"}}
+        yaml_lines = (
+            "- name: local action inline option\n"
+            "  local_action: lineinfile path=/etc/x line=A=B\n"
+            "  args:\n"
+            "    mode: '0644'\n"
+        )
+        g, tid = _make_task(
+            module="lineinfile",
+            module_options=mo,
+            options=opts,
+            yaml_lines=yaml_lines,
+            file_path="playbook.yml",
+            line_start=27,
+        )
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.file == ("playbook.yml", 27)
+
+    def test_no_violation_local_action_command_operand(self, rule: LegacyKvMergedWithArgsGraphRule) -> None:
+        """A command operand in local_action is not an inline module option.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        mo: YAMLDict = {"_raw": "/usr/bin/printf 'x=y'"}
+        opts: YAMLDict = {"args": {"chdir": "/tmp"}}
+        yaml_lines = (
+            "- name: local action command operand\n"
+            "  local_action: command /usr/bin/printf 'x=y'\n"
+            "  args:\n"
+            "    chdir: /tmp\n"
+            "  changed_when: false\n"
+        )
+        g, tid = _make_task(
+            module="command",
+            module_options=mo,
+            options=opts,
+            yaml_lines=yaml_lines,
+            file_path="playbook.yml",
+            line_start=32,
+        )
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is False
+        node = g.get_node(tid)
+        assert node is not None
+        # Positive control: the local_action branch ran and classified the
+        # embedded command as having no inline options. None would mean the
+        # authored key was never matched, which the verdict alone cannot show.
+        assert _inline_kv_from_yaml(node) is False
+
+    def test_fixture_playbook_matches_contract(self, rule: LegacyKvMergedWithArgsGraphRule, tmp_path: Path) -> None:
+        """Scan the M027 fixture playbook and assert every expected verdict.
+
+        The inline ``copy`` invocation is normalized into module options by the
+        project loader, while the command operand keeps its free-form value.
+        Expectations mirror the pinned fixture's ``cases.json``:
+
+        * line 6 (``M027 trigger 1``): hit -- inline ``k=v`` mixed with
+          ``args:``; missing it after loader normalization was a rule defect,
+          now fixed.
+        * line 10 (``M027 control 1``): clean -- inline-only invocation with no
+          ``args:`` mapping, so argument styles are not mixed.
+        * line 12 (``M027 control 2``): clean -- structured module mapping with
+          no inline ``k=v``.
+        * line 17 (``M027 control 3``): clean -- ``x=y`` stays in the command
+          operand (``_raw_params``) and is not an inline module option; this
+          was the reported false positive.
+
+        The saved finding at ``playbook.yml:25`` from the original Gateway scan
+        is not reproducible: the pinned fixture is 21 lines long and has no
+        task at line 25, so it is a stale fixture-contract observation rather
+        than a rule defect. Parser behavior is ansible-core versioned; these
+        expectations were verified against ansible-core 2.21.2 (``uv.lock``;
+        ``pyproject.toml`` supports >= 2.20.7).
+
+        Args:
+            rule: Rule instance under test.
+            tmp_path: Temporary directory for the fixture playbook.
+        """
+        playbook = tmp_path / "playbook.yml"
+        playbook.write_text(
+            "---\n"
+            "- name: Check M027 intent\n"
+            "  hosts: apme_fixture_hosts\n"
+            "  gather_facts: false\n"
+            "  tasks:\n"
+            "    - name: M027 trigger 1\n"
+            "      ansible.builtin.copy: content=fixture dest=/tmp/apme-fixture/sample\n"
+            "      args:\n"
+            "        mode: '0644'\n"
+            "    - name: M027 control 1\n"
+            "      ansible.builtin.copy: content=fixture dest=/tmp/apme-fixture/sample mode=0644\n"
+            "    - name: M027 control 2\n"
+            "      ansible.builtin.copy:\n"
+            '        content: "fixture"\n'
+            '        dest: "/tmp/apme-fixture/sample"\n'
+            '        mode: "0644"\n'
+            "    - name: M027 control 3\n"
+            "      ansible.builtin.command: /usr/bin/printf 'x=y'\n"
+            "      args:\n"
+            "        chdir: /tmp\n"
+            "      changed_when: false\n"
+        )
+        context = run_scan(str(playbook), str(tmp_path), include_scandata=True)
+        graph = getattr(context.scandata, "content_graph", None)
+        assert graph is not None
+
+        verdicts: dict[int, bool] = {}
+        for node in graph.nodes(NodeType.TASK):
+            result = rule.process(graph, node.node_id)
+            assert result is not None
+            verdicts[node.line_start] = result.verdict
+
+        assert verdicts == {6: True, 10: False, 12: False, 17: False}
 
 
 # ---------------------------------------------------------------------------
