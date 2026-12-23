@@ -29,14 +29,12 @@ from functools import partial
 from typing import Any
 from urllib.parse import quote, unquote, urlparse, urlunparse
 
-import grpc
-import grpc.aio
-
 from apme.v1 import engine_pb2, engine_pb2_grpc
 from apme.v1.common_pb2 import GalaxyServerDef
 from apme_engine.config_env import get_env_float
 from apme_engine.daemon.chunked_fs import yield_scan_chunks
 from apme_engine.daemon.engine_upload import dependency_upload_files
+from apme_engine.daemon.grpc_tls import aio_engine_channel
 from apme_gateway.scan.operator_queue import (
     OperatorAnswerQueue as OperatorAnswerQueue,
 )
@@ -1124,7 +1122,7 @@ async def run_project_operation(
                     return
                 yield cmd
 
-        channel = grpc.aio.insecure_channel(
+        channel = await aio_engine_channel(
             engine_address,
             options=[
                 ("grpc.max_send_message_length", _GRPC_MAX_MSG),

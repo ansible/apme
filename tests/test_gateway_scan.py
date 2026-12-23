@@ -216,7 +216,7 @@ async def test_session_streams_progress_and_result() -> None:
     )
 
     with (
-        patch("apme_gateway.session_client.grpc.aio.insecure_channel") as mock_ch_fn,
+        patch("apme_gateway.session_client.aio_engine_channel", new_callable=AsyncMock) as mock_ch_fn,
         patch("apme_gateway.session_client.engine_pb2_grpc.EngineStub") as mock_stub_cls,
     ):
         mock_ch = AsyncMock()
@@ -321,7 +321,7 @@ async def test_session_grpc_error_yields_error_event() -> None:
         yield  # unreachable but needed for async generator
 
     with (
-        patch("apme_gateway.session_client.grpc.aio.insecure_channel") as mock_ch_fn,
+        patch("apme_gateway.session_client.aio_engine_channel", new_callable=AsyncMock) as mock_ch_fn,
         patch("apme_gateway.session_client.engine_pb2_grpc.EngineStub") as mock_stub_cls,
     ):
         mock_ch = AsyncMock()
@@ -393,7 +393,7 @@ async def test_session_temp_dir_cleaned_up() -> None:
         return d
 
     with (
-        patch("apme_gateway.session_client.grpc.aio.insecure_channel") as mock_ch_fn,
+        patch("apme_gateway.session_client.aio_engine_channel", new_callable=AsyncMock) as mock_ch_fn,
         patch("apme_gateway.session_client.engine_pb2_grpc.EngineStub") as mock_stub_cls,
         patch("apme_gateway.session_client.tempfile.mkdtemp", side_effect=tracking_mkdtemp),
     ):
@@ -446,7 +446,7 @@ async def test_session_proposals_forwarded() -> None:
     )
 
     with (
-        patch("apme_gateway.session_client.grpc.aio.insecure_channel") as mock_ch_fn,
+        patch("apme_gateway.session_client.aio_engine_channel", new_callable=AsyncMock) as mock_ch_fn,
         patch("apme_gateway.session_client.engine_pb2_grpc.EngineStub") as mock_stub_cls,
     ):
         mock_ch = AsyncMock()
@@ -509,7 +509,7 @@ async def test_session_proposals_include_node_type() -> None:
     )
 
     with (
-        patch("apme_gateway.session_client.grpc.aio.insecure_channel") as mock_ch_fn,
+        patch("apme_gateway.session_client.aio_engine_channel", new_callable=AsyncMock) as mock_ch_fn,
         patch("apme_gateway.session_client.engine_pb2_grpc.EngineStub") as mock_stub_cls,
     ):
         mock_ch = AsyncMock()

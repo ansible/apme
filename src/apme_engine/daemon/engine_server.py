@@ -57,6 +57,11 @@ from apme_engine.daemon.engine_session_result import EngineSessionResultMixin
 from apme_engine.daemon.engine_session_stream import EngineSessionStreamMixin
 from apme_engine.daemon.event_emitter import emit_fix_completed as emit_fix_completed
 from apme_engine.daemon.event_emitter import emit_register_rules, start_sinks
+from apme_engine.daemon.grpc_tls import (
+    EngineTlsConfigError,
+    engine_server_credentials,
+    log_insecure_engine_warning,
+)
 from apme_engine.daemon.rule_config_audit import (
     known_rule_ids,
     set_known_rule_ids,
@@ -100,6 +105,8 @@ async def serve(listen_address: str = "0.0.0.0:50051") -> grpc.aio.Server:
 
     Raises:
         RuntimeError: If the listen address cannot be bound.
+        EngineTlsConfigError: If server TLS is configured for a Unix-socket
+            bind, which never negotiates TLS.
     """
     server = grpc.aio.server(
         maximum_concurrent_rpcs=_MAX_CONCURRENT_RPCS,
@@ -109,7 +116,20 @@ async def serve(listen_address: str = "0.0.0.0:50051") -> grpc.aio.Server:
         ],
     )
     engine_pb2_grpc.add_EngineServicer_to_server(EngineServicer(), server)  # type: ignore[no-untyped-call]
-    bound_port = server.add_insecure_port(listen_address)
+    server_credentials = engine_server_credentials()
+    if server_credentials is not None:
+        if listen_address.startswith("unix:"):
+            msg = (
+                f"Engine TLS is configured but {listen_address} is a Unix socket; "
+                "Unix-socket targets never negotiate TLS. Unset APME_ENGINE_TLS_* "
+                "or bind a TCP address."
+            )
+            raise EngineTlsConfigError(msg)
+        bound_port = server.add_secure_port(listen_address, server_credentials)
+        logger.info("Engine gRPC server bound with TLS on %s", listen_address)
+    else:
+        bound_port = server.add_insecure_port(listen_address)
+        log_insecure_engine_warning()
     if bound_port == 0:
         msg = f"Engine failed to bind {listen_address}"
         raise RuntimeError(msg)

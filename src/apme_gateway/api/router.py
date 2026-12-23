@@ -255,20 +255,24 @@ router.include_router(routes_suppressions_router)
 router.include_router(routes_system_router)
 router.include_router(routes_ws_router)
 
-_UPSTREAM_SERVICES: list[tuple[str, str, str]] = [
-    ("Engine", "APME_ENGINE_ADDRESS", "127.0.0.1:50051"),
-    ("Native Validator", "NATIVE_GRPC_ADDRESS", "127.0.0.1:50055"),
-    ("OPA Validator", "OPA_GRPC_ADDRESS", "127.0.0.1:50054"),
-    ("Ansible Validator", "ANSIBLE_GRPC_ADDRESS", "127.0.0.1:50053"),
-    ("Gitleaks Validator", "GITLEAKS_GRPC_ADDRESS", "127.0.0.1:50056"),
-    ("Collection Health", "COLLECTION_HEALTH_GRPC_ADDRESS", "127.0.0.1:50058"),
-    ("Dep Audit", "DEP_AUDIT_GRPC_ADDRESS", "127.0.0.1:50059"),
-    ("Galaxy Proxy", "APME_GALAXY_PROXY_URL", "http://127.0.0.1:8765"),
-    ("Abbenay AI", "APME_ABBENAY_ADDR", "unix:///tmp/abbenay-run/abbenay/daemon.sock"),
+_UPSTREAM_SERVICES: list[tuple[str, str, str, bool]] = [
+    # (name, env var, default address, probe with Engine client TLS policy)
+    # Only the gateway→engine hop negotiates TLS (issue #509); validators
+    # stay on pod-local plain connections and the Abbenay unix socket is
+    # never TLS-wrapped.
+    ("Engine", "APME_ENGINE_ADDRESS", "127.0.0.1:50051", True),
+    ("Native Validator", "NATIVE_GRPC_ADDRESS", "127.0.0.1:50055", False),
+    ("OPA Validator", "OPA_GRPC_ADDRESS", "127.0.0.1:50054", False),
+    ("Ansible Validator", "ANSIBLE_GRPC_ADDRESS", "127.0.0.1:50053", False),
+    ("Gitleaks Validator", "GITLEAKS_GRPC_ADDRESS", "127.0.0.1:50056", False),
+    ("Collection Health", "COLLECTION_HEALTH_GRPC_ADDRESS", "127.0.0.1:50058", False),
+    ("Dep Audit", "DEP_AUDIT_GRPC_ADDRESS", "127.0.0.1:50059", False),
+    ("Galaxy Proxy", "APME_GALAXY_PROXY_URL", "http://127.0.0.1:8765", False),
+    ("Abbenay AI", "APME_ABBENAY_ADDR", "unix:///tmp/abbenay-run/abbenay/daemon.sock", False),
 ]
 
 
-async def _probe_grpc(address: str) -> bool:
+async def _probe_grpc(address: str, *, use_engine_tls: bool = False) -> bool:
     """Probe a gRPC service via the standard health check service.
 
     Returns ``True`` if the health check succeeds **or** the service
@@ -276,13 +280,28 @@ async def _probe_grpc(address: str) -> bool:
 
     Args:
         address: ``host:port`` or ``unix:///path/to.sock`` of the gRPC service.
+        use_engine_tls: Open the channel with the Engine client TLS policy
+            (issue #509). Only the gateway→engine hop sets this; validator
+            probes keep plain connections.
 
     Returns:
         True if the service is reachable.
     """
     import grpc.aio
 
-    channel = grpc.aio.insecure_channel(address)
+    if use_engine_tls:
+        from apme_engine.daemon.grpc_tls import EngineTlsConfigError, aio_engine_channel
+
+        try:
+            channel = await aio_engine_channel(address)
+        except EngineTlsConfigError as exc:
+            # Invalid client TLS config makes the Engine unreachable from
+            # this gateway; report unavailable instead of failing /health,
+            # but keep the error text so operators can fix the variable.
+            logger.warning("Engine client TLS configuration invalid: %s", exc)
+            return False
+    else:
+        channel = grpc.aio.insecure_channel(address)
     try:
         from grpc_health.v1 import health_pb2, health_pb2_grpc
 
@@ -316,13 +335,15 @@ async def _probe_http(url: str) -> bool:
         return False
 
 
-async def _check_component(name: str, env_var: str, default: str) -> ComponentHealth:
+async def _check_component(name: str, env_var: str, default: str, *, use_engine_tls: bool = False) -> ComponentHealth:
     """Check a single upstream component.
 
     Args:
         name: Display name for the component.
         env_var: Environment variable holding the address.
         default: Default address if env var is not set.
+        use_engine_tls: Probe gRPC with the Engine client TLS policy
+            (gateway→engine hop only, issue #509).
 
     Returns:
         ComponentHealth with probed status.
@@ -331,7 +352,7 @@ async def _check_component(name: str, env_var: str, default: str) -> ComponentHe
     if address.startswith("http"):
         ok = await _probe_http(address)
     else:
-        ok = await _probe_grpc(address)
+        ok = await _probe_grpc(address, use_engine_tls=use_engine_tls)
     return ComponentHealth(
         name=name,
         status="ok" if ok else "unavailable",
@@ -354,7 +375,10 @@ async def health() -> HealthStatus:
         db_ok = False
 
     components = await asyncio.gather(
-        *(_check_component(name, env_var, default) for name, env_var, default in _UPSTREAM_SERVICES)
+        *(
+            _check_component(name, env_var, default, use_engine_tls=tls)
+            for name, env_var, default, tls in _UPSTREAM_SERVICES
+        )
     )
     component_list = list(components)
 

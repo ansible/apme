@@ -34,12 +34,19 @@ async def list_ai_models() -> list[AiModelInfo]:
     Returns:
         List of available AI models.
     """
-    import grpc.aio  # noqa: PLC0415
-
     from apme.v1 import engine_pb2, engine_pb2_grpc  # noqa: PLC0415
+    from apme_engine.daemon.grpc_tls import EngineTlsConfigError, aio_engine_channel  # noqa: PLC0415
 
     engine_addr = os.environ.get("APME_ENGINE_ADDRESS", "").strip() or "127.0.0.1:50051"
-    channel = grpc.aio.insecure_channel(engine_addr)
+    try:
+        channel = await aio_engine_channel(engine_addr)
+    except EngineTlsConfigError:
+        logger.warning(
+            "Engine client TLS configuration invalid; cannot list AI models from %s",
+            engine_addr,
+            exc_info=True,
+        )
+        return []
     try:
         stub = engine_pb2_grpc.EngineStub(channel)  # type: ignore[no-untyped-call]
         resp = await stub.ListAIModels(engine_pb2.ListAIModelsRequest(), timeout=5)

@@ -110,7 +110,7 @@ def test_run_health_checks_uses_env_and_explicit(monkeypatch: pytest.MonkeyPatch
 
     seen: dict[str, str] = {}
 
-    def _fake_grpc(addr: str, _factory: object, _timeout: float = 1.0) -> dict[str, object]:
+    def _fake_grpc(addr: str, _factory: object, _timeout: float = 1.0, **_kwargs: object) -> dict[str, object]:
         seen.setdefault("grpc", addr)
         return {"ok": True, "status": "ok", "error": None, "latency_ms": 1.0}
 

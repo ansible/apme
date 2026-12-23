@@ -199,7 +199,7 @@ async def _run_session_with_options(
                 grace: Grace period (ignored).
             """
 
-    def _fake_insecure_channel(*args: object, **kwargs: object) -> _FakeChannel:
+    async def _fake_insecure_channel(*args: object, **kwargs: object) -> _FakeChannel:
         """Capture channel address and options without dialing.
 
         Args:
@@ -263,7 +263,7 @@ async def _run_session_with_options(
         _no_galaxy_servers,
     )
     monkeypatch.setattr(
-        "apme_gateway.session_client.grpc.aio.insecure_channel",
+        "apme_gateway.session_client.aio_engine_channel",
         _fake_insecure_channel,
     )
     monkeypatch.setattr(

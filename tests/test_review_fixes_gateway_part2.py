@@ -192,7 +192,7 @@ async def _run_session_with_options(
                 grace: Grace period (ignored).
             """
 
-    def _fake_insecure_channel(*args: object, **kwargs: object) -> _FakeChannel:
+    async def _fake_insecure_channel(*args: object, **kwargs: object) -> _FakeChannel:
         """Capture channel address and options without dialing.
 
         Args:
@@ -256,7 +256,7 @@ async def _run_session_with_options(
         _no_galaxy_servers,
     )
     monkeypatch.setattr(
-        "apme_gateway.session_client.grpc.aio.insecure_channel",
+        "apme_gateway.session_client.aio_engine_channel",
         _fake_insecure_channel,
     )
     monkeypatch.setattr(
@@ -501,13 +501,14 @@ def _stub_health_plumbing(monkeypatch: pytest.MonkeyPatch) -> None:
     import apme_gateway.api.router as router_mod
     from apme_gateway.api.schemas import ComponentHealth
 
-    async def _fake_check(name: str, env_var: str, default: str) -> ComponentHealth:
+    async def _fake_check(name: str, env_var: str, default: str, **kwargs: object) -> ComponentHealth:
         """Report every component reachable.
 
         Args:
             name: Component display name.
             env_var: Address env var (ignored).
             default: Default address.
+            **kwargs: Ignored test-forwarded options (``use_engine_tls``).
 
         Returns:
             Healthy ComponentHealth.

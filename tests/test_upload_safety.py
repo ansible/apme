@@ -779,7 +779,7 @@ async def test_gateway_upload_cap_violation_returns_clean_ws_error_and_cleans_up
     )
     with (
         patch("apme_gateway.session_client.tempfile.mkdtemp", side_effect=tracking_mkdtemp),
-        patch("apme_gateway.session_client.grpc.aio.insecure_channel") as channel_fn,
+        patch("apme_gateway.session_client.aio_engine_channel") as channel_fn,
     ):
         await handle_session(ws, "localhost:50051")
         channel_fn.assert_not_called()
