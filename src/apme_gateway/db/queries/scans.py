@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import logging
+import uuid
+from datetime import UTC, datetime, timedelta
 from typing import NamedTuple, cast
 
-from sqlalchemy import case, func, select, update
+from sqlalchemy import case, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -404,17 +406,161 @@ async def get_patched_files(
     return list(result.scalars().all())
 
 
+class ScmPublishClaim(NamedTuple):
+    """Outcome of atomically claiming a scan for SCM publish (issue #617).
+
+    Attributes:
+        claimed: True when this caller holds the exclusive claim.
+        reason: Why the claim was refused — ``"not_found"``,
+            ``"pr_exists"``, or ``"in_progress"``; ``None`` when claimed.
+        pr_url: Stored PR URL when ``reason`` is ``"pr_exists"``.
+        claim_token: Unique token identifying this caller's claim; only the
+            holder can renew, release, or clear it.
+    """
+
+    claimed: bool
+    reason: str | None = None
+    pr_url: str | None = None
+    claim_token: str | None = None
+
+
+#: Claims older than this are considered stale (crashed publisher) and
+#: may be reclaimed by a new submit. A live submit renews its claim while
+#: the SCM operation runs, so the TTL only expires abandoned claims.
+SCM_CLAIM_TTL_SECONDS = 15 * 60
+
+
+async def claim_scan_for_scm_publish(
+    db: AsyncSession,
+    scan_id: str,
+    *,
+    ttl_seconds: int = SCM_CLAIM_TTL_SECONDS,
+) -> ScmPublishClaim:
+    """Atomically claim a scan before SCM submit side effects (issue #617).
+
+    Compare-and-sets ``scm_publish_claimed_at`` and stores a fresh
+    ``scm_publish_claim_token`` so exactly one concurrent submit proceeds to
+    ``create_branch`` / ``push_files`` / ``create_pull_request``. A claim left
+    behind by a crashed publisher becomes reclaimable after ``ttl_seconds``;
+    a live publisher renews its claim with ``renew_scan_scm_publish``.
+
+    Args:
+        db: Active async database session.
+        scan_id: UUID of the scan (activity).
+        ttl_seconds: Age at which an existing claim is considered stale.
+
+    Returns:
+        ``ScmPublishClaim`` describing whether this caller now holds the
+        claim, and if not, why (for the matching HTTP status).
+    """
+    now = datetime.now(UTC)
+    claim_token = uuid.uuid4().hex
+    stmt = (
+        update(Scan)
+        .where(
+            Scan.scan_id == scan_id,
+            Scan.pr_url.is_(None),
+            or_(
+                Scan.scm_publish_claimed_at.is_(None),
+                Scan.scm_publish_claimed_at < (now - timedelta(seconds=ttl_seconds)).isoformat(),
+            ),
+        )
+        .values(scm_publish_claimed_at=now.isoformat(), scm_publish_claim_token=claim_token)
+        .returning(Scan.scan_id)
+    )
+    result = await db.execute(stmt)
+    if result.first() is not None:
+        await db.commit()
+        return ScmPublishClaim(claimed=True, claim_token=claim_token)
+    row = (await db.execute(select(Scan.pr_url, Scan.scm_publish_claimed_at).where(Scan.scan_id == scan_id))).first()
+    await db.commit()
+    if row is None:
+        return ScmPublishClaim(claimed=False, reason="not_found")
+    stored_pr_url = row[0]
+    if stored_pr_url is not None:
+        return ScmPublishClaim(claimed=False, reason="pr_exists", pr_url=stored_pr_url)
+    return ScmPublishClaim(claimed=False, reason="in_progress")
+
+
+async def renew_scan_scm_publish(db: AsyncSession, scan_id: str, *, claim_token: str) -> bool:
+    """Refresh a live SCM publish claim so a slow operation keeps ownership.
+
+    The submit endpoint runs this periodically while ``create_branch`` /
+    ``push_files`` / ``create_pull_request`` are in flight, so the claim TTL
+    only expires when the publisher has actually stopped (issue #617).
+
+    Args:
+        db: Active async database session.
+        scan_id: UUID of the scan (activity).
+        claim_token: Token returned by the claim this caller holds.
+
+    Returns:
+        True when the caller still owns the claim; False when it was
+        released or reclaimed by another submit.
+    """
+    stmt = (
+        update(Scan)
+        .where(
+            Scan.scan_id == scan_id,
+            Scan.pr_url.is_(None),
+            Scan.scm_publish_claim_token == claim_token,
+        )
+        .values(scm_publish_claimed_at=datetime.now(UTC).isoformat())
+        .returning(Scan.scan_id)
+    )
+    result = await db.execute(stmt)
+    renewed = result.first() is not None
+    await db.commit()
+    return renewed
+
+
+async def release_scan_scm_publish(db: AsyncSession, scan_id: str, *, claim_token: str) -> bool:
+    """Release an SCM publish claim after failed side effects (issue #617).
+
+    Only clears the claim held by *claim_token* while no PR URL is stored,
+    so an older submit can never clear a newer owner's claim, and a
+    successful publish (or one whose persistence failed after the PR was
+    created) keeps blocking competing submits.
+
+    Args:
+        db: Active async database session.
+        scan_id: UUID of the scan (activity).
+        claim_token: Token returned by the claim this caller holds.
+
+    Returns:
+        True when this caller's claim was released; False when it was
+        already gone, reclaimed, or a PR URL is stored.
+    """
+    stmt = (
+        update(Scan)
+        .where(
+            Scan.scan_id == scan_id,
+            Scan.pr_url.is_(None),
+            Scan.scm_publish_claim_token == claim_token,
+        )
+        .values(scm_publish_claimed_at=None, scm_publish_claim_token=None)
+        .returning(Scan.scan_id)
+    )
+    result = await db.execute(stmt)
+    released = result.first() is not None
+    await db.commit()
+    return released
+
+
 class ScmPublishRecord(NamedTuple):
     """Outcome of recording SCM publish metadata on a scan row.
 
     Attributes:
-        found: True if the scan row existed and was updated.
+        found: True if the scan row existed.
         pr_url: PR URL stored on the row after persist (existing or
             newly recorded), or ``None`` if none is stored.
+        claim_lost: True when the caller's claim token no longer owns the
+            row, so no metadata, PR URL, or proposal flush was written.
     """
 
     found: bool
     pr_url: str | None = None
+    claim_lost: bool = False
 
 
 async def record_scan_scm_publish(
@@ -424,14 +570,19 @@ async def record_scan_scm_publish(
     branch_name: str,
     commit_sha: str,
     pr_url: str | None = None,
+    claim_token: str | None = None,
 ) -> ScmPublishRecord:
     """Record SCM publish metadata on an activity (ADR-050).
 
-    Always stamps ``branch_name`` and ``commit_sha`` after a successful
-    push (including branch-only submit). When *pr_url* is provided,
-    uses a compare-and-set update (``WHERE pr_url IS NULL``) so that
-    concurrent PR creates cannot both succeed, then flushes this
-    scan's ephemeral proposal working set (ADR-062).
+    Stamps ``branch_name`` and ``commit_sha`` after a successful push
+    (including branch-only submit). When *claim_token* is provided, only
+    the current claim holder may stamp that metadata, clear the claim, or
+    store the PR URL (issue #617): the token check, the metadata writes,
+    and the ``pr_url`` compare-and-set (``WHERE pr_url IS NULL``) happen in
+    one statement, so a submit whose claim was reclaimed writes nothing and
+    cannot overwrite the newer owner's state or flush its proposals. A
+    successful PR write then flushes this scan's ephemeral proposal working
+    set (ADR-062).
 
     Args:
         db: Active async database session.
@@ -440,46 +591,70 @@ async def record_scan_scm_publish(
         commit_sha: SHA of the commit pushed to the branch.
         pr_url: Web URL of the created pull request, or ``None`` for
             a branch-only submit.
+        claim_token: Token returned by the claim this caller holds, or
+            ``None`` for callers outside the claim flow.
 
     Returns:
         ``ScmPublishRecord`` with ``found`` False if the scan does not
-        exist; otherwise ``found`` True and ``pr_url`` set to the
-        value stored on the row (the existing URL if compare-and-set
-        declined, or the newly recorded URL).
+        exist. When the caller still owns the claim (or no token was
+        supplied), ``found`` is True and ``pr_url`` is the value stored on
+        the row (the existing URL if compare-and-set declined, or the newly
+        recorded URL). When the claim was reclaimed, ``found`` is True and
+        ``claim_lost`` is True with nothing written.
     """
     from apme_gateway.proposals.flush import flush_proposals_for_scan  # noqa: PLC0415
 
-    stmt = (
-        update(Scan)
-        .where(Scan.scan_id == scan_id)
-        .values(branch_name=branch_name, commit_sha=commit_sha)
-        .returning(Scan.project_id, Scan.pr_url)
-    )
-    result = await db.execute(stmt)
-    row = result.first()
+    row = (
+        await db.execute(
+            select(Scan.project_id, Scan.pr_url, Scan.scm_publish_claim_token).where(Scan.scan_id == scan_id)
+        )
+    ).first()
     if row is None:
         await db.commit()
         return ScmPublishRecord(found=False)
 
     project_id = row[0] or ""
     stored_pr_url = row[1]
-    if pr_url and stored_pr_url is None:
-        pr_stmt = (
-            update(Scan)
-            .where(Scan.scan_id == scan_id, Scan.pr_url.is_(None))
-            .values(pr_url=pr_url)
-            .returning(Scan.pr_url)
-        )
-        pr_result = await db.execute(pr_stmt)
-        cas_row = pr_result.first()
-        if cas_row is not None:
-            stored_pr_url = cas_row[0]
-            # Publish flush is scan-scoped so PR on activity A cannot wipe an open
-            # remediate working set on activity B for the same project.
-            await flush_proposals_for_scan(db, scan_id, project_id=project_id)
-        else:
-            stored = await db.execute(select(Scan.pr_url).where(Scan.scan_id == scan_id))
-            stored_pr_url = stored.scalar_one_or_none()
+    if claim_token is not None and row[2] != claim_token:
+        # A newer submit reclaimed the claim: report the loss without
+        # writing metadata, the PR URL, or flushing proposals.
+        await db.commit()
+        return ScmPublishRecord(found=True, pr_url=stored_pr_url, claim_lost=True)
+
+    write_pr_url = bool(pr_url) and stored_pr_url is None
+    record_stmt = update(Scan).where(Scan.scan_id == scan_id)
+    if claim_token is not None:
+        record_stmt = record_stmt.where(Scan.scm_publish_claim_token == claim_token)
+    if write_pr_url:
+        record_stmt = record_stmt.where(Scan.pr_url.is_(None))
+    values: dict[str, object] = {
+        "branch_name": branch_name,
+        "commit_sha": commit_sha,
+        "scm_publish_claimed_at": None,
+        "scm_publish_claim_token": None,
+    }
+    if write_pr_url:
+        values["pr_url"] = pr_url
+    written = (await db.execute(record_stmt.values(**values).returning(Scan.pr_url))).first()
+
+    if written is None:
+        # The claim was reclaimed (or a PR URL was stored elsewhere) between
+        # the read and the write. Re-read so the caller learns which.
+        current = (
+            await db.execute(select(Scan.pr_url, Scan.scm_publish_claim_token).where(Scan.scan_id == scan_id))
+        ).first()
+        await db.commit()
+        if current is None:  # pragma: no cover - the row existed moments ago
+            return ScmPublishRecord(found=False)
+        current_pr_url, current_token = current
+        claim_lost = claim_token is not None and current_token != claim_token
+        return ScmPublishRecord(found=True, pr_url=current_pr_url, claim_lost=claim_lost)
+
+    stored_pr_url = written[0]
+    if write_pr_url:
+        # Publish flush is scan-scoped so PR on activity A cannot wipe an open
+        # remediate working set on activity B for the same project.
+        await flush_proposals_for_scan(db, scan_id, project_id=project_id)
 
     await db.commit()
     return ScmPublishRecord(found=True, pr_url=stored_pr_url)

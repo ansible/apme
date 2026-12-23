@@ -380,7 +380,7 @@ async def test_startup_upgrades_existing_postgresql_schema_once() -> None:
     await init_db(url)
     async with get_engine().begin() as conn:
         versions = list(await conn.scalars(text("SELECT version FROM apme_schema_migrations ORDER BY version")))
-        assert versions == [1, 2, 3]
+        assert versions == [1, 2, 3, 4]
         project = (
             await conn.execute(
                 text(
@@ -409,7 +409,7 @@ async def test_startup_upgrades_existing_postgresql_schema_once() -> None:
     await init_db(url)
     async with get_engine().begin() as conn:
         versions = list(await conn.scalars(text("SELECT version FROM apme_schema_migrations ORDER BY version")))
-        assert versions == [1, 2, 3]
+        assert versions == [1, 2, 3, 4]
         assert await conn.scalar(text("SELECT normalized_repo_url FROM projects")) == "changed-after-upgrade"
 
     async with get_session() as db:
@@ -426,10 +426,10 @@ async def test_startup_upgrades_existing_postgresql_schema_once() -> None:
 
 
 async def test_startup_repairs_ledgered_projects_schema_missing_scm_columns() -> None:
-    """Migration version 3 repairs schemas recorded at versions 1 and 2."""
+    """Migrations 3 and 4 repair schemas recorded at versions 1 and 2."""
     url = get_engine().url.render_as_string(hide_password=False)
     async with get_engine().begin() as conn:
-        await conn.execute(text("DELETE FROM apme_schema_migrations WHERE version = 3"))
+        await conn.execute(text("DELETE FROM apme_schema_migrations WHERE version IN (3, 4)"))
         await conn.execute(text("ALTER TABLE projects DROP COLUMN scm_token"))
         await conn.execute(text("ALTER TABLE projects DROP COLUMN scm_provider"))
         await conn.execute(text("ALTER TABLE projects DROP COLUMN last_scanned_commit"))
@@ -446,7 +446,7 @@ async def test_startup_repairs_ledgered_projects_schema_missing_scm_columns() ->
     await init_db(url)
     async with get_engine().begin() as conn:
         versions = list(await conn.scalars(text("SELECT version FROM apme_schema_migrations ORDER BY version")))
-        assert versions == [1, 2, 3]
+        assert versions == [1, 2, 3, 4]
         row = (
             await conn.execute(
                 text("SELECT scm_token, scm_provider, last_scanned_commit FROM projects WHERE id = 'legacy-project'")
@@ -460,6 +460,34 @@ async def test_startup_repairs_ledgered_projects_schema_missing_scm_columns() ->
         assert projects[0].scm_token is None
         assert projects[0].scm_provider is None
         assert projects[0].last_scanned_commit == ""
+
+
+async def test_startup_repairs_ledgered_scans_claim_columns() -> None:
+    """Migration version 4 repairs a scans table recorded at versions 1-3."""
+    url = get_engine().url.render_as_string(hide_password=False)
+    async with get_engine().begin() as conn:
+        await conn.execute(text("DELETE FROM apme_schema_migrations WHERE version = 4"))
+        await conn.execute(text("ALTER TABLE scans DROP COLUMN scm_publish_claimed_at"))
+        await conn.execute(text("ALTER TABLE scans DROP COLUMN scm_publish_claim_token"))
+
+    await close_db()
+    await init_db(url)
+    async with get_engine().begin() as conn:
+        versions = list(await conn.scalars(text("SELECT version FROM apme_schema_migrations ORDER BY version")))
+        assert versions == [1, 2, 3, 4]
+        columns = {
+            row[0]
+            for row in (
+                await conn.execute(
+                    text(
+                        "SELECT column_name FROM information_schema.columns "
+                        "WHERE table_name = 'scans' AND column_name IN "
+                        "('scm_publish_claimed_at', 'scm_publish_claim_token')"
+                    )
+                )
+            ).all()
+        }
+        assert columns == {"scm_publish_claimed_at", "scm_publish_claim_token"}
 
 
 async def test_startup_refuses_newer_schema_before_creating_tables() -> None:
