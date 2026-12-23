@@ -789,6 +789,14 @@ class TestApprovalOperations:
         assert node.state is node.progression[0]
         assert node.yaml_lines == node.progression[0].yaml_lines
 
+    def test_reject_restores_schema_errors(self) -> None:
+        """reject_node restores preserved schema errors from the snapshot."""
+        graph, node = self._build_graph_with_progression()
+        node.schema_errors = [{"section": "tasks", "message": "tasks must be a sequence, got mapping"}]
+
+        assert graph.reject_node(node.node_id) is True
+        assert node.schema_errors == []
+
     def test_reject_node_all_approved(self) -> None:
         """reject_node returns False when all entries are approved."""
         graph, node = self._build_graph_with_progression()

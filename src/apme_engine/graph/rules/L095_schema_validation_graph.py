@@ -8,8 +8,8 @@ from typing import cast
 
 from apme_engine.graph.content_graph import ContentGraph, NodeType
 from apme_engine.graph.rule_base import GraphRule, GraphRuleResult
+from apme_engine.graph.types import RuleScope, Severity, YAMLDict
 from apme_engine.graph.types import RuleTag as Tag
-from apme_engine.graph.types import Severity, YAMLDict
 
 _VALID_PLAY_KEYWORDS: frozenset[str] = frozenset(
     {
@@ -129,21 +129,22 @@ class SchemaValidationGraphRule(GraphRule):
     tags: tuple[str, ...] = (Tag.QUALITY,)
 
     def match(self, graph: ContentGraph, node_id: str) -> bool:
-        """Match PLAY nodes with options or COLLECTION nodes with metadata.
+        """Match PLAY nodes with options/errors or COLLECTION nodes with metadata.
 
         Args:
             graph: The full ContentGraph.
             node_id: ID of the node to check.
 
         Returns:
-            True for PLAY nodes with non-empty ``options`` or COLLECTION
-            nodes with non-empty ``collection_metadata``.
+            True for PLAY nodes with non-empty ``options`` or
+            ``schema_errors``, or COLLECTION nodes with non-empty
+            ``collection_metadata``.
         """
         node = graph.get_node(node_id)
         if node is None:
             return False
         if node.node_type == NodeType.PLAY:
-            return bool(node.options)
+            return bool(node.options) or bool(node.schema_errors)
         if node.node_type == NodeType.COLLECTION:
             return bool(node.collection_metadata)
         return False
@@ -151,7 +152,8 @@ class SchemaValidationGraphRule(GraphRule):
     def process(self, graph: ContentGraph, node_id: str) -> GraphRuleResult | None:
         """Check schema conformance for plays and collections.
 
-        For PLAY nodes, flags unknown play-level keys in ``options``.
+        For PLAY nodes, flags unknown play-level keys in ``options`` and
+        structural errors preserved by the loader in ``schema_errors``.
         For COLLECTION nodes, flags missing required galaxy.yml keys.
 
         Args:
@@ -167,19 +169,27 @@ class SchemaValidationGraphRule(GraphRule):
             return None
 
         if node.node_type == NodeType.PLAY:
-            return self._check_play(node_id, node.options, node.file_path, node.line_start)
+            return self._check_play(node_id, node.options, node.schema_errors, node.file_path, node.line_start)
 
         if node.node_type == NodeType.COLLECTION:
             return self._check_collection(node_id, node.collection_metadata, node.file_path, node.line_start)
 
         return None
 
-    def _check_play(self, node_id: str, options: YAMLDict, file_path: str, line_start: int) -> GraphRuleResult:
-        """Validate play-level keys against known Ansible keywords.
+    def _check_play(
+        self,
+        node_id: str,
+        options: YAMLDict,
+        schema_errors: list[YAMLDict],
+        file_path: str,
+        line_start: int,
+    ) -> GraphRuleResult:
+        """Validate play-level keys and preserved structural errors.
 
         Args:
             node_id: Node identifier.
             options: Play options dict.
+            schema_errors: Structural errors recorded while loading the play.
             file_path: Source file path.
             line_start: Starting line number.
 
@@ -187,19 +197,51 @@ class SchemaValidationGraphRule(GraphRule):
             GraphRuleResult indicating pass or violation.
         """
         unknown = _unknown_play_keys(options)
-        if not unknown:
+        violations: list[YAMLDict] = []
+        for error in schema_errors:
+            section = str(error.get("section", ""))
+            message = str(error.get("message", "")) or f"invalid {section or 'play'} structure"
+            line = error.get("line")
+            violation = cast(
+                YAMLDict,
+                {
+                    "message": message,
+                    "file": file_path,
+                    "line": line if isinstance(line, int) and line > 0 else line_start,
+                    # Play structure is not safely AI-remediable at task level.
+                    "scope": RuleScope.PLAY.value,
+                },
+            )
+            if section:
+                violation["section"] = section
+            violations.append(violation)
+        if unknown:
+            violations.append(
+                cast(
+                    YAMLDict,
+                    {
+                        "message": f"unknown play keyword(s): {', '.join(unknown)}",
+                        "file": file_path,
+                        "line": line_start,
+                        # Play-level structure is not safely AI-remediable at
+                        # task level, matching preserved schema errors.
+                        "scope": RuleScope.PLAY.value,
+                    },
+                )
+            )
+        if not violations:
             return GraphRuleResult(
                 verdict=False,
                 node_id=node_id,
                 file=(file_path, line_start),
             )
-        detail = cast(
-            YAMLDict,
-            {
-                "message": f"unknown play keyword(s): {', '.join(unknown)}",
-                "unknown_keys": unknown,
-            },
-        )
+        detail_dict: dict[str, object] = {
+            "message": violations[0].get("message", ""),
+            "violations": violations,
+        }
+        if unknown:
+            detail_dict["unknown_keys"] = unknown
+        detail = cast(YAMLDict, detail_dict)
         return GraphRuleResult(
             verdict=True,
             detail=detail,

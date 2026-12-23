@@ -2308,6 +2308,7 @@ class Play(Object, Resolvable):
         vars_files: Vars file paths.
         jsonpath: Jsonpath to play.
         task_loading: Task loading metadata.
+        schema_errors: Structural errors found while loading the play.
     """
 
     type: str = "play"
@@ -2337,6 +2338,8 @@ class Play(Object, Resolvable):
     jsonpath: str = ""
 
     task_loading: YAMLDict = field(default_factory=dict)
+
+    schema_errors: list[YAMLDict] = field(default_factory=list)
 
     def set_key(self, parent_key: str = "", parent_local_key: str = "") -> None:
         """Set key from play identity and parent via keyutil.

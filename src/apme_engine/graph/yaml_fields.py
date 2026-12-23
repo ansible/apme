@@ -235,6 +235,7 @@ def _capture_resolved_fields(node: ContentNode) -> dict[str, object]:
         "notify": copy.deepcopy(node.notify),
         "listen": copy.deepcopy(node.listen),
         "options": copy.deepcopy(node.options),
+        "schema_errors": copy.deepcopy(node.schema_errors),
     }
 
 
@@ -274,6 +275,7 @@ def _restore_node_state(node: ContentNode, state: NodeState) -> bool:
     node.notify = cast(list[str], fields["notify"])
     node.listen = cast(list[str], fields["listen"])
     node.options = cast(YAMLDict, fields["options"])
+    node.schema_errors = cast(list[YAMLDict], fields.get("schema_errors", []))
     return True
 
 

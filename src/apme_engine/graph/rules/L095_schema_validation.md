@@ -7,25 +7,34 @@ scope: playbook
 
 ## Schema validation (L095)
 
-Basic structural schema validation for playbooks and galaxy.yml. Checks for required keys and rejects unknown play-level keys.
+Basic structural schema validation for playbooks and galaxy.yml. Play task
+sections must be sequences, play-level keys must be recognized Ansible
+keywords, and collection metadata must provide the required `namespace`,
+`name` and `version` keys.
 
 Maps to ansible-lint `schema` rule.
 
-Checks `PLAY` nodes for unknown play-level keys and `COLLECTION` nodes for missing required `galaxy.yml` keys (`namespace`, `name`, `version`).
+Checks `PLAY` nodes for unknown play-level keys and malformed task sections
+(`tasks`, `pre_tasks`, `post_tasks`, `handlers`), and `COLLECTION` nodes for
+missing required `galaxy.yml` keys.
 
 ### Example: violation
 
 ```yaml
-# galaxy.yml missing required namespace key
-name: my_collection
-version: 1.0.0
+- name: Supply an invalid task sequence
+  hosts: localhost
+  tasks:
+    ansible.builtin.debug:
+      msg: tasks is a mapping, not a list
 ```
 
 ### Example: pass
 
 ```yaml
-# galaxy.yml with all required keys
-namespace: my_namespace
-name: my_collection
-version: 1.0.0
+- name: Valid play
+  hosts: localhost
+  tasks:
+    - name: Show a message
+      ansible.builtin.debug:
+        msg: hello
 ```

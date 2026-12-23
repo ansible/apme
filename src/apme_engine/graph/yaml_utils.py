@@ -33,6 +33,30 @@ if TYPE_CHECKING:
     from ruamel.yaml.tokens import CommentToken
 
 
+def yaml_shape_name(val: object) -> str:
+    """Return a human-readable YAML shape name for a loaded value.
+
+    Args:
+        val: Value parsed from YAML.
+
+    Returns:
+        Shape name such as ``mapping``, ``sequence``, ``string`` or ``null``.
+    """
+    if isinstance(val, dict):
+        return "mapping"
+    if isinstance(val, list):
+        return "sequence"
+    if isinstance(val, str):
+        return "string"
+    if isinstance(val, bool):
+        return "boolean"
+    if isinstance(val, int | float):
+        return "number"
+    if val is None:
+        return "null"
+    return type(val).__name__
+
+
 def _nested_items_path(
     data_collection: dict[object, object] | list[object],
     parent_path: list[str | int] | None = None,

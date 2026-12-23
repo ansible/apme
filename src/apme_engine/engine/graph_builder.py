@@ -431,9 +431,16 @@ class GraphBuilder:
 
         line_start, line_end = _extract_lines(play)
         if line_start == 0 and file_content:
-            line_start, line_end = _find_play_lines(file_content, play_index)
+            # ``play_index`` is the position among retained plays; the loader
+            # may skip malformed plays, so use the play's original YAML index
+            # for source-line lookup when it is known.
+            source_index = (
+                play.index if isinstance(getattr(play, "index", None), int) and play.index >= 0 else play_index
+            )
+            line_start, line_end = _find_play_lines(file_content, source_index)
 
         play_options = dict(_safe_dict(getattr(play, "options", {})))
+        schema_errors = _play_schema_errors(play, file_content, line_start, line_end)
         module_defaults = getattr(play, "module_defaults", {})
         if module_defaults:
             play_options["module_defaults"] = module_defaults
@@ -464,6 +471,7 @@ class GraphBuilder:
             name=getattr(play, "name", None),
             variables=_safe_dict(getattr(play, "variables", {})),
             options=play_options,
+            schema_errors=schema_errors,
             become=_extract_become(play),
             when_expr=when_expr,
             tags=as_str_list(play_options.get("tags")),
@@ -1452,12 +1460,13 @@ def _safe_dict(v: object) -> YAMLDict:
 def _find_play_lines(file_content: str, play_index: int) -> tuple[int, int]:
     """Derive 1-based line range for the nth play from playbook YAML.
 
-    Scans for top-level list items (lines starting with ``- ``) which
-    correspond to individual plays in a standard playbook.
+    Scans for top-level list items which correspond to individual plays in a
+    standard playbook. The root sequence may be indented; nested task lists
+    are ignored because they are indented deeper than the first sequence item.
 
     Args:
         file_content: Full playbook file text.
-        play_index: Zero-based play index.
+        play_index: Zero-based play index in the source document.
 
     Returns:
         ``(start, end)`` 1-based line numbers, or ``(0, 0)`` if the
@@ -1465,11 +1474,19 @@ def _find_play_lines(file_content: str, play_index: int) -> tuple[int, int]:
     """
     lines = file_content.splitlines()
     play_starts: list[int] = []
+    root_indent: int | None = None
+    sequence_item = re.compile(r"^(\s*)-(?:\s|$)")
     for i, line in enumerate(lines):
-        if line.startswith("- ") or line == "-":
+        match = sequence_item.match(line)
+        if match is None:
+            continue
+        indent = len(match.group(1))
+        if root_indent is None:
+            root_indent = indent
+        if indent == root_indent:
             play_starts.append(i + 1)
 
-    if play_index >= len(play_starts):
+    if play_index < 0 or play_index >= len(play_starts):
         return 0, 0
 
     start = play_starts[play_index]
@@ -1568,6 +1585,72 @@ def _role_entry_spans(
     if entry_start is not None:
         spans[len(spans)] = (play_line_start + entry_start, play_line_start + block_end - 1)
     return spans, roles_line
+
+
+def _find_play_key_line(file_content: str, line_start: int, line_end: int, key: str) -> int:
+    """Locate the 1-based source line of a top-level play key.
+
+    Args:
+        file_content: Full playbook file text.
+        line_start: 1-based start line of the play.
+        line_end: 1-based end line of the play.
+        key: Play key to locate (e.g. ``tasks``).
+
+    Returns:
+        The key's line number, or ``line_start`` when it cannot be located.
+    """
+    if not file_content or line_start < 1:
+        return line_start
+    lines = file_content.splitlines()
+    end = min(line_end or len(lines), len(lines))
+    key_re = re.compile(rf"""^["']?{re.escape(key)}["']?\s*:""")
+    key_indent: int | None = None
+    for index in range(line_start - 1, end):
+        # Replace only the sequence dash so keys after it keep their source
+        # column (``-   hosts:`` and its siblings ``    tasks:`` align).
+        normalized = re.sub(r"^(\s*)-(?=\s)", lambda match: match.group(1) + " ", lines[index], count=1)
+        stripped = normalized.strip()
+        if not stripped or stripped.startswith("#") or stripped == "---" or stripped == "-":
+            continue
+        indent = len(normalized) - len(normalized.lstrip())
+        if key_indent is None:
+            key_indent = indent
+        if indent == key_indent and key_re.match(stripped):
+            return index + 1
+    return line_start
+
+
+def _play_schema_errors(
+    play: object,
+    file_content: str,
+    line_start: int,
+    line_end: int,
+) -> list[YAMLDict]:
+    """Return play loading schema errors with source line numbers attached.
+
+    Args:
+        play: Parsed ``Play`` model that may expose ``schema_errors``.
+        file_content: Full playbook file text for line lookup.
+        line_start: 1-based start line of the play.
+        line_end: 1-based end line of the play.
+
+    Returns:
+        Schema error dicts carrying the loader's section and message plus a
+        ``line`` when the key can be located in the source.
+    """
+    raw_errors = getattr(play, "schema_errors", None)
+    if not isinstance(raw_errors, list):
+        return []
+    errors: list[YAMLDict] = []
+    for raw in raw_errors:
+        if not isinstance(raw, dict):
+            continue
+        error = cast(YAMLDict, dict(raw))
+        section = error.get("section")
+        if isinstance(section, str) and "line" not in error:
+            error["line"] = _find_play_key_line(file_content, line_start, line_end, section)
+        errors.append(error)
+    return errors
 
 
 def _extract_play_header(

@@ -32,13 +32,14 @@ def diagnostic_discriminator(violation: Mapping[str, object]) -> str:
     L058/L059 can report coverage warnings and several argument errors for
     different invocations of one task. Severity overrides and module spelling
     changes during FQCN remediation do not change the diagnostic's identity.
-    Molecule L115-L119 findings distinguish YAML paths and diagnostic messages,
-    including separate keys in one flow mapping. M040 distinguishes multiple
-    keyword positions on a single source line. L038 distinguishes separate
-    play-level role references, including entries from different plays that
-    share a line, while task-level findings keep the legacy identity. R200
-    distinguishes Python package advisories without a source line. Other
-    rules retain their existing per-node, per-rule identity.
+    L095 distinguishes multiple structural diagnostics reported from one play
+    node. Molecule L115-L119 findings distinguish YAML paths and diagnostic
+    messages, including separate keys in one flow mapping. M040 distinguishes
+    multiple keyword positions on a single source line. L038 distinguishes
+    separate play-level role references, including entries from different
+    plays that share a line, while task-level findings keep the legacy
+    identity. R200 distinguishes Python package advisories without a source
+    line. Other rules retain their existing per-node, per-rule identity.
 
     Args:
         violation: Finding whose rule and diagnostic identify its kind.
@@ -71,7 +72,7 @@ def diagnostic_discriminator(violation: Mapping[str, object]) -> str:
             str(violation.get("role_index", "")),
         ]
         return json.dumps(identity, ensure_ascii=False)
-    if rule_id in {"L115", "L116", "L117", "L118", "L119"}:
+    if rule_id in {"L095", "L115", "L116", "L117", "L118", "L119"}:
         identity = [str(violation.get("path") or ""), str(violation.get("message") or "")]
         return hashlib.sha256(json.dumps(identity, ensure_ascii=False).encode("utf-8")).hexdigest()
     if rule_id not in {"L058", "L059"}:
