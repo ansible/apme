@@ -45,11 +45,12 @@
     # L049: Loop variable without prefix
     - name: loop without var prefix
       ansible.builtin.debug:
-        msg: "{{ item }}"
+        msg: "{{ thing }}"
       loop:
         - one
         - two
-      # Should use loop_control with loop_var
+      loop_control:
+        loop_var: thing
 
     # L045: Inline environment variable
     - name: inline environment

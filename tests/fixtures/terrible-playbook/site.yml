@@ -153,15 +153,15 @@
     # L049: loop var without prefix
     - name: Process config files
       template:
-        src: "{{ item.src }}"
-        dest: "{{ item.dest }}"
+        src: "{{ config_file.src }}"
+        dest: "{{ config_file.dest }}"
       loop:
         - src: templates/app.conf.j2
           dest: /etc/app/app.conf
         - src: templates/db.conf.j2
           dest: /etc/app/db.conf
       loop_control:
-        loop_var: item
+        loop_var: config_file
 
     # R111: parameterized role import
     - name: Include role dynamically
