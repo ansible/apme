@@ -1,0 +1,9 @@
+---
+all:
+  children:
+    east-fixture:
+      hosts:
+        fixture_host:
+    apme_fixture_hosts:
+      hosts:
+        fixture_host:

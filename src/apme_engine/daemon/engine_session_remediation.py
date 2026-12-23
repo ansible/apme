@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from apme.v1.common_pb2 import (
+    File,
     ProgressUpdate,
 )
 from apme.v1.engine_pb2 import (
@@ -286,6 +287,7 @@ class SessionRemediationMixin(EngineServicerState):
                     ValidateRequest(
                         request_id=f"{scan_id}-rescan",
                         content_graph_data=graph_data,
+                        files=[File(path=path, content=content) for path, content in session.working_files.items()],
                         dirty_node_ids=sorted(dirty_ids),
                         graph_rule_opt_in=opt_in_rules,
                         enforced_rule_ids=enforced_rule_ids or [],

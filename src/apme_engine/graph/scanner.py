@@ -24,7 +24,7 @@ import shutil
 import threading
 import time
 import traceback
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 
 from apme_engine.graph._loader import load_classes_in_dir
@@ -552,6 +552,18 @@ def _reset_rule_scan_state(rules: list[GraphRule]) -> None:
         rule.reset_scan_state()
 
 
+def _set_rule_source_files(rules: list[GraphRule], source_files: Mapping[str, bytes] | None) -> None:
+    """Hand the scan's source files to every enabled rule.
+
+    Args:
+        rules: Enabled rules for the upcoming scan pass.
+        source_files: Project-relative path to raw content, or None when the
+            caller has no file transport (in-process scans on a project tree).
+    """
+    for rule in rules:
+        rule.set_source_files(source_files)
+
+
 def _evaluate_node(
     graph: ContentGraph,
     node: ContentNode,
@@ -618,6 +630,7 @@ def scan(
     owned_only: bool = True,
     missing_requested_rule_ids: list[str] | None = None,
     enforced_rule_ids: Sequence[str] = (),
+    source_files: Mapping[str, bytes] | None = None,
 ) -> GraphScanReport:
     """Evaluate all rules against every eligible node in a ContentGraph.
 
@@ -633,6 +646,8 @@ def scan(
             but could not be instantiated (surfaced on the report).
         enforced_rule_ids: Rule IDs whose resolved config has
             ``enforced=true``; inline ``# noqa`` cannot suppress them.
+        source_files: Optional project-relative source file contents for
+            rules that inspect files outside the graph.
 
     Returns:
         GraphScanReport with per-node results and timing.
@@ -644,6 +659,7 @@ def scan(
         missing_requested_rule_ids=list(missing_requested_rule_ids or ()),
     )
     _reset_rule_scan_state(enabled_rules)
+    _set_rule_source_files(enabled_rules, source_files)
     normalized_enforced = frozenset(
         normalize_rule_id(str(rule_id).strip()).upper() for rule_id in enforced_rule_ids if str(rule_id).strip()
     )
@@ -668,6 +684,7 @@ def rescan_dirty(
     *,
     owned_only: bool = True,
     enforced_rule_ids: Sequence[str] = (),
+    source_files: Mapping[str, bytes] | None = None,
 ) -> GraphScanReport:
     """Re-evaluate rules against only the specified (dirty) nodes.
 
@@ -684,6 +701,8 @@ def rescan_dirty(
             (consistent with ``scan()``).
         enforced_rule_ids: Rule IDs whose resolved config has
             ``enforced=true``; inline ``# noqa`` cannot suppress them.
+        source_files: Optional project-relative source file contents for
+            rules that inspect files outside the graph.
 
     Returns:
         GraphScanReport scoped to the dirty nodes.
@@ -692,6 +711,7 @@ def rescan_dirty(
     enabled_rules = [r for r in rules if r.enabled]
     report = GraphScanReport(rules_evaluated=len(enabled_rules))
     _reset_rule_scan_state(enabled_rules)
+    _set_rule_source_files(enabled_rules, source_files)
     normalized_enforced = frozenset(
         normalize_rule_id(str(rule_id).strip()).upper() for rule_id in enforced_rule_ids if str(rule_id).strip()
     )
