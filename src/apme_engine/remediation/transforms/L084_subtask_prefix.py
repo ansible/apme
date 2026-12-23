@@ -1,4 +1,4 @@
-"""L084: Add filename-based prefix to task names in included role files."""
+"""L084: Add filename-based prefix to task names in included task files."""
 
 from __future__ import annotations
 
