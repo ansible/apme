@@ -5,7 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import cast
 
-from apme_engine.graph.content_graph import ContentGraph, NodeType
+from apme_engine.graph.content_graph import ContentGraph
+from apme_engine.graph.content_model import PYTHON_PLUGIN_NODE_TYPES
 from apme_engine.graph.rule_base import GraphRule, GraphRuleResult
 from apme_engine.graph.types import RuleTag as Tag
 from apme_engine.graph.types import Severity, YAMLDict
@@ -34,18 +35,18 @@ class PluginTypeHintsGraphRule(GraphRule):
     tags: tuple[str, ...] = (Tag.QUALITY,)
 
     def match(self, graph: ContentGraph, node_id: str) -> bool:
-        """Match MODULE nodes that have functions without return type annotations.
+        """Match Python plugin nodes that have functions without return type annotations.
 
         Args:
             graph: The full ContentGraph.
             node_id: ID of the node to check.
 
         Returns:
-            True when the node is a MODULE with at least one function
-            missing a return type annotation.
+            True when the node is a Python plugin node with at least one
+            function missing a return type annotation.
         """
         node = graph.get_node(node_id)
-        if node is None or node.node_type != NodeType.MODULE:
+        if node is None or node.node_type not in PYTHON_PLUGIN_NODE_TYPES:
             return False
         return bool(node.module_functions_without_return_type)
 
@@ -62,7 +63,7 @@ class PluginTypeHintsGraphRule(GraphRule):
             or None if the node is not applicable.
         """
         node = graph.get_node(node_id)
-        if node is None or node.node_type != NodeType.MODULE:
+        if node is None or node.node_type not in PYTHON_PLUGIN_NODE_TYPES:
             return None
         missing = node.module_functions_without_return_type
         if not missing:

@@ -281,6 +281,24 @@ class NodeType(str, Enum):
     RULESET = "ruleset"
 
 
+# Node types that carry Python plugin source. Code-quality rules (line count,
+# type hints) apply to every one of them, not just MODULE.
+PYTHON_PLUGIN_NODE_TYPES: frozenset[NodeType] = frozenset(
+    {
+        NodeType.MODULE,
+        NodeType.MODULE_UTILS,
+        NodeType.FILTER_PLUGIN,
+        NodeType.ACTION_PLUGIN,
+        NodeType.LOOKUP_PLUGIN,
+    }
+)
+
+# Plugin entry points are loaded by Ansible and should stay small. Shared
+# helpers under ``module_utils`` are the recommended destination for large
+# implementation code, so the file-size rule does not apply to them.
+PLUGIN_ENTRY_NODE_TYPES: frozenset[NodeType] = PYTHON_PLUGIN_NODE_TYPES - {NodeType.MODULE_UTILS}
+
+
 class EdgeType(str, Enum):
     """Relationship types between content nodes.
 

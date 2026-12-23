@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from apme_engine.graph.content_graph import ContentGraph, NodeType
+from apme_engine.graph.content_graph import ContentGraph
+from apme_engine.graph.content_model import PLUGIN_ENTRY_NODE_TYPES
 from apme_engine.graph.rule_base import GraphRule, GraphRuleResult
 from apme_engine.graph.types import RuleTag as Tag
 from apme_engine.graph.types import Severity, YAMLDict
@@ -35,17 +36,18 @@ class PluginFileSizeGraphRule(GraphRule):
     tags: tuple[str, ...] = (Tag.QUALITY,)
 
     def match(self, graph: ContentGraph, node_id: str) -> bool:
-        """Match MODULE nodes with a known line count.
+        """Match Python plugin entry nodes with a known line count.
 
         Args:
             graph: The full ContentGraph.
             node_id: ID of the node to check.
 
         Returns:
-            True when the node is a MODULE with ``module_line_count > 0``.
+            True when the node is a Python plugin entry node with
+            ``module_line_count > 0``.
         """
         node = graph.get_node(node_id)
-        if node is None or node.node_type != NodeType.MODULE:
+        if node is None or node.node_type not in PLUGIN_ENTRY_NODE_TYPES:
             return False
         return node.module_line_count > 0
 
@@ -62,7 +64,7 @@ class PluginFileSizeGraphRule(GraphRule):
             the node is not applicable.
         """
         node = graph.get_node(node_id)
-        if node is None or node.node_type != NodeType.MODULE:
+        if node is None or node.node_type not in PLUGIN_ENTRY_NODE_TYPES:
             return None
         lines = node.module_line_count
         if lines <= 0:

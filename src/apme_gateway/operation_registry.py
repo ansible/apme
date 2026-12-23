@@ -124,9 +124,11 @@ class OperationRegistry:
             self._reaper_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await self._reaper_task
+        tasks: list[asyncio.Task[Any]] = []
         for op in list(self._ops.values()):
             if op.grpc_task and not op.grpc_task.done():
                 op.grpc_task.cancel()
+                tasks.append(op.grpc_task)
             for q in op.sse_subscribers:
                 with contextlib.suppress(asyncio.QueueFull):
                     q.put_nowait({"_close": True})
@@ -136,6 +138,10 @@ class OperationRegistry:
         self._terminal_times.clear()
         self._project_locks.clear()
         self._project_lock_users.clear()
+        # Await cancelled operation tasks so their cleanup (closing DB sessions,
+        # releasing row/table locks) completes before callers dispose the engine.
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
 
     # ── CRUD ──────────────────────────────────────────────────────────
 

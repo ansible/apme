@@ -61,6 +61,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - String-form module arguments (`debug: var='play_hosts'`) unquote matching outer
   quotes like Ansible's `parse_kv`, so quoted values are analyzed as their
   runtime content.
+- Scan collection root directories as collections and load project-vendored
+  collections from `collections/ansible_collections`, so collection-scoped and
+  plugin code-quality rules reach them
+  ([#1123](https://github.com/ansible/apme/issues/1123)).
 - Pin the ten bootc Quadlet application images to immutable APME 2026.10.4
   manifest digests and document authentication for separately provisioned Abbenay.
 

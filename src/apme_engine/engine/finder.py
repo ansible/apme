@@ -677,6 +677,52 @@ def find_best_repo_root_path(path: str) -> str:
     return str(root_path)
 
 
+def collection_name_from_metadata(metadata: object) -> str:
+    """Return namespace.name declared in collection metadata.
+
+    Accepts either a flat ``galaxy.yml`` mapping or a ``MANIFEST.json``
+    mapping whose fields live under ``collection_info``.
+
+    Args:
+        metadata: Parsed collection metadata.
+
+    Returns:
+        Collection name (namespace.name), or empty string when the metadata
+        does not declare both namespace and name.
+    """
+    if not isinstance(metadata, dict):
+        return ""
+    info = metadata.get("collection_info", metadata)
+    if not isinstance(info, dict):
+        return ""
+    namespace = str(info.get("namespace") or "").strip()
+    name = str(info.get("name") or "").strip()
+    if not namespace or not name:
+        return ""
+    return f"{namespace}.{name}"
+
+
+def _load_collection_metadata(metadata_file: str) -> object:
+    """Read a galaxy.yml or MANIFEST.json file.
+
+    Args:
+        metadata_file: Path to the metadata file.
+
+    Returns:
+        Parsed metadata, or None when the file cannot be read.
+    """
+    try:
+        with open(metadata_file) as file:
+            if metadata_file.endswith(".json"):
+                return json.load(file).get("collection_info", {})
+            return yaml.load(file, Loader=Loader)
+    except Exception as e:
+        # Include the path so an unreadable or malformed metadata file can be
+        # identified from normal logs, and keep scanning with a fallback name.
+        logger.warning(f"failed to load collection metadata {metadata_file}: {e}")
+        return None
+
+
 def find_collection_name_of_repo(path: str) -> str:
     """Read galaxy.yml or MANIFEST.json and return namespace.name.
 
@@ -703,28 +749,88 @@ def find_collection_name_of_repo(path: str) -> str:
         _metadata_files.append(mpath)
     found_metadata_files = _metadata_files
 
-    my_collection_name = ""
     if len(found_metadata_files) > 0:
-        metadata_file = found_metadata_files[0]
-        my_collection_info = None
-        if metadata_file.endswith(".yml"):
-            with open(metadata_file) as file:
-                try:
-                    my_collection_info = yaml.load(file, Loader=Loader)
-                except Exception as e:
-                    logger.debug(f"failed to load this yaml file to read galaxy.yml; {e.args[0]}")
-        elif metadata_file.endswith(".json"):
-            with open(metadata_file) as file:
-                try:
-                    my_collection_info = json.load(file).get("collection_info", {})
-                except Exception as e:
-                    logger.debug(f"failed to load this json file to read MANIFEST.json; {e.args[0]}")
-        if my_collection_info is None:
+        return collection_name_from_metadata(_load_collection_metadata(found_metadata_files[0]))
+    return ""
+
+
+def find_collection_name_of_path(path: str, root: str | None = None) -> str:
+    """Return the declared name of the nearest collection containing path.
+
+    Walks up from ``path``, reading the first ``MANIFEST.json`` or
+    ``galaxy.yml`` found.  Used when content was discovered inside a
+    collection without its FQCN being passed down.
+
+    Args:
+        path: File or directory inside a collection tree.
+        root: Optional boundary for the upward walk, normally the scanned
+            project or collection root.  The search inspects ``root`` and
+            then stops, so a standalone role cannot inherit a collection
+            name from a directory above the scanned project.  Ignored when
+            it is not an ancestor of ``path``.
+
+    Returns:
+        Collection name (namespace.name), or empty string when no
+        collection metadata is found.
+    """
+    current = os.path.abspath(path)
+    boundary = os.path.abspath(root) if root else None
+    if boundary is not None:
+        try:
+            if os.path.commonpath([current, boundary]) != boundary:
+                boundary = None
+        except ValueError:
+            boundary = None
+    while True:
+        for metadata_name in ("MANIFEST.json", "galaxy.yml"):
+            metadata_path = os.path.join(current, metadata_name)
+            if os.path.exists(metadata_path):
+                return collection_name_from_metadata(_load_collection_metadata(metadata_path))
+        if boundary is not None and current == boundary:
             return ""
-        namespace = str(my_collection_info.get("namespace", ""))
-        name = str(my_collection_info.get("name", ""))
-        my_collection_name = f"{namespace}.{name}"
-    return str(my_collection_name)
+        parent = os.path.dirname(current)
+        if parent == current:
+            return ""
+        current = parent
+
+
+def find_nested_collection_roots(path: str) -> list[str]:
+    """Find collection roots vendored under ``collections/ansible_collections``.
+
+    Projects commonly install collections into
+    ``<project>/collections/ansible_collections/<namespace>/<name>``.  Those
+    directories are collection roots in their own right and need to reach the
+    collection-scoped rules.  A directory is only treated as a collection root
+    when it carries canonical metadata (``galaxy.yml`` or ``MANIFEST.json``),
+    matching how Ansible identifies collections.
+
+    Args:
+        path: Project root directory to search.
+
+    Returns:
+        Sorted absolute paths to nested collection roots.
+    """
+    base = os.path.join(os.path.abspath(path), "collections", "ansible_collections")
+    if not os.path.isdir(base):
+        return []
+    roots: list[str] = []
+    for namespace in sorted(os.listdir(base)):
+        if namespace.startswith("."):
+            continue
+        namespace_dir = os.path.join(base, namespace)
+        if not os.path.isdir(namespace_dir):
+            continue
+        for name in sorted(os.listdir(namespace_dir)):
+            if name.startswith("."):
+                continue
+            collection_dir = os.path.join(namespace_dir, name)
+            if not os.path.isdir(collection_dir):
+                continue
+            if os.path.exists(os.path.join(collection_dir, "galaxy.yml")) or os.path.exists(
+                os.path.join(collection_dir, "MANIFEST.json")
+            ):
+                roots.append(collection_dir)
+    return roots
 
 
 def find_all_ymls(root_dir: str) -> list[str]:

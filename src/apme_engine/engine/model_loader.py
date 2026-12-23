@@ -30,9 +30,11 @@ from . import logger
 from .awx_utils import could_be_playbook, search_playbooks
 from .finder import (
     ROLE_ENTRY_POINTS,
+    collection_name_from_metadata,
     could_be_playbook_detail,
     could_be_taskfile,
     find_best_repo_root_path,
+    find_collection_name_of_path,
     find_collection_name_of_repo,
     find_module_dirs,
     find_module_name,
@@ -208,6 +210,7 @@ def load_repository(
     repoObj.roles = load_roles(
         repo_path,
         basedir=basedir,
+        collection_name=my_collection_name,
         use_ansible_doc=use_ansible_doc,
         include_test_contents=include_test_contents,
         yaml_label_list=yaml_label_list,
@@ -1332,6 +1335,7 @@ def load_role(
 def load_roles(
     path: str,
     basedir: str = "",
+    collection_name: str = "",
     use_ansible_doc: bool = True,
     skip_playbook_format_error: bool = True,
     skip_task_format_error: bool = True,
@@ -1344,6 +1348,9 @@ def load_roles(
     Args:
         path: Path to search for roles (e.g. roles/, playbooks/roles/).
         basedir: Base directory for resolving paths.
+        collection_name: Collection name applied to every loaded role. When
+            empty, a role discovered inside a collection derives the name
+            from the nearest collection metadata.
         use_ansible_doc: Whether to use ansible-doc for module specs.
         skip_playbook_format_error: Whether to skip malformed playbooks.
         skip_task_format_error: Whether to skip malformed tasks.
@@ -1446,8 +1453,14 @@ def load_roles(
     roles: list[Role | str] = []
     for role_dir in role_dirs:
         try:
+            # A role found through the recursive fallback may live inside a
+            # vendored collection. The nearest collection metadata wins over
+            # the enclosing collection passed by the caller, so the role keeps
+            # the FQCN of the collection that actually owns it.
+            role_collection_name = find_collection_name_of_path(role_dir, root=path) or collection_name
             r = load_role(
                 path=role_dir,
+                collection_name=role_collection_name,
                 basedir=basedir,
                 use_ansible_doc=use_ansible_doc,
                 skip_playbook_format_error=skip_playbook_format_error,
@@ -2377,6 +2390,14 @@ def load_collection(
                 if isinstance(deps, dict) and deps:
                     colObj.dependency["collections"] = deps
 
+    # Prefer the name declared by the collection itself over the checkout
+    # directory name, which is arbitrary (``/work/checkout``, a git clone
+    # directory, ...). Keep the path-derived fallback when metadata has no
+    # usable namespace/name.
+    declared_name = collection_name_from_metadata(colObj.metadata)
+    if declared_name:
+        collection_name = declared_name
+
     files_file_path = os.path.join(fullpath, "FILES.json")
     if os.path.exists(files_file_path):
         with open(files_file_path) as file:
@@ -2458,6 +2479,7 @@ def load_collection(
     roles = load_roles(
         path=fullpath,
         basedir=basedir,
+        collection_name=collection_name,
         use_ansible_doc=use_ansible_doc,
         include_test_contents=include_test_contents,
         load_children=load_children,
@@ -2501,7 +2523,13 @@ def load_collection(
     path = collection_dir
     if basedir != "" and path.startswith(basedir):
         path = path[len(basedir) :]
+        if path.startswith("/"):
+            path = path[1:]
     colObj.path = path
+    # Keep the real source directory: ``path`` is relative to ``basedir`` (and
+    # empty when the collection itself is the basedir), which is not enough to
+    # locate plugin files during graph construction.
+    colObj.abs_path = os.path.abspath(fullpath)
     colObj.playbooks = playbooks
     colObj.roles = roles
     colObj.modules = modules
