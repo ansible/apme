@@ -395,6 +395,112 @@ class TestL055MetaVideoLinksGraphRule:
         assert result is not None
         assert result.verdict is True
 
+    def test_no_violation_valid_mapping(self, rule: MetaVideoLinksGraphRule) -> None:
+        """Mapping entries with a valid HTTPS URL pass.
+
+        Mirrors the L055 clean fixture control: role metadata uses the
+        documented ``video_links`` mapping shape with ``url`` and ``title``.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        meta: YAMLDict = {
+            "galaxy_info": {
+                "video_links": [
+                    {"url": "https://www.youtube.com/watch?v=abcdefghijk", "title": "Fixture clip"},
+                ],
+            },
+        }
+        g, rid = _make_role(
+            role_metadata=meta,
+            file_path="project/roles/good_video_link/meta/main.yml",
+        )
+        result = rule.process(g, rid)
+        assert result is not None
+        assert result.verdict is False
+        assert result.file == ("project/roles/good_video_link/meta/main.yml", 0)
+
+    def test_violation_mapping_bad_url(self, rule: MetaVideoLinksGraphRule) -> None:
+        """Mapping entries with a malformed URL violate.
+
+        Mirrors the L055 hit fixture case: ``url`` lacks a scheme and host.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        meta: YAMLDict = {
+            "galaxy_info": {
+                "video_links": [
+                    {"url": "video-note", "title": "Fixture clip"},
+                ],
+            },
+        }
+        g, rid = _make_role(
+            role_metadata=meta,
+            file_path="project/roles/bad_video_link/meta/main.yml",
+        )
+        result = rule.process(g, rid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.detail == {"invalid_links": ["video-note"]}
+        assert result.file == ("project/roles/bad_video_link/meta/main.yml", 0)
+
+    def test_mapping_entries_report_only_invalid_urls(self, rule: MetaVideoLinksGraphRule) -> None:
+        """A mixed list reports the malformed mapping and keeps the valid control clean.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        meta: YAMLDict = {
+            "galaxy_info": {
+                "video_links": [
+                    {"url": "https://vimeo.com/123456789", "title": "Valid control"},
+                    {"url": "video-note", "title": "Malformed"},
+                ],
+            },
+        }
+        g, rid = _make_role(role_metadata=meta)
+        result = rule.process(g, rid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.detail == {"invalid_links": ["video-note"]}
+
+    def test_violation_mapping_missing_url(self, rule: MetaVideoLinksGraphRule) -> None:
+        """Mapping entries without a url violate.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        entry: YAMLDict = {"title": "No URL"}
+        meta: YAMLDict = {"galaxy_info": {"video_links": [entry]}}
+        g, rid = _make_role(
+            role_metadata=meta,
+            file_path="project/roles/bad_video_link/meta/main.yml",
+        )
+        result = rule.process(g, rid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.detail == {"invalid_links": [str(entry)]}
+        assert result.file == ("project/roles/bad_video_link/meta/main.yml", 0)
+
+    def test_violation_mapping_non_string_url(self, rule: MetaVideoLinksGraphRule) -> None:
+        """Mapping entries whose url is not a string violate.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        entry: YAMLDict = {"url": 42, "title": "Numeric"}
+        meta: YAMLDict = {"galaxy_info": {"video_links": [entry]}}
+        g, rid = _make_role(
+            role_metadata=meta,
+            file_path="project/roles/bad_video_link/meta/main.yml",
+        )
+        result = rule.process(g, rid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.detail == {"invalid_links": [str(entry)]}
+        assert result.file == ("project/roles/bad_video_link/meta/main.yml", 0)
+
 
 # ---------------------------------------------------------------------------
 # L077 — RoleArgSpecs
@@ -717,3 +823,17 @@ class TestRoleMetadataScannerIntegration:
         report = scan(g, rules)
         violations = [rr for nr in report.node_results for rr in nr.rule_results if rr.verdict]
         assert len(violations) == 0
+
+    def test_scan_video_link_mapping_violation(self) -> None:
+        """Scanner attributes a malformed video_links mapping to L055."""
+        meta: YAMLDict = {"galaxy_info": {"video_links": [{"title": "No URL"}]}}
+        g, _rid = _make_role(
+            role_metadata=meta,
+            file_path="project/roles/bad_video_link/meta/main.yml",
+        )
+        rules: list[GraphRule] = [MetaVideoLinksGraphRule()]
+        report = scan(g, rules)
+        violations = [rr for nr in report.node_results for rr in nr.rule_results if rr.verdict]
+        assert len(violations) == 1
+        assert violations[0].rule is not None
+        assert violations[0].rule.rule_id == "L055"
