@@ -152,8 +152,8 @@ class TestL033GraphRule:
         assert r.detail is not None
         assert r.detail.get("inherited_when_from") == blk.node_id
 
-    def test_violation_multiple_definers(self, rule: UnconditionalOverrideGraphRule) -> None:
-        """Two tasks defining the same var without conditions yields a violation.
+    def test_first_definer_is_clean_and_later_definer_violates(self, rule: UnconditionalOverrideGraphRule) -> None:
+        """The first definition is not a redefinition; the later one is.
 
         Args:
             rule: Rule instance under test.
@@ -184,11 +184,19 @@ class TestL033GraphRule:
         g.add_node(t2)
         g.add_edge(play.node_id, t1.node_id, EdgeType.CONTAINS)
         g.add_edge(play.node_id, t2.node_id, EdgeType.CONTAINS)
-        r = rule.process(g, t1.node_id)
-        assert r is not None
-        assert r.verdict is True
-        assert r.detail is not None
-        vars_detail = r.detail.get("variables")
+
+        first = rule.process(g, t1.node_id)
+        assert first is not None
+        assert rule.rule_id == "L033"
+        assert first.verdict is False
+        assert first.file == ("p.yml", 10)
+
+        second = rule.process(g, t2.node_id)
+        assert second is not None
+        assert second.verdict is True
+        assert second.file == ("p.yml", 20)
+        assert second.detail is not None
+        vars_detail = second.detail.get("variables")
         assert isinstance(vars_detail, list)
         names: set[str] = set()
         for entry in vars_detail:
@@ -197,6 +205,423 @@ class TestL033GraphRule:
             assert isinstance(n, str)
             names.add(n)
         assert "shared" in names
+
+    def test_source_order_decides_first_definer_not_node_id(self, rule: UnconditionalOverrideGraphRule) -> None:
+        """Source position, not node-id or insertion order, identifies the first definition.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        g = ContentGraph()
+        play = ContentNode(
+            identity=NodeIdentity(path="p.yml/plays[0]", node_type=NodeType.PLAY),
+            file_path="p.yml",
+            line_start=1,
+            scope=NodeScope.OWNED,
+        )
+        # Lexicographically "tasks[10]" sorts before "tasks[2]", and ``late``
+        # is inserted first, but ``early`` appears first in the source.
+        early = ContentNode(
+            identity=NodeIdentity(path="p.yml/plays[0]/tasks[2]", node_type=NodeType.TASK),
+            file_path="p.yml",
+            line_start=10,
+            scope=NodeScope.OWNED,
+            set_facts={"shared": 1},
+        )
+        late = ContentNode(
+            identity=NodeIdentity(path="p.yml/plays[0]/tasks[10]", node_type=NodeType.TASK),
+            file_path="p.yml",
+            line_start=30,
+            scope=NodeScope.OWNED,
+            set_facts={"shared": 2},
+        )
+        g.add_node(play)
+        g.add_node(late)
+        g.add_node(early)
+        g.add_edge(play.node_id, early.node_id, EdgeType.CONTAINS)
+        g.add_edge(play.node_id, late.node_id, EdgeType.CONTAINS)
+
+        early_result = rule.process(g, early.node_id)
+        assert early_result is not None
+        assert early_result.verdict is False, "first source definition is not a redefinition"
+
+        late_result = rule.process(g, late.node_id)
+        assert late_result is not None
+        assert late_result.verdict is True, "later source definition overrides the earlier one"
+
+    def test_guarded_later_definition_is_clean(self, rule: UnconditionalOverrideGraphRule) -> None:
+        """A later definition gated by ``when`` is not an unconditional override.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        g = ContentGraph()
+        play = ContentNode(
+            identity=NodeIdentity(path="p.yml/plays[0]", node_type=NodeType.PLAY),
+            file_path="p.yml",
+            line_start=1,
+            scope=NodeScope.OWNED,
+        )
+        first = ContentNode(
+            identity=NodeIdentity(path="p.yml/plays[0]/tasks[0]", node_type=NodeType.TASK),
+            file_path="p.yml",
+            line_start=10,
+            scope=NodeScope.OWNED,
+            set_facts={"shared": 1},
+        )
+        guarded = ContentNode(
+            identity=NodeIdentity(path="p.yml/plays[0]/tasks[1]", node_type=NodeType.TASK),
+            file_path="p.yml",
+            line_start=20,
+            scope=NodeScope.OWNED,
+            set_facts={"shared": 2},
+            when_expr="flag | default(false) | bool",
+        )
+        g.add_node(play)
+        g.add_node(first)
+        g.add_node(guarded)
+        g.add_edge(play.node_id, first.node_id, EdgeType.CONTAINS)
+        g.add_edge(play.node_id, guarded.node_id, EdgeType.CONTAINS)
+
+        first_result = rule.process(g, first.node_id)
+        assert first_result is not None
+        assert first_result.verdict is False
+
+        guarded_result = rule.process(g, guarded.node_id)
+        assert guarded_result is not None
+        assert guarded_result.verdict is False
+
+    def test_fixture_shape_only_reports_repeated_definition(self, rule: UnconditionalOverrideGraphRule) -> None:
+        """Mirror the L033 fixture: initial clean, repeated hit, guarded clean.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        g = ContentGraph()
+        play = ContentNode(
+            identity=NodeIdentity(path="playbook.yml/plays[0]", node_type=NodeType.PLAY),
+            file_path="playbook.yml",
+            line_start=2,
+            scope=NodeScope.OWNED,
+        )
+        initial = ContentNode(
+            identity=NodeIdentity(path="playbook.yml/plays[0]/tasks[0]", node_type=NodeType.TASK),
+            file_path="playbook.yml",
+            line_start=6,
+            scope=NodeScope.OWNED,
+            set_facts={"fixture_color": "blue"},
+        )
+        repeated = ContentNode(
+            identity=NodeIdentity(path="playbook.yml/plays[0]/tasks[1]", node_type=NodeType.TASK),
+            file_path="playbook.yml",
+            line_start=9,
+            scope=NodeScope.OWNED,
+            set_facts={"fixture_color": "green"},
+        )
+        guarded = ContentNode(
+            identity=NodeIdentity(path="playbook.yml/plays[0]/tasks[2]", node_type=NodeType.TASK),
+            file_path="playbook.yml",
+            line_start=12,
+            scope=NodeScope.OWNED,
+            set_facts={"fixture_color": "amber"},
+            when_expr="fixture_force | default(false) | bool",
+        )
+        g.add_node(play)
+        for task in (initial, repeated, guarded):
+            g.add_node(task)
+            g.add_edge(play.node_id, task.node_id, EdgeType.CONTAINS)
+
+        initial_result = rule.process(g, initial.node_id)
+        assert initial_result is not None
+        assert initial_result.verdict is False
+
+        repeated_result = rule.process(g, repeated.node_id)
+        assert repeated_result is not None
+        assert repeated_result.verdict is True
+        assert repeated_result.file == ("playbook.yml", 9)
+
+        guarded_result = rule.process(g, guarded.node_id)
+        assert guarded_result is not None
+        assert guarded_result.verdict is False
+
+    def test_play_level_var_is_prior_definition(self, rule: UnconditionalOverrideGraphRule) -> None:
+        """A task redefining a play-level ``vars:`` entry is a later definition.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        g = ContentGraph()
+        play = ContentNode(
+            identity=NodeIdentity(path="p.yml/plays[0]", node_type=NodeType.PLAY),
+            file_path="p.yml",
+            line_start=1,
+            scope=NodeScope.OWNED,
+            variables={"shared": "base"},
+        )
+        task = ContentNode(
+            identity=NodeIdentity(path="p.yml/plays[0]/tasks[0]", node_type=NodeType.TASK),
+            file_path="p.yml",
+            line_start=10,
+            scope=NodeScope.OWNED,
+            set_facts={"shared": "override"},
+        )
+        g.add_node(play)
+        g.add_node(task)
+        g.add_edge(play.node_id, task.node_id, EdgeType.CONTAINS)
+
+        result = rule.process(g, task.node_id)
+        assert result is not None
+        assert result.verdict is True
+        assert result.file == ("p.yml", 10)
+
+    def test_unlocated_later_definition_is_reported(self, rule: UnconditionalOverrideGraphRule) -> None:
+        """A later definition without a known line is not exempted as the first.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        g = ContentGraph()
+        located = ContentNode(
+            identity=NodeIdentity(path="p.yml/plays[0]/tasks[0]", node_type=NodeType.TASK),
+            file_path="p.yml",
+            line_start=10,
+            scope=NodeScope.OWNED,
+            set_facts={"shared": 1},
+        )
+        unlocated = ContentNode(
+            identity=NodeIdentity(path="p.yml/plays[0]/tasks[1]", node_type=NodeType.TASK),
+            file_path="p.yml",
+            line_start=0,
+            scope=NodeScope.OWNED,
+            set_facts={"shared": 2},
+        )
+        g.add_node(located)
+        g.add_node(unlocated)
+
+        located_result = rule.process(g, located.node_id)
+        assert located_result is not None
+        assert located_result.verdict is False
+
+        unlocated_result = rule.process(g, unlocated.node_id)
+        assert unlocated_result is not None
+        assert unlocated_result.verdict is True, "unlocated later definition must not be exempted as first"
+
+    def test_execution_order_beats_lexical_file_order(self, rule: UnconditionalOverrideGraphRule) -> None:
+        """Imported task files are ordered by execution flow, not by file path.
+
+        ``z_earlier.yml`` is included first and ``a_later.yml`` second, so the
+        lexical path order is the reverse of execution order.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        g = ContentGraph()
+        play = ContentNode(
+            identity=NodeIdentity(path="playbook.yml/plays[0]", node_type=NodeType.PLAY),
+            file_path="playbook.yml",
+            line_start=1,
+            scope=NodeScope.OWNED,
+        )
+        include_first = ContentNode(
+            identity=NodeIdentity(path="playbook.yml/plays[0]/tasks[0]", node_type=NodeType.TASK),
+            file_path="playbook.yml",
+            line_start=5,
+            scope=NodeScope.OWNED,
+        )
+        include_second = ContentNode(
+            identity=NodeIdentity(path="playbook.yml/plays[0]/tasks[1]", node_type=NodeType.TASK),
+            file_path="playbook.yml",
+            line_start=7,
+            scope=NodeScope.OWNED,
+        )
+        first_file = ContentNode(
+            identity=NodeIdentity(path="z_earlier.yml", node_type=NodeType.TASKFILE),
+            file_path="z_earlier.yml",
+            scope=NodeScope.OWNED,
+        )
+        second_file = ContentNode(
+            identity=NodeIdentity(path="a_later.yml", node_type=NodeType.TASKFILE),
+            file_path="a_later.yml",
+            scope=NodeScope.OWNED,
+        )
+        first_task = ContentNode(
+            identity=NodeIdentity(path="z_earlier.yml/tasks[0]", node_type=NodeType.TASK),
+            file_path="z_earlier.yml",
+            line_start=10,
+            scope=NodeScope.OWNED,
+            set_facts={"shared": 1},
+        )
+        second_task = ContentNode(
+            identity=NodeIdentity(path="a_later.yml/tasks[0]", node_type=NodeType.TASK),
+            file_path="a_later.yml",
+            line_start=10,
+            scope=NodeScope.OWNED,
+            set_facts={"shared": 2},
+        )
+        for n in (play, include_first, include_second, first_file, second_file, first_task, second_task):
+            g.add_node(n)
+        g.add_edge(play.node_id, include_first.node_id, EdgeType.CONTAINS, position=0)
+        g.add_edge(play.node_id, include_second.node_id, EdgeType.CONTAINS, position=1)
+        g.add_edge(include_first.node_id, first_file.node_id, EdgeType.INCLUDE)
+        g.add_edge(include_second.node_id, second_file.node_id, EdgeType.INCLUDE)
+        g.add_edge(first_file.node_id, first_task.node_id, EdgeType.CONTAINS)
+        g.add_edge(second_file.node_id, second_task.node_id, EdgeType.CONTAINS)
+
+        first_result = rule.process(g, first_task.node_id)
+        assert first_result is not None
+        assert first_result.verdict is False, "z_earlier.yml runs first even though it sorts last by path"
+
+        second_result = rule.process(g, second_task.node_id)
+        assert second_result is not None
+        assert second_result.verdict is True, "a_later.yml runs second even though it sorts first by path"
+
+    def test_shared_role_does_not_invert_definition_order(self, rule: UnconditionalOverrideGraphRule) -> None:
+        """A role shared by two plays must not make a later definition look earlier.
+
+        The role node is shared, so execution edges link both plays through it
+        and form a cycle.  A first-visit walk over positional children visits
+        each shared node once, keeping play 1's task before play 2's task.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        g = ContentGraph()
+        playbook = ContentNode(
+            identity=NodeIdentity(path="p.yml", node_type=NodeType.PLAYBOOK),
+            file_path="p.yml",
+            line_start=1,
+            scope=NodeScope.OWNED,
+        )
+        play1 = ContentNode(
+            identity=NodeIdentity(path="p.yml/plays[0]", node_type=NodeType.PLAY),
+            file_path="p.yml",
+            line_start=2,
+            scope=NodeScope.OWNED,
+        )
+        play2 = ContentNode(
+            identity=NodeIdentity(path="p.yml/plays[1]", node_type=NodeType.PLAY),
+            file_path="p.yml",
+            line_start=20,
+            scope=NodeScope.OWNED,
+        )
+        role = ContentNode(
+            identity=NodeIdentity(path="roles/r/tasks/main.yml", node_type=NodeType.ROLE),
+            file_path="roles/r/tasks/main.yml",
+            scope=NodeScope.OWNED,
+        )
+        task_a = ContentNode(
+            identity=NodeIdentity(path="p.yml/plays[0]/tasks[0]", node_type=NodeType.TASK),
+            file_path="p.yml",
+            line_start=10,
+            scope=NodeScope.OWNED,
+            set_facts={"shared": 1},
+        )
+        task_b = ContentNode(
+            identity=NodeIdentity(path="p.yml/plays[1]/pre_tasks[0]", node_type=NodeType.TASK),
+            file_path="p.yml",
+            line_start=25,
+            scope=NodeScope.OWNED,
+            set_facts={"shared": 2},
+        )
+        for n in (playbook, play1, play2, role, task_a, task_b):
+            g.add_node(n)
+        g.add_edge(playbook.node_id, play1.node_id, EdgeType.CONTAINS, position=0)
+        g.add_edge(playbook.node_id, play2.node_id, EdgeType.CONTAINS, position=1)
+        g.add_edge(play1.node_id, role.node_id, EdgeType.DEPENDENCY, position=0)
+        g.add_edge(play1.node_id, task_a.node_id, EdgeType.CONTAINS, position=1)
+        g.add_edge(play2.node_id, task_b.node_id, EdgeType.CONTAINS, position=0)
+        g.add_edge(play2.node_id, role.node_id, EdgeType.DEPENDENCY, position=1)
+
+        a_result = rule.process(g, task_a.node_id)
+        assert a_result is not None
+        assert a_result.verdict is False, "no definer runs before the first definition"
+
+        b_result = rule.process(g, task_b.node_id)
+        assert b_result is not None
+        assert b_result.verdict is True, "the later definition overrides the earlier one"
+
+    def test_role_handler_runs_after_play_tasks(self, rule: UnconditionalOverrideGraphRule) -> None:
+        """A role handler is not an earlier definition than a later play task.
+
+        Handlers run after the play's task sections, so the handler is the
+        unconditional override, not the task that runs before it.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        g = ContentGraph()
+        play = ContentNode(
+            identity=NodeIdentity(path="p.yml/plays[0]", node_type=NodeType.PLAY),
+            file_path="p.yml",
+            line_start=1,
+            scope=NodeScope.OWNED,
+        )
+        role = ContentNode(
+            identity=NodeIdentity(path="roles/r/tasks/main.yml", node_type=NodeType.ROLE),
+            file_path="roles/r/tasks/main.yml",
+            scope=NodeScope.OWNED,
+        )
+        handler = ContentNode(
+            identity=NodeIdentity(path="roles/r/handlers/main.yml/handlers[0]", node_type=NodeType.HANDLER),
+            file_path="roles/r/handlers/main.yml",
+            line_start=5,
+            scope=NodeScope.OWNED,
+            set_facts={"shared": "handler"},
+        )
+        task_t = ContentNode(
+            identity=NodeIdentity(path="p.yml/plays[0]/tasks[0]", node_type=NodeType.TASK),
+            file_path="p.yml",
+            line_start=10,
+            scope=NodeScope.OWNED,
+            set_facts={"shared": "task"},
+        )
+        for n in (play, role, handler, task_t):
+            g.add_node(n)
+        g.add_edge(play.node_id, role.node_id, EdgeType.DEPENDENCY, position=0)
+        g.add_edge(play.node_id, task_t.node_id, EdgeType.CONTAINS, position=1)
+        g.add_edge(role.node_id, handler.node_id, EdgeType.CONTAINS, position=0)
+
+        task_result = rule.process(g, task_t.node_id)
+        assert task_result is not None
+        assert task_result.verdict is False, "the handler runs after the task, so the task is the first definition"
+
+        handler_result = rule.process(g, handler.node_id)
+        assert handler_result is not None
+        assert handler_result.verdict is True, "the handler overrides the task when it runs at the end of the play"
+
+    def test_reset_scan_state_rebuilds_index_after_graph_change(self, rule: UnconditionalOverrideGraphRule) -> None:
+        """Per-scan indexes are rebuilt after ``reset_scan_state`` on a changed graph.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        g = ContentGraph()
+        t1 = ContentNode(
+            identity=NodeIdentity(path="p.yml/plays[0]/tasks[0]", node_type=NodeType.TASK),
+            file_path="p.yml",
+            line_start=10,
+            scope=NodeScope.OWNED,
+            set_facts={"shared": 1},
+        )
+        g.add_node(t1)
+        first = rule.process(g, t1.node_id)
+        assert first is not None
+        assert first.verdict is False
+
+        t2 = ContentNode(
+            identity=NodeIdentity(path="p.yml/plays[0]/tasks[1]", node_type=NodeType.TASK),
+            file_path="p.yml",
+            line_start=20,
+            scope=NodeScope.OWNED,
+            set_facts={"shared": 2},
+        )
+        g.add_node(t2)
+        g.add_edge(t1.node_id, t2.node_id, EdgeType.CONTAINS)
+        rule.reset_scan_state()
+
+        second = rule.process(g, t2.node_id)
+        assert second is not None
+        assert second.verdict is True
 
     def test_no_violation_single_definer(self, rule: UnconditionalOverrideGraphRule) -> None:
         """Only one definer for a name does not produce a violation.
