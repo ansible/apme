@@ -29,8 +29,18 @@ results = {}
 
 from ansible.plugins.loader import action_loader, init_plugin_loader, module_loader
 
+try:
+    from ansible.errors import AnsiblePluginRemovedError
+except ImportError:  # ansible-core without the dedicated removal error
+    AnsiblePluginRemovedError = None
+
 # Required so FQCN lookups (ansible.builtin.*, collections) resolve.
 init_plugin_loader()
+
+def removed_error(exc):
+    # Only ansible-core's tombstone error counts as a removal; unrelated
+    # loader failures must stay resolution errors.
+    return AnsiblePluginRemovedError is not None and isinstance(exc, AnsiblePluginRemovedError)
 
 collection_list = data.get("collection_list")
 if not isinstance(collection_list, list) or not collection_list:
@@ -61,6 +71,7 @@ for name in module_names:
         "deprecated": False,
         "warnings": [],
         "redirects": [],
+        "redirect_source": "module",
         "removed": False,
         "removal_msg": "",
         "plugin_path": "",
@@ -77,8 +88,7 @@ for name in module_names:
             info["redirects"] = list(getattr(ctx, "redirect_list", None) or [])
             info["plugin_path"] = getattr(ctx, "plugin_resolved_path", "") or ""
     except Exception as e:
-        err_name = type(e).__name__
-        if "Removed" in err_name or "removed" in str(e).lower():
+        if removed_error(e):
             info["removed"] = True
             info["removal_msg"] = str(e)
         else:
@@ -87,8 +97,15 @@ for name in module_names:
     try:
         action_ctx = lookup(action_loader, name)
         info["action_resolved"] = bool(action_ctx.resolved)
-    except Exception:
-        info["resolution_error"] = True
+    except Exception as e:
+        if removed_error(e):
+            # Tombstones may live on either loader: ansible-core tombstones
+            # the ``include`` action while its module entry is simply gone.
+            if not info["removed"]:
+                info["removed"] = True
+                info["removal_msg"] = str(e)
+        else:
+            info["resolution_error"] = True
 
     # Prefer the action's canonical name (including action-only plugins),
     # then the module's. A usable spelling must preserve BOTH selections:
@@ -126,6 +143,14 @@ for name in module_names:
             # M003 describes module redirects. Action qualification remains
             # available through fqcn, but must not replace the module chain.
             info["redirects"] = list(getattr(ctx, "redirect_list", None) or [])
+        # Routing can live on the action side only: ansible-core redirects
+        # ``yum`` to ``dnf`` as an action, and the module entry may be gone.
+        # The module chain stays authoritative when it is itself multi-hop.
+        if name.count(".") >= 2 and len(info["redirects"]) <= 1:
+            action_redirects = list(getattr(action_ctx, "redirect_list", None) or [])
+            if len(action_redirects) > 1:
+                info["redirects"] = action_redirects
+                info["redirect_source"] = "action"
         if contexts and not info["fqcn"]:
             info["resolution_reason"] = "No FQCN preserves the selected module and action plugins"
 
@@ -496,7 +521,9 @@ def run(
                 "original_module": module_name,
                 "redirect_chain": [str(r) for r in redirects],
             }
-            if module_fqcn and module_fqcn != module_name:
+            # An action-side routing chain does not prove a module rewrite
+            # target; keep those findings for manual review.
+            if module_fqcn and module_fqcn != module_name and info.get("redirect_source") != "action":
                 m003["resolved_fqcn"] = module_fqcn
             violations.append(m003)
 
