@@ -595,3 +595,143 @@ async def test_report_fix_completed_stream_rejects_missing_scan_id() -> None:
         grpc.StatusCode.INVALID_ARGUMENT,
         "FixCompletedChunk stream missing scan_id header",
     )
+
+
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
+async def test_replay_keeps_violation_row_ids() -> None:
+    """Re-delivering the same completion keeps violation IDs and review state."""
+    from apme_gateway.db.models import Violation as ViolationModel
+
+    servicer = ReportingServicer()
+    viol = common_pb2.Violation(
+        rule_id="L001",
+        severity=common_pb2.SEVERITY_ERROR,
+        message="bad task",
+        file="a.yml",
+        line=10,
+    )
+    event = reporting_pb2.FixCompletedEvent(
+        scan_id="scan-replay-stable",
+        session_id="sess-replay-stable",
+        project_path="/proj",
+        source="cli",
+        remaining_violations=[viol],
+        summary=common_pb2.ScanSummary(total=1, auto_fixable=0, ai_candidate=0, manual_review=1),
+    )
+    ctx = _mock_context()
+
+    async def _ids() -> list[int]:
+        async with get_session() as db:
+            return list(
+                (
+                    await db.execute(
+                        select(ViolationModel.id)
+                        .where(ViolationModel.scan_id == "scan-replay-stable")
+                        .order_by(ViolationModel.id)
+                    )
+                )
+                .scalars()
+                .all()
+            )
+
+    with patch("apme_gateway.grpc_reporting.servicer._schedule_scan_notifications"):
+        await servicer.ReportFixCompleted(event, ctx)
+        first = await _ids()
+        await servicer.ReportFixCompleted(event, ctx)
+        second = await _ids()
+
+    assert first == second
+    assert len(second) == 1
+    ctx.abort.assert_not_awaited()
+
+
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
+async def test_replay_with_tied_snapshot_and_mixed_line_values_stays_stable() -> None:
+    """Replay compares snapshot keys as a multiset when a line is unset.
+
+    ``line`` is ``None`` for a violation without ``line_oneof``; ordering such a
+    key against an integer one used to raise ``TypeError`` and abort the RPC.
+    """
+    from apme_gateway.db.models import Violation as ViolationModel
+
+    servicer = ReportingServicer()
+    tied = {
+        "rule_id": "L001",
+        "severity": common_pb2.SEVERITY_ERROR,
+        "message": "bad task",
+        "file": "a.yml",
+    }
+    event = reporting_pb2.FixCompletedEvent(
+        scan_id="scan-replay-tied-lines",
+        session_id="sess-replay-tied-lines",
+        project_path="/proj",
+        remaining_violations=[
+            common_pb2.Violation(**tied),
+            common_pb2.Violation(**tied, line=10),
+        ],
+    )
+    ctx = _mock_context()
+
+    async def _ids() -> list[int]:
+        async with get_session() as db:
+            return list(
+                (
+                    await db.execute(
+                        select(ViolationModel.id)
+                        .where(ViolationModel.scan_id == "scan-replay-tied-lines")
+                        .order_by(ViolationModel.id)
+                    )
+                )
+                .scalars()
+                .all()
+            )
+
+    with patch("apme_gateway.grpc_reporting.servicer._schedule_scan_notifications"):
+        await servicer.ReportFixCompleted(event, ctx)
+        first = await _ids()
+        await servicer.ReportFixCompleted(event, ctx)
+        second = await _ids()
+
+    assert first == second
+    assert len(second) == 2
+    ctx.abort.assert_not_awaited()
+
+
+@pytest.mark.usefixtures("gateway_db")  # type: ignore[untyped-decorator]
+async def test_replay_with_changed_audit_metadata_repersists_rows() -> None:
+    """A changed audit payload replaces the stored blob instead of preserving it."""
+    import json
+
+    from apme_gateway.db.models import Violation as ViolationModel
+
+    servicer = ReportingServicer()
+    finding = {
+        "rule_id": "R402",
+        "severity": common_pb2.SEVERITY_INFO,
+        "message": "audit",
+        "file": "a.yml",
+        "line": 1,
+    }
+
+    def _event(metadata: dict[str, str]) -> reporting_pb2.FixCompletedEvent:
+        return reporting_pb2.FixCompletedEvent(
+            scan_id="scan-replay-audit",
+            session_id="sess-replay-audit",
+            project_path="/proj",
+            remaining_violations=[common_pb2.Violation(**finding, metadata=metadata)],
+        )
+
+    ctx = _mock_context()
+    with patch("apme_gateway.grpc_reporting.servicer._schedule_scan_notifications"):
+        await servicer.ReportFixCompleted(_event({}), ctx)
+        await servicer.ReportFixCompleted(_event({"ai_triage_skipped": "true"}), ctx)
+
+    async with get_session() as db:
+        rows = (
+            (await db.execute(select(ViolationModel).where(ViolationModel.scan_id == "scan-replay-audit")))
+            .scalars()
+            .all()
+        )
+    assert len(rows) == 1
+    assert json.loads(rows[0].audit_metadata) == {"ai_triage_skipped": True}
+    ctx.abort.assert_not_awaited()

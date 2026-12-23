@@ -429,6 +429,66 @@ async def list_project_violations(
     return [_to_violation_detail(v, suppressed_hashes, rule_only_hashes) for v in violations]
 
 
+@router.get("/projects/{project_id}/scans/{scan_id}/violations")  # type: ignore[untyped-decorator]
+async def list_scan_violations(
+    project_id: str,
+    scan_id: str,
+    severity: str | None = Query(default=None),
+    rule_id: str | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+) -> list[ViolationDetail]:
+    """Return violations pinned to one scan of a project (issue #1029).
+
+    Unlike ``GET /projects/{id}/violations`` (always the latest scan), this
+    read is stable: a newer scan finishing mid-paging cannot change the
+    serving set. Each row carries its ``scan_id``.
+
+    Args:
+        project_id: Project UUID.
+        scan_id: UUID of the scan (activity) to read.
+        severity: Optional severity filter.
+        rule_id: Optional rule_id filter.
+        limit: Maximum rows.
+        offset: Rows to skip.
+
+    Returns:
+        List of violation details for the pinned scan.
+
+    Raises:
+        HTTPException: 404 if the project or scan is not found, the scan
+            belongs to a different project, or the scan has not completed
+            yet (a live proposal stub has no persisted findings).
+    """
+    async with get_session() as db:
+        proj = await q.resolve_project(db, project_id)
+        if not proj:
+            raise HTTPException(status_code=404, detail="Project not found")
+        owner_id = await q.get_servable_scan_project_id(db, scan_id)
+        if owner_id != proj.id:
+            raise HTTPException(status_code=404, detail="Scan not found")
+        violations = await q.project_violations(
+            db,
+            proj.id,
+            severity=severity,
+            rule_id=rule_id,
+            limit=limit,
+            offset=offset,
+            scan_id=scan_id,
+        )
+        suppressed_hashes = await q.get_suppression_hashes(
+            db,
+            project_id=proj.id,
+            fingerprint_mode="full",
+        )
+        rule_only_hashes = await q.get_suppression_hashes(
+            db,
+            project_id=proj.id,
+            fingerprint_mode="rule_only",
+        )
+    return [_to_violation_detail(v, suppressed_hashes, rule_only_hashes) for v in violations]
+
+
 @router.get("/projects/{project_id}/trend")  # type: ignore[untyped-decorator]
 async def project_trend_endpoint(
     project_id: str,

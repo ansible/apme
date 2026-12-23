@@ -259,6 +259,7 @@ def _to_violation_detail(
             audit_metadata = None
     return ViolationDetail(
         id=v.id,
+        scan_id=getattr(v, "scan_id", "") or "",
         rule_id=v.rule_id,
         level=v.level,
         message=v.message,

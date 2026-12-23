@@ -174,9 +174,12 @@ never cancels the operation.
 
 `get_project_violations` accepts `limit` (1-500, default 50) and `offset`
 (default 0) for paging large result sets. Repeat calls with increasing offsets
-to retrieve all findings. `list_projects` accepts `limit` (1-200, default 50)
-and `offset` (default 0) the same way, so project discovery is not limited to
-the first page of registrations.
+to retrieve all findings. Without a `scan_id` the pages always serve the
+project's latest scan, so a scan finishing mid-paging can silently change
+later pages — pass the completed operation's `scan_id` (also returned on
+every finding record) to pin the read to one run. `list_projects` accepts
+`limit` (1-200, default 50) and `offset` (default 0) the same way, so project
+discovery is not limited to the first page of registrations.
 
 ## Remediation workflow
 

@@ -132,6 +132,11 @@ async def gateway_db() -> AsyncIterator[None]:
     await init_db(url)
     await reset_db()
     yield
+    # Cancel any fire-and-forget Galaxy proxy push so it cannot hold a
+    # session (and an open transaction) past the next test's schema reset.
+    from apme_gateway._galaxy_proxy_sync import stop_pending_push
+
+    await stop_pending_push()
     # Drain fire-and-forget notification tasks before disposing the engine so
     # pending ReportFixCompleted work cannot touch a closed session factory.
     from apme_gateway.grpc_reporting.servicer import drain_notification_tasks

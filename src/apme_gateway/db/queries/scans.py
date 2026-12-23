@@ -21,6 +21,7 @@ from apme_gateway.db.models import (
     Session,
     Violation,
 )
+from apme_gateway.db.queries.common import LIVE_SCAN_SESSION_PREFIX
 from apme_gateway.db.queries.dependencies import _latest_scan_id_for_project
 from apme_gateway.db.queries.projects import link_scan_to_project, update_project_commit, update_project_health
 
@@ -111,6 +112,30 @@ async def get_scan(db: AsyncSession, scan_id: str) -> Scan | None:
     )
     result = await db.execute(stmt)
     return cast("Scan | None", result.scalar_one_or_none())
+
+
+async def get_servable_scan_project_id(db: AsyncSession, scan_id: str) -> str | None:
+    """Return the owning project id of a completed scan without loading collections.
+
+    A live proposal stub (ADR-062 Phase 2) is treated as absent: its violation
+    snapshot is not persisted yet, so serving it would present an incomplete
+    scan as an empty completed result. Only ``project_id`` is selected, so the
+    ownership check costs one scan row regardless of scan size.
+
+    Args:
+        db: Active async database session.
+        scan_id: The UUID of the scan.
+
+    Returns:
+        The scan's project id, or None when the scan is unknown, still live,
+        or not attached to a project.
+    """
+    stmt = select(Scan.project_id).where(
+        Scan.scan_id == scan_id,
+        ~Scan.session_id.startswith(LIVE_SCAN_SESSION_PREFIX),
+    )
+    result = await db.execute(stmt)
+    return cast("str | None", result.scalar_one_or_none())
 
 
 async def top_violations(db: AsyncSession, *, limit: int = 20) -> list[tuple[str, int]]:

@@ -12,7 +12,9 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+from collections import Counter
 from collections.abc import AsyncIterator, Sequence
+from typing import Any
 
 import grpc
 from google.protobuf.message import DecodeError
@@ -37,6 +39,7 @@ from apme_gateway.db.models import (
     Session,
     Violation,
 )
+from apme_gateway.db.queries.common import is_live_scan_stub
 from apme_gateway.proposals.flush import replace_scan_proposals
 from apme_gateway.proposals.grouping import (
     REVIEW_AI_DECLINED,
@@ -272,6 +275,14 @@ class ReportingServicer(reporting_pb2_grpc.ReportingServicer):
                 existing = (
                     await db.execute(sa_select(Scan).where(Scan.scan_id == request.scan_id))
                 ).scalar_one_or_none()
+                # A persisted scan (engine session hash, not the op- stub) that
+                # receives the same snapshot again is a retry, not a new result:
+                # keep its violation rows so paging sees stable IDs and states.
+                preserve_snapshot = (
+                    existing is not None
+                    and not is_live_scan_stub(existing.session_id)
+                    and await _replay_preserves_snapshot(db, request)
+                )
                 if existing is None:
                     scan = Scan(
                         scan_id=request.scan_id,
@@ -303,22 +314,26 @@ class ReportingServicer(reporting_pb2_grpc.ReportingServicer):
                     scan.manual_review = request.summary.manual_review if request.summary else scan.manual_review
                     scan.fixed_count = request.report.fixed if request.report else scan.fixed_count
                     scan.diagnostics_json = _diagnostics_to_json(request.diagnostics)
-                    # Idempotent replay: clear append-only children before re-add.
-                    # Keep Proposal rows until replace_scan_proposals bridges them.
-                    await _clear_scan_children_for_replay(db, request.scan_id)
+                    if not preserve_snapshot:
+                        # Idempotent replay: clear append-only children before re-add.
+                        # Keep Proposal rows until replace_scan_proposals bridges them.
+                        await _clear_scan_children_for_replay(db, request.scan_id)
                 await db.flush()
-                _add_violations(db, request.scan_id, list(request.remaining_violations))
-                _add_violations(db, request.scan_id, list(request.fixed_violations))
-                await db.flush()
-                await _persist_grouped_proposals(
-                    db,
-                    scan_id=request.scan_id,
-                    outcomes=list(request.proposals),
-                )
-                _add_logs(db, request.scan_id, list(request.logs))
-                _add_patches(db, request.scan_id, list(request.patches))
-                _add_manifest(db, request.scan_id, request.manifest)
-                _add_graph(db, request.scan_id, request.content_graph_json)
+                if not preserve_snapshot:
+                    # An identical replay keeps the violation rows above; the
+                    # remaining children are skipped with them, not refreshed.
+                    _add_violations(db, request.scan_id, list(request.remaining_violations))
+                    _add_violations(db, request.scan_id, list(request.fixed_violations))
+                    await db.flush()
+                    await _persist_grouped_proposals(
+                        db,
+                        scan_id=request.scan_id,
+                        outcomes=list(request.proposals),
+                    )
+                    _add_logs(db, request.scan_id, list(request.logs))
+                    _add_patches(db, request.scan_id, list(request.patches))
+                    _add_manifest(db, request.scan_id, request.manifest)
+                    _add_graph(db, request.scan_id, request.content_graph_json)
                 await db.commit()
             from apme_gateway.db.persist_events import mark_scan_persisted  # noqa: PLC0415
 
@@ -481,6 +496,119 @@ async def _upsert_session(db: AsyncSession, session_id: str, project_path: str) 
         existing.last_seen = now
 
 
+# Columns that describe the engine-payload identity of a persisted violation.
+# ``review_status`` is excluded: it is user/gate state, not engine output, and a
+# replay must not be able to rewrite it.
+_VIOLATION_SNAPSHOT_FIELDS = (
+    "rule_id",
+    "level",
+    "message",
+    "file",
+    "line",
+    "path",
+    "remediation_class",
+    "remediation_resolution",
+    "scope",
+    "validator_source",
+    "original_yaml",
+    "fixed_yaml",
+    "co_fixes",
+    "node_line_start",
+    "node_type",
+    "ai_reason",
+    "ai_suggestion",
+)
+
+
+def _violation_values(v: common_pb2.Violation) -> dict[str, Any]:
+    """Normalize a proto Violation to the columns persisted on ``Violation``.
+
+    Args:
+        v: Proto Violation message.
+
+    Returns:
+        Column name to value mapping shared by persistence and replay checks.
+    """
+    line_val: int | None = None
+    oneof = v.WhichOneof("line_oneof")  # type: ignore[attr-defined]
+    if oneof == "line":
+        line_val = v.line
+    elif oneof == "line_range":
+        line_val = v.line_range.start
+    return {
+        "rule_id": v.rule_id,
+        "level": severity_to_label(severity_from_proto(v.severity)),
+        "message": v.message,
+        "file": v.file,
+        "line": line_val,
+        "path": v.path,
+        "remediation_class": v.remediation_class,
+        "remediation_resolution": v.remediation_resolution,
+        "scope": v.scope,
+        "validator_source": v.source,
+        "original_yaml": v.original_yaml,
+        "fixed_yaml": v.fixed_yaml,
+        "co_fixes": ",".join(v.co_fixes),
+        "node_line_start": v.node_line_start,
+        "node_type": v.node_type,
+        "ai_reason": v.metadata.get("ai_reason", ""),
+        "ai_suggestion": v.metadata.get("ai_suggestion", ""),
+    }
+
+
+def _snapshot_key(values: dict[str, Any]) -> tuple[Any, ...]:
+    """Build a comparable snapshot key from normalized violation values.
+
+    Args:
+        values: Column name to value mapping.
+
+    Returns:
+        Tuple ordered by ``_VIOLATION_SNAPSHOT_FIELDS``.
+    """
+    return tuple(values[name] for name in _VIOLATION_SNAPSHOT_FIELDS)
+
+
+async def _replay_preserves_snapshot(db: AsyncSession, request: reporting_pb2.FixCompletedEvent) -> bool:
+    """Return whether re-persisting this event would keep the same violations.
+
+    A replay of an already persisted scan must not delete and re-insert its
+    violation rows: paging clients would see rows with new IDs or review
+    states for the same ``scan_id``. Violation rows are preserved only when
+    their engine fields and normalized audit blob match the stored ones;
+    ``review_status`` stays out of the comparison so an identical replay
+    preserves user decisions. Keys are compared as multisets: values such as
+    an unset ``line`` (``None``) are not orderable against integers.
+
+    Only violation rows and audit blobs are compared. When this returns True
+    the caller also skips re-persisting the scan's other children (proposals,
+    logs, patches, manifest, content graph), so a replay whose violations are
+    unchanged but whose children differ keeps the stored children. A changed
+    violation payload still replaces the stored rows.
+
+    Args:
+        db: Active async session.
+        request: Complete completion event.
+
+    Returns:
+        True when the stored violation snapshot already matches the event.
+    """
+    rows = list((await db.execute(sa_select(Violation).where(Violation.scan_id == request.scan_id))).scalars().all())
+    incoming = [
+        (_snapshot_key(_violation_values(v)), build_audit_metadata_blob(dict(v.metadata)))
+        for v in (*request.remaining_violations, *request.fixed_violations)
+    ]
+    if len(rows) != len(incoming):
+        return False
+    stored_keys = Counter(
+        (
+            _snapshot_key({name: getattr(row, name) for name in _VIOLATION_SNAPSHOT_FIELDS}),
+            row.audit_metadata or "",
+        )
+        for row in rows
+    )
+    return stored_keys == Counter(incoming)
+
+
 def _add_violations(db: AsyncSession, scan_id: str, violations: Sequence[common_pb2.Violation]) -> None:
     """Convert proto Violations to ORM rows and add to the session.
 
@@ -490,33 +618,10 @@ def _add_violations(db: AsyncSession, scan_id: str, violations: Sequence[common_
         violations: Proto Violation messages.
     """
     for v in violations:
-        line_val: int | None = None
-        oneof = v.WhichOneof("line_oneof")  # type: ignore[attr-defined]
-        if oneof == "line":
-            line_val = v.line
-        elif oneof == "line_range":
-            line_val = v.line_range.start
         audit_blob = build_audit_metadata_blob(dict(v.metadata))
         db.add(
             Violation(
                 scan_id=scan_id,
-                rule_id=v.rule_id,
-                level=severity_to_label(severity_from_proto(v.severity)),
-                message=v.message,
-                file=v.file,
-                line=line_val,
-                path=v.path,
-                remediation_class=v.remediation_class,
-                remediation_resolution=v.remediation_resolution,
-                scope=v.scope,
-                validator_source=v.source,
-                original_yaml=v.original_yaml,
-                fixed_yaml=v.fixed_yaml,
-                co_fixes=",".join(v.co_fixes),
-                node_line_start=v.node_line_start,
-                node_type=v.node_type,
-                ai_reason=v.metadata.get("ai_reason", ""),
-                ai_suggestion=v.metadata.get("ai_suggestion", ""),
                 review_status=(
                     REVIEW_AI_DECLINED
                     if v.metadata.get(AI_TRIAGE_SKIPPED) == "true"
@@ -524,6 +629,7 @@ def _add_violations(db: AsyncSession, scan_id: str, violations: Sequence[common_
                     else None
                 ),
                 audit_metadata=audit_blob,
+                **_violation_values(v),
             )
         )
 

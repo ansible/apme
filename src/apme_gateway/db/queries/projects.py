@@ -18,7 +18,7 @@ from apme_gateway.db.models import (
     Scan,
     Violation,
 )
-from apme_gateway.db.queries.common import compute_health_score
+from apme_gateway.db.queries.common import LIVE_SCAN_SESSION_PREFIX, compute_health_score
 from apme_gateway.scm.repo_url import normalize_repo_url, repo_origin, validate_repo_url
 
 logger = logging.getLogger("apme_gateway.db.queries")
@@ -454,13 +454,17 @@ async def project_violations(
     rule_id: str | None = None,
     limit: int = 50,
     offset: int = 0,
+    scan_id: str | None = None,
 ) -> list[Violation]:
-    """Return violations for a project's latest scan, with optional filters.
+    """Return violations for a project's scan, with optional filters.
 
     Uses the latest scan regardless of ``scan_type`` because both check and
     remediate runs produce a complete violation snapshot of the current project
     state (ADR-039).  After remediation the remaining violations *are* the
-    current state.
+    current state.  Pass ``scan_id`` to pin the read to a specific completed
+    run so paged consumers cannot mix scans when a newer run finishes
+    mid-paging (issue #1029).  A live proposal stub is not servable: its
+    snapshot may still be written.
 
     Args:
         db: Active async database session.
@@ -469,17 +473,34 @@ async def project_violations(
         rule_id: Optional rule_id filter.
         limit: Maximum rows.
         offset: Rows to skip.
+        scan_id: Optional UUID of the scan to read; defaults to the latest.
 
     Returns:
         List of Violation objects.
     """
-    latest_scan_stmt = (
-        select(Scan.scan_id).where(Scan.project_id == project_id).order_by(Scan.created_at.desc()).limit(1)
-    )
-    latest_result = await db.execute(latest_scan_stmt)
-    latest_scan_id = latest_result.scalar_one_or_none()
-    if latest_scan_id is None:
-        return []
+    if scan_id is None:
+        latest_scan_stmt = (
+            select(Scan.scan_id).where(Scan.project_id == project_id).order_by(Scan.created_at.desc()).limit(1)
+        )
+        latest_result = await db.execute(latest_scan_stmt)
+        latest_scan_id = latest_result.scalar_one_or_none()
+        if latest_scan_id is None:
+            return []
+    else:
+        # Ownership check so a foreign scan_id cannot read another
+        # project's violations (defense in depth; routes also validate).
+        # A live proposal stub has no persisted snapshot yet and is not
+        # servable: its findings may still be written.
+        owns = await db.execute(
+            select(Scan.scan_id).where(
+                Scan.scan_id == scan_id,
+                Scan.project_id == project_id,
+                ~Scan.session_id.startswith(LIVE_SCAN_SESSION_PREFIX),
+            )
+        )
+        latest_scan_id = owns.scalar_one_or_none()
+        if latest_scan_id is None:
+            return []
 
     stmt = select(Violation).where(Violation.scan_id == latest_scan_id)
     if severity is not None:

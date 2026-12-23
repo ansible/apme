@@ -247,23 +247,37 @@ class GatewayClient:
         return await self.request("PATCH", path, json=payload)
 
 
+def path_segment(value: str, *, name: str) -> str:
+    """Validate and quote one identifier for use as a URL path segment.
+
+    Args:
+        value: Identifier to place in the path.
+        name: Parameter name used in the error message.
+
+    Returns:
+        Percent-encoded path segment.
+
+    Raises:
+        ValueError: If ``value`` is empty, contains a slash, or is a dot
+            segment (``.`` or ``..``), which HTTP clients normalize away.
+    """
+    if not value or "/" in value or value in {".", ".."}:
+        raise ValueError(f"{name} must be a non-empty identifier")
+    return quote(value, safe="")
+
+
 def project_path(project_id: str, suffix: str = "") -> str:
     """Build project operation path without accepting arbitrary URL paths.
 
     Args:
-        project_id: Project identifier; must be non-empty without slashes
-            and must not be a dot segment (``.`` or ``..``), which HTTP
-            clients normalize away and would turn the project-scoped path
-            back into a collection path.
+        project_id: Project identifier; validated and quoted by
+            :func:`path_segment`, so it is non-empty, slash-free, and not a
+            dot segment (``.`` or ``..``), which HTTP clients normalize away
+            and would turn the project-scoped path back into a collection
+            path.
         suffix: Operation path suffix appended after the identifier.
 
     Returns:
         The quoted Gateway path for the project operation.
-
-    Raises:
-        ValueError: If ``project_id`` is empty, contains a slash, or is a
-            dot segment.
     """
-    if not project_id or "/" in project_id or project_id in {".", ".."}:
-        raise ValueError("project_id must be a non-empty identifier")
-    return f"/api/v1/projects/{quote(project_id, safe='')}{suffix}"
+    return f"/api/v1/projects/{path_segment(project_id, name='project_id')}{suffix}"
