@@ -44,6 +44,7 @@ from apme_engine.graph.content_graph import (
 from apme_engine.graph.content_graph import (
     SpliceConflictError as SpliceConflictError,
 )
+from apme_engine.graph.content_model import ViolationKey, _violation_key
 from apme_engine.graph.rule_base import GraphRule
 from apme_engine.graph.scanner import (
     expand_dirty_node_ids,
@@ -274,6 +275,24 @@ def _progress_callback_accepts_ai(callback: ProgressSink | None) -> bool:
     return "ai_completed" in parameters and "ai_total" in parameters
 
 
+def _filter_gate2_selection(
+    violations: list[ViolationDict],
+    selection: set[ViolationKey] | None,
+) -> list[ViolationDict]:
+    """Keep only findings that belong to the Gate 2 entry selection.
+
+    Args:
+        violations: Findings to filter.
+        selection: Gate 2 entry selection, or None outside Gate 2.
+
+    Returns:
+        Filtered findings (unchanged when ``selection`` is None).
+    """
+    if selection is None:
+        return violations
+    return [v for v in violations if _violation_key(v) in selection]
+
+
 class GraphRemediationEngine:
     """In-memory convergence loop on a ContentGraph.
 
@@ -415,6 +434,13 @@ class GraphRemediationEngine:
 
         _record_violations(graph, violations, pass_number=0, phase="scanned")
 
+        # Gate 2 runs on a user-selected subset of open findings. A post-AI
+        # rescan repopulates ``violations`` from the whole ledger, so remember
+        # the entry selection and keep unselected findings out of the AI path.
+        gate2_selection: set[ViolationKey] | None = None
+        if skip_tier1:
+            gate2_selection = {_violation_key(v) for v in violations}
+
         prev_count: float = float("inf")
         passes = 0
         ai_proposals: list[AINodeProposal] = []
@@ -428,6 +454,7 @@ class GraphRemediationEngine:
             passes = pass_num
             tier1_stalled = False
             tier1, tier2, tier3 = partition_violations(violations, registry)
+            tier2 = _filter_gate2_selection(tier2, gate2_selection)
             logger.debug(
                 "Graph remediation pass %d: %d violations -> tier1=%d tier2=%d "
                 "tier3=%d (ai_provider=%s skip_ai=%s skip_tier1=%s)",
@@ -443,15 +470,25 @@ class GraphRemediationEngine:
 
             # Phase A: Tier 1 deterministic transforms
             if tier1 and skip_tier1:
-                # Gate 2: do not re-apply Gate 1 decisions. Leave remaining
-                # Tier 1 opens for final report / post-AI cleanup only — do
-                # not send them to the AI provider. Avoid graph-tier1 pass
-                # chatter so the UI does not look like another full Tier 1 run.
+                # Gate 2: do not re-apply Gate 1 decisions. A Tier 1 finding
+                # still open here was not fixable by its deterministic
+                # transform in Gate 1 (applied ones are pending review and
+                # declined ones are sticky in the ledger), so hand it to AI
+                # instead of silently leaving it unresolved.
                 tier1_stalled = True
+                selection = gate2_selection or set()
+                ai_escalatable = [
+                    violation
+                    for violation in tier1
+                    if run_ai and _violation_key(violation) in selection and is_ai_escalatable(violation)
+                ]
+                tier2.extend(ai_escalatable)
                 logger.debug(
-                    "Graph remediation pass %d: skip_tier1 — leaving %d Tier 1 open (not applied, not sent to AI)",
+                    "Graph remediation pass %d: skip_tier1 — %d Tier 1 open, promoted %d to tier2 (total tier2=%d)",
                     pass_num,
                     len(tier1),
+                    len(ai_escalatable),
+                    len(tier2),
                 )
                 # No Tier 2 work → nothing left to do; avoid spinning to max_passes
                 # while run_ai is true but Phase B never fires (empty tier2).
@@ -511,7 +548,7 @@ class GraphRemediationEngine:
                     if new_fixable > 0:
                         continue
 
-                    tier1, tier2 = new_tier1, new_tier2
+                    tier1, tier2 = new_tier1, _filter_gate2_selection(new_tier2, gate2_selection)
 
             # Phase B: Tier 2 AI transforms (also when tier1 stalled)
             if (
@@ -531,6 +568,7 @@ class GraphRemediationEngine:
                     f"AI attempt {ai_attempts}/{self._max_ai_attempts}: {len(tier2)} candidates",
                 )
 
+                attempted_keys = {_violation_key(v) for v in tier2}
                 new_ai_proposals = await self._apply_ai_transforms(
                     graph,
                     tier2,
@@ -550,7 +588,7 @@ class GraphRemediationEngine:
                     violations = graph.collect_violations()
 
                     # Phase C: Post-AI Tier 1 cleanup
-                    violations, new_tier2 = await self._post_ai_tier1_cleanup(
+                    violations, residual_tier2 = await self._post_ai_tier1_cleanup(
                         graph,
                         registry,
                         violations,
@@ -558,8 +596,18 @@ class GraphRemediationEngine:
                         interactive,
                     )
 
-                    if new_tier2:
-                        ai_feedback_by_node = _build_ai_feedback(new_tier2)
+                    # Feedback for the next attempt covers every finding this
+                    # attempt touched that is still open. A promoted Tier 1
+                    # finding is classified as Tier 1 again by the cleanup, so
+                    # filtering on the residual Tier 2 list alone would drop it.
+                    retryable = [v for v in violations if _violation_key(v) in attempted_keys]
+                    if gate2_selection is None:
+                        # Outside Gate 2 there is no selection boundary to
+                        # protect: the next attempt may also receive Tier 2
+                        # findings the AI edit introduced, so explain those too.
+                        retryable.extend(v for v in residual_tier2 if _violation_key(v) not in attempted_keys)
+                    if retryable:
+                        ai_feedback_by_node = _build_ai_feedback(retryable)
                         continue
 
             if not tier1 and not tier1_stalled and not tier2:

@@ -24,6 +24,7 @@ from apme_engine.graph.rule_base import (
     GraphRule,
     GraphRuleResult,
 )
+from apme_engine.graph.types import YAMLValue
 from apme_engine.remediation.ai_context import (
     AINodeContext,
     _simplify_dict,
@@ -36,6 +37,7 @@ from apme_engine.remediation.graph_engine import (
     GraphRemediationEngine,
 )
 from apme_engine.remediation.registry import TransformRegistry
+from apme_engine.remediation.transforms.L011_literal_bool import fix_literal_bool
 
 if TYPE_CHECKING:
     from ruamel.yaml.comments import CommentedMap
@@ -443,6 +445,7 @@ class _MockAIProvider:
         self._fixes = fixes or {}
         self.call_count = 0
         self.calls: list[str] = []
+        self.feedbacks: list[str] = []
 
     async def propose_node_fix(
         self,
@@ -461,6 +464,7 @@ class _MockAIProvider:
         """
         self.call_count += 1
         self.calls.append(context.node_id)
+        self.feedbacks.append(context.feedback)
         return self._fixes.get(context.node_id)
 
 
@@ -507,6 +511,99 @@ class _L013Rule(GraphRule):
             node_id=node_id,
             file=(node.file_path, node.line_start or 0),
             detail={"message": "Use changed_when"},
+        )
+
+
+class _L011Rule(GraphRule):
+    """Mock rule that flags tasks carrying a when clause."""
+
+    def __init__(self) -> None:
+        """Initialize the rule."""
+        super().__init__(rule_id="L011", description="Avoid literal true/false in when", enabled=True, precedence=2)
+
+    def match(self, graph: ContentGraph, node_id: str) -> bool:
+        """Check if a task has a when clause.
+
+        Args:
+            graph: ContentGraph.
+            node_id: Node to check.
+
+        Returns:
+            True when the task YAML contains a when clause.
+        """
+        node = graph.get_node(node_id)
+        if node is None or node.node_type != NodeType.TASK:
+            return False
+        return "when:" in (node.yaml_lines or "")
+
+    def process(self, graph: ContentGraph, node_id: str) -> GraphRuleResult | None:
+        """Create a violation for a task with a when clause.
+
+        Args:
+            graph: ContentGraph.
+            node_id: Node to process.
+
+        Returns:
+            GraphRuleResult.
+        """
+        node = graph.get_node(node_id)
+        if node is None:
+            return None
+        return GraphRuleResult(
+            rule=self.get_metadata(),
+            verdict=True,
+            node_id=node_id,
+            file=(node.file_path, node.line_start or 0),
+            detail={"message": "Avoid literal true/false in when", "scope": "task"},
+        )
+
+
+class _L115Rule(GraphRule):
+    """Mock rule that reports one L115 finding per bad parameter line."""
+
+    def __init__(self) -> None:
+        """Initialize the rule."""
+        super().__init__(rule_id="L115", description="Molecule diagnostic", enabled=True, precedence=2)
+
+    def match(self, graph: ContentGraph, node_id: str) -> bool:
+        """Check if a task has a bad parameter line.
+
+        Args:
+            graph: ContentGraph.
+            node_id: Node to check.
+
+        Returns:
+            True when the task YAML contains ``bad_param``.
+        """
+        node = graph.get_node(node_id)
+        if node is None or node.node_type != NodeType.TASK:
+            return False
+        return "bad_param" in (node.yaml_lines or "")
+
+    def process(self, graph: ContentGraph, node_id: str) -> GraphRuleResult | None:
+        """Create one nested violation per bad parameter line.
+
+        Args:
+            graph: ContentGraph.
+            node_id: Node to process.
+
+        Returns:
+            GraphRuleResult with per-line findings.
+        """
+        node = graph.get_node(node_id)
+        if node is None:
+            return None
+        findings: list[YAMLValue] = [
+            {"line": line_no, "message": line.strip()}
+            for line_no, line in enumerate((node.yaml_lines or "").splitlines(), start=node.line_start)
+            if "bad_param" in line
+        ]
+        return GraphRuleResult(
+            rule=self.get_metadata(),
+            verdict=bool(findings),
+            node_id=node_id,
+            file=(node.file_path, node.line_start or 0),
+            detail={"violations": findings, "scope": "task"},
         )
 
 
@@ -795,6 +892,311 @@ class TestUnifiedConvergence:
 
         assert report.passes == 1
         assert mock_ai.call_count == 0
+
+    async def test_skip_tier1_promotes_unfixable_tier1_to_ai(self) -> None:
+        """Gate 2 hands open Tier 1 findings to AI when the transform cannot fix them.
+
+        L011 reports bare boolean conditions, but its deterministic transform
+        only rewrites string comparisons. The finding must reach the AI
+        provider instead of being dropped by skip_tier1.
+
+        Returns:
+            None.
+        """
+        graph = ContentGraph()
+        node = _make_node(
+            module="ansible.builtin.debug",
+            yaml_lines="- name: Always run\n  ansible.builtin.debug:\n    msg: hi\n  when: true\n",
+        )
+        graph.add_node(node)
+        rules: list[GraphRule] = [_L011Rule()]
+        registry = TransformRegistry()
+        registry.register_node("L011", fix_literal_bool)
+
+        fixed_yaml = "- name: Always run\n  ansible.builtin.debug:\n    msg: hi\n"
+        mock_ai = _MockAIProvider(
+            fixes={node.node_id: AINodeFix(fixed_snippet=fixed_yaml, rule_ids=["L011"])},
+        )
+
+        engine = GraphRemediationEngine(
+            registry,
+            graph,
+            rules,
+            ai_provider=mock_ai,
+        )
+        report = await engine.remediate(interactive=True, skip_tier1=True)
+
+        assert mock_ai.call_count == 1
+        assert len(report.ai_proposals) == 1
+        assert report.ai_proposals[0].node_id == node.node_id
+
+    async def test_skip_tier1_keeps_unselected_tier1_from_ai(self) -> None:
+        """Gate 2 sends only user-selected findings to the AI provider.
+
+        A post-AI rescan repopulates the working set from the whole ledger;
+        open Tier 1 findings outside the Gate 2 selection must stay out of
+        the AI provider path.
+
+        Returns:
+            None.
+        """
+        when_yaml = "- name: Always run\n  ansible.builtin.debug:\n    msg: hi\n  when: true\n"
+        graph = ContentGraph()
+        selected = _make_node(
+            node_id="site.yml/plays[0]/tasks[0]",
+            module="ansible.builtin.debug",
+            yaml_lines=when_yaml,
+        )
+        unselected = _make_node(
+            node_id="site.yml/plays[0]/tasks[1]",
+            module="ansible.builtin.debug",
+            yaml_lines=when_yaml,
+        )
+        graph.add_node(selected)
+        graph.add_node(unselected)
+
+        unselected_violation: ViolationDict = {
+            "rule_id": "L011",
+            "severity": "low",
+            "message": "Avoid literal true/false in when",
+            "file": unselected.file_path,
+            "line": unselected.line_start,
+            "path": unselected.node_id,
+            "scope": "task",
+        }
+        # Gate 1 already registered the unselected finding in the ledger.
+        graph.register_violations([unselected_violation], pass_number=0)
+
+        registry = TransformRegistry()
+        registry.register_node("L011", fix_literal_bool)
+        fixed_yaml = "- name: Always run\n  ansible.builtin.debug:\n    msg: hi\n"
+        mock_ai = _MockAIProvider(
+            fixes={selected.node_id: AINodeFix(fixed_snippet=fixed_yaml, rule_ids=["L011"])},
+        )
+        engine = GraphRemediationEngine(registry, graph, [_L011Rule()], ai_provider=mock_ai)
+
+        await engine.remediate(
+            [dict(unselected_violation, path=selected.node_id)],
+            interactive=True,
+            skip_tier1=True,
+        )
+
+        assert mock_ai.calls == [selected.node_id]
+
+    async def test_gate2_ai_created_tier2_finding_not_sent_to_ai(self) -> None:
+        """Gate 2 keeps AI-created Tier 2 findings outside the selection from AI.
+
+        A selected AI edit can introduce a new Tier 2 finding on rescan. Only
+        findings from the Gate 2 entry selection may reach the provider.
+
+        Returns:
+            None.
+        """
+        graph = ContentGraph()
+        node = _make_node(
+            module="ansible.builtin.command",
+            yaml_lines="- name: Run thing\n  ansible.builtin.command: hostname\n",
+        )
+        graph.add_node(node)
+        rules: list[GraphRule] = [_L013Rule(), _L011Rule()]
+        registry = TransformRegistry()
+
+        # The AI edit resolves L013 but introduces an L011 finding.
+        fixed_yaml = "- name: Run thing\n  ansible.builtin.command: hostname\n  changed_when: false\n  when: true\n"
+        mock_ai = _MockAIProvider(
+            fixes={node.node_id: AINodeFix(fixed_snippet=fixed_yaml, rule_ids=["L013"])},
+        )
+        l013_violation: ViolationDict = {
+            "rule_id": "L013",
+            "severity": "low",
+            "message": "Use changed_when",
+            "file": node.file_path,
+            "line": node.line_start,
+            "path": node.node_id,
+            "scope": "task",
+        }
+
+        engine = GraphRemediationEngine(registry, graph, rules, ai_provider=mock_ai)
+        await engine.remediate([l013_violation], interactive=True, skip_tier1=True)
+
+        assert mock_ai.call_count == 1
+
+    async def test_gate2_selection_keeps_same_rule_siblings_distinct(self) -> None:
+        """Gate 2 selection uses the ledger identity, including the diagnostic.
+
+        Two L115 findings on one node differ only by their diagnostic
+        discriminator. Selecting one must not promote its sibling to AI.
+
+        Returns:
+            None.
+        """
+        yaml_lines = (
+            "- name: Task\n  ansible.builtin.command: echo hi\n  args:\n    bad_param: 1\n    other_bad_param: 2\n"
+        )
+        graph = ContentGraph()
+        node = _make_node(module="ansible.builtin.command", yaml_lines=yaml_lines)
+        graph.add_node(node)
+
+        selected: ViolationDict = {
+            "rule_id": "L115",
+            "severity": "high",
+            "message": "bad_param: 1",
+            "file": node.file_path,
+            "line": 4,
+            "path": node.node_id,
+            "scope": "task",
+        }
+        unselected: ViolationDict = dict(selected, message="other_bad_param: 2", line=5)
+        # Gate 1 already registered the unselected sibling in the ledger.
+        graph.register_violations([unselected], pass_number=0)
+
+        registry = TransformRegistry()
+        registry.register_node("L115", lambda task, violation: False)
+
+        # The AI edit removes only the selected parameter line.
+        fixed_yaml = "- name: Task\n  ansible.builtin.command: echo hi\n  args:\n    other_bad_param: 2\n"
+        mock_ai = _MockAIProvider(
+            fixes={node.node_id: AINodeFix(fixed_snippet=fixed_yaml, rule_ids=["L115"])},
+        )
+
+        engine = GraphRemediationEngine(registry, graph, [_L115Rule()], ai_provider=mock_ai)
+        await engine.remediate([selected], interactive=True, skip_tier1=True)
+
+        assert mock_ai.call_count == 1
+
+    async def test_gate2_retry_feedback_excludes_unselected_findings(self) -> None:
+        """AI retry feedback only covers findings from the Gate 2 selection.
+
+        The post-AI cleanup returns every open Tier 2 finding in the ledger.
+        Feedback built from that list would leak unselected findings into the
+        provider prompt on the next attempt.
+
+        Returns:
+            None.
+        """
+        yaml_lines = "- name: Run thing\n  ansible.builtin.command: hostname\n  when: true\n"
+        graph = ContentGraph()
+        node = _make_node(module="ansible.builtin.command", yaml_lines=yaml_lines)
+        graph.add_node(node)
+
+        selected: ViolationDict = {
+            "rule_id": "L013",
+            "severity": "low",
+            "message": "Use changed_when",
+            "file": node.file_path,
+            "line": node.line_start,
+            "path": node.node_id,
+            "scope": "task",
+        }
+        unselected: ViolationDict = {
+            "rule_id": "L011",
+            "severity": "low",
+            "message": "Avoid literal true/false in when",
+            "file": node.file_path,
+            "line": node.line_start,
+            "path": node.node_id,
+            "scope": "task",
+        }
+        # Gate 1 already registered the unselected finding in the ledger.
+        graph.register_violations([unselected], pass_number=0)
+
+        # The AI edit keeps both findings open, forcing a retry with feedback.
+        retry_yaml = yaml_lines + "# retry\n"
+        mock_ai = _MockAIProvider(
+            fixes={node.node_id: AINodeFix(fixed_snippet=retry_yaml, rule_ids=["L013"])},
+        )
+        engine = GraphRemediationEngine(
+            TransformRegistry(),
+            graph,
+            [_L013Rule(), _L011Rule()],
+            ai_provider=mock_ai,
+        )
+
+        await engine.remediate([selected], interactive=True, skip_tier1=True)
+
+        assert mock_ai.call_count == 2
+        assert "L013" in mock_ai.feedbacks[1]
+        assert "L011" not in mock_ai.feedbacks[1]
+
+    async def test_gate2_promoted_tier1_retry_gets_feedback(self) -> None:
+        """A promoted Tier 1 finding keeps its retry feedback.
+
+        When a selected Tier 1 finding stays open after an AI edit, the
+        post-AI cleanup classifies it as Tier 1 again. The retry must still
+        tell the provider that the previous fix did not resolve it.
+
+        Returns:
+            None.
+        """
+        yaml_lines = "- name: Run thing\n  ansible.builtin.command: hostname\n  when: true\n"
+        graph = ContentGraph()
+        node = _make_node(module="ansible.builtin.command", yaml_lines=yaml_lines)
+        graph.add_node(node)
+
+        selected: ViolationDict = {
+            "rule_id": "L011",
+            "severity": "low",
+            "message": "Avoid literal true/false in when",
+            "file": node.file_path,
+            "line": node.line_start,
+            "path": node.node_id,
+            "scope": "task",
+        }
+
+        registry = TransformRegistry()
+        # The deterministic transform cannot fix the bare boolean.
+        registry.register_node("L011", lambda task, violation: False)
+
+        # The AI edit leaves the finding open, forcing a retry.
+        retry_yaml = yaml_lines + "# retry\n"
+        mock_ai = _MockAIProvider(
+            fixes={node.node_id: AINodeFix(fixed_snippet=retry_yaml, rule_ids=["L011"])},
+        )
+        engine = GraphRemediationEngine(registry, graph, [_L011Rule()], ai_provider=mock_ai)
+
+        await engine.remediate([selected], interactive=True, skip_tier1=True)
+
+        assert mock_ai.call_count == 2
+        assert "L011" in mock_ai.feedbacks[1]
+
+    async def test_ai_retry_feedback_includes_new_tier2_finding(self) -> None:
+        """A Tier 2 finding introduced by an AI edit gets retry feedback.
+
+        Without a Gate 2 selection there is no selection boundary: the next
+        attempt may receive the newly introduced finding, so its prompt must
+        explain that the previous edit introduced it.
+
+        Returns:
+            None.
+        """
+        graph = ContentGraph()
+        node = _make_node(
+            module="ansible.builtin.command",
+            yaml_lines="- name: Run thing\n  ansible.builtin.command: hostname\n",
+        )
+        graph.add_node(node)
+        rules: list[GraphRule] = [_L013Rule(), _L011Rule()]
+
+        # The AI edit resolves L013 but introduces an L011 finding.
+        fixed_yaml = "- name: Run thing\n  ansible.builtin.command: hostname\n  changed_when: false\n  when: true\n"
+        mock_ai = _MockAIProvider(
+            fixes={node.node_id: AINodeFix(fixed_snippet=fixed_yaml, rule_ids=["L013"])},
+        )
+        l013_violation: ViolationDict = {
+            "rule_id": "L013",
+            "severity": "low",
+            "message": "Use changed_when",
+            "file": node.file_path,
+            "line": node.line_start,
+            "path": node.node_id,
+            "scope": "task",
+        }
+
+        engine = GraphRemediationEngine(TransformRegistry(), graph, rules, ai_provider=mock_ai)
+        await engine.remediate([l013_violation], interactive=True)
+
+        assert mock_ai.call_count == 2
+        assert "L011" in mock_ai.feedbacks[1]
 
 
 # ---------------------------------------------------------------------------

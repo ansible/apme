@@ -14,6 +14,7 @@ from apme_engine.remediation.partition import (
     classify_violation,
     count_by_remediation_class,
     count_by_resolution,
+    is_ai_escalatable,
     is_finding_resolvable,
     normalize_rule_id,
     partition_violations,
@@ -173,6 +174,18 @@ class TestPartition:
         assert t2[0]["rule_id"] == "R118"
         assert len(t3) == 1
         assert t3[0]["rule_id"] == "POLICY"
+
+    def test_is_ai_escalatable_matches_tier2_eligibility(self) -> None:
+        """Escalation applies the Tier 2 scope and ai_proposable checks."""
+        assert is_ai_escalatable({"rule_id": "L011", "scope": "task"}) is True
+        assert is_ai_escalatable({"rule_id": "L018", "scope": "play"}) is False
+        assert is_ai_escalatable({"rule_id": "L011", "scope": "task", "ai_proposable": False}) is False
+        assert is_ai_escalatable({"rule_id": "R111", "scope": "task"}) is False
+        assert is_ai_escalatable({"rule_id": "M001", "scope": "task"}) is False
+        assert (
+            is_ai_escalatable({"rule_id": "L011", "scope": "task", "remediation_class": RemediationClass.MANUAL_REVIEW})
+            is False
+        )
 
     def test_classify_remaining_never_auto_fixable(self) -> None:
         """Remaining violations are never AUTO_FIXABLE — even if a transform exists."""
