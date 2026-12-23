@@ -103,7 +103,7 @@ def _run_graph(
             missing_requested_rule_ids=missing,
             enforced_rule_ids=enforced,
         )
-    violations = graph_report_to_violations(report)
+    violations = graph_report_to_violations(report, enforced_rule_ids=enforced)
     return _GraphRunResult(violations=violations, report=report)
 
 

@@ -9,6 +9,8 @@ scope: role
 
 Role could not be resolved.
 
+Covers ``include_role``/``import_role`` tasks and play-level ``roles:`` entries.
+
 ### Example: violation
 
 ```yaml

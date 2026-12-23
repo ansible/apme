@@ -70,6 +70,7 @@ _CONTENT_NODE_SIMPLE_FIELDS: tuple[str, ...] = (
     "module_line_count",
     "module_functions_without_return_type",
     "collections_in_play",
+    "unresolved_role_refs",
 )
 
 

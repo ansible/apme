@@ -24,6 +24,8 @@ from apme_engine.daemon import session_approval
 from apme_engine.daemon.session import (
     SessionState,
 )
+from apme_engine.graph.content_graph import ContentGraph, ContentNode, NodeIdentity, NodeType
+from apme_engine.graph.types import ViolationDict
 from tests.support.session_helpers import (
     AsyncCommandStream,
     FakeGrpcContext,
@@ -518,3 +520,53 @@ class TestSessionApprovalGatesPart1:
             expected = original.replace("debug:", "ansible.builtin.debug:") if retry_accept else original
             assert session.working_files[path].decode().removeprefix("---\n") == expected
             assert (tmp_path / path).read_bytes() == session.working_files[path]
+
+
+class TestEnrichViolationsFromGraph:
+    """Entry-scoped findings keep their own excerpt and source line."""
+
+    def _play_graph(self) -> tuple[ContentGraph, str]:
+        """Build a graph with one PLAY node carrying a baseline snapshot.
+
+        Returns:
+            Graph and the PLAY node ID.
+        """
+        graph = ContentGraph()
+        play = ContentNode(
+            identity=NodeIdentity(path="site.yml/plays[0]", node_type=NodeType.PLAY),
+            file_path="site.yml",
+            line_start=2,
+            line_end=6,
+            yaml_lines="- hosts: all\n  roles:\n    - zz_one\n    - zz_two\n",
+        )
+        graph.add_node(play)
+        play.record_state(0, "original")
+        return graph, play.node_id
+
+    def test_entry_excerpt_and_line_are_preserved(self) -> None:
+        """An entry-scoped finding keeps its excerpt instead of the play snapshot."""
+        from apme_engine.daemon.session_approval import _enrich_violations_from_graph
+
+        graph, node_id = self._play_graph()
+        violation: ViolationDict = {
+            "rule_id": "L038",
+            "path": node_id,
+            "line": 4,
+            "role": "zz_one",
+            "role_index": 0,
+            "original_yaml": "    - zz_one\n",
+        }
+        _enrich_violations_from_graph([violation], graph, fixed=False)
+        assert violation["original_yaml"] == "    - zz_one\n"
+        assert "node_line_start" not in violation
+        assert violation["node_type"] == "play"
+
+    def test_plain_finding_gets_play_snapshot(self) -> None:
+        """A finding without an entry excerpt falls back to the play snapshot."""
+        from apme_engine.daemon.session_approval import _enrich_violations_from_graph
+
+        graph, node_id = self._play_graph()
+        violation: ViolationDict = {"rule_id": "L999", "path": node_id, "line": 3}
+        _enrich_violations_from_graph([violation], graph, fixed=False)
+        assert violation["original_yaml"] == "- hosts: all\n  roles:\n    - zz_one\n    - zz_two\n"
+        assert violation["node_line_start"] == 2
