@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING
 from apme_engine.graph.types import RuleMetadata, YAMLDict
 
 if TYPE_CHECKING:
-    from apme_engine.graph.content_graph import ContentGraph
+    from apme_engine.graph.content_graph import ContentGraph, ContentNode
 
 
 def is_templated(value: str) -> bool:
@@ -126,6 +126,21 @@ class GraphRule(RuleMetadata):
             NotImplementedError: Subclasses must override.
         """
         raise NotImplementedError
+
+    def noqa_applies_to_node(self, node: ContentNode) -> bool:
+        """Return whether a node-level ``# noqa`` suppresses this rule.
+
+        Rules that emit per-entry diagnostics can return ``False`` so the
+        scanner keeps evaluating the node and suppression is applied to
+        each emitted entry instead.
+
+        Args:
+            node: Node about to be evaluated.
+
+        Returns:
+            ``True`` when a matching ``# noqa`` on the node skips the rule.
+        """
+        return True
 
     def reset_scan_state(self) -> None:
         """Clear per-scan mutable state before ``scan()`` or ``rescan_dirty()``."""

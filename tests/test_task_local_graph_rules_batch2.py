@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
-from apme_engine.engine.models import YAMLDict
+from apme_engine.engine.graph_builder import GraphBuilder
+from apme_engine.engine.model_loader import load_playbook, load_role
+from apme_engine.engine.models import ObjectList, YAMLDict
 from apme_engine.graph.content_graph import ContentGraph, ContentNode, EdgeType, NodeIdentity, NodeScope, NodeType
 from apme_engine.graph.rule_base import GraphRule
 from apme_engine.graph.rules.L037_unresolved_module_graph import UnresolvedModuleGraphRule
@@ -15,7 +19,10 @@ from apme_engine.graph.rules.L100_var_naming_keyword_graph import VarNamingKeywo
 from apme_engine.graph.rules.L101_var_naming_reserved_graph import VarNamingReservedGraphRule
 from apme_engine.graph.rules.L102_var_naming_read_only_graph import VarNamingReadOnlyGraphRule
 from apme_engine.graph.rules.M027_legacy_kv_merged_with_args_graph import LegacyKvMergedWithArgsGraphRule
-from apme_engine.graph.scanner import scan
+from apme_engine.graph.scanner import graph_report_to_violations, scan
+from apme_engine.graph.types import RuleScope
+from apme_engine.violation_identity import deduplicate_violations
+from tests.support.content_graph_helpers import _parse_role_defaults_graph
 
 
 def _make_task(
@@ -213,6 +220,266 @@ class TestL038UnresolvedRoleGraphRule:
         """
         g, tid = _make_task(module="ansible.builtin.debug")
         assert not rule.match(g, tid)
+
+    def test_play_unresolved_role_reported_at_source_line(self, rule: UnresolvedRoleGraphRule, tmp_path: Path) -> None:
+        """Unresolved play-level role is reported on its own line; known role stays clean.
+
+        Args:
+            rule: Rule instance under test.
+            tmp_path: Temporary project root.
+        """
+        playbook = (
+            "---\n"
+            "- name: Check role fixture\n"
+            "  hosts: apme_fixture_hosts\n"
+            "  gather_facts: false\n"
+            "  roles:\n"
+            "    - role: zz_apme_missing_role\n"
+            "    - role: known_fixture_role\n"
+        )
+        graph = _parse_role_defaults_graph(
+            tmp_path,
+            {
+                "known_fixture_role/meta/main.yml": "dependencies: []\n",
+                "known_fixture_role/tasks/main.yml": "- ansible.builtin.debug:\n    msg: ok\n",
+            },
+            playbook,
+        )
+        play = next(graph.nodes(NodeType.PLAY))
+        expected_ref = {
+            "name": "zz_apme_missing_role",
+            "line": 6,
+            "role_index": 0,
+            "yaml": "    - role: zz_apme_missing_role",
+        }
+        assert play.unresolved_role_refs == [expected_ref]
+        assert rule.rule_id == "L038"
+        assert rule.scope == RuleScope.ROLE
+        assert rule.match(graph, play.node_id)
+        result = rule.process(graph, play.node_id)
+        assert result is not None
+        assert result.verdict is True
+        assert result.detail is not None
+        assert result.detail["violations"] == [
+            {
+                "file": "site.yml",
+                "line": 6,
+                "role": "zz_apme_missing_role",
+                "role_index": 0,
+                "message": "Role 'zz_apme_missing_role' could not be resolved",
+                "original_yaml": "    - role: zz_apme_missing_role",
+            }
+        ]
+
+        restored = ContentGraph.from_dict(graph.to_dict(slim=True))
+        restored_play = restored.get_node(play.node_id)
+        assert restored_play is not None
+        assert restored_play.unresolved_role_refs == [expected_ref]
+
+    def test_play_external_role_resolves_after_build(self, rule: UnresolvedRoleGraphRule, tmp_path: Path) -> None:
+        """A role supplied only by external definitions is not reported missing.
+
+        Args:
+            rule: Rule instance under test.
+            tmp_path: Temporary project root.
+        """
+        role_dir = tmp_path / "roles" / "demo"
+        (role_dir / "tasks").mkdir(parents=True)
+        (role_dir / "tasks" / "main.yml").write_text("- ansible.builtin.debug:\n    msg: ok\n")
+        role = load_role(str(role_dir), basedir=str(tmp_path), use_ansible_doc=False)
+        playbook = load_playbook(path="site.yml", yaml_str="---\n- hosts: all\n  roles:\n    - demo\n")
+        graph = GraphBuilder(
+            {"definitions": {"playbooks": ObjectList(items=[playbook])}, "mappings": None},
+            {"definitions": {"roles": ObjectList(items=[role])}, "mappings": None},
+        ).build()
+        play = next(graph.nodes(NodeType.PLAY))
+        assert play.unresolved_role_refs == []
+        assert not rule.match(graph, play.node_id)
+
+    def test_play_entry_noqa_scoped_to_one_role(self, rule: UnresolvedRoleGraphRule, tmp_path: Path) -> None:
+        """A noqa on one roles entry does not hide its unresolved siblings.
+
+        Args:
+            rule: Rule instance under test.
+            tmp_path: Temporary project root.
+        """
+        graph = _parse_role_defaults_graph(
+            tmp_path,
+            {"known/tasks/main.yml": "- ansible.builtin.debug:\n    msg: ok\n"},
+            "---\n- hosts: all\n  roles:\n    - role: zz_one  # noqa: L038\n    - role: zz_two\n",
+        )
+        violations = graph_report_to_violations(scan(graph, [rule]))
+        reported = [v for v in violations if v["rule_id"] == "L038"]
+        assert [v["role"] for v in reported] == ["zz_two"]
+
+    def test_play_entry_noqa_after_tasks_section(self, rule: UnresolvedRoleGraphRule, tmp_path: Path) -> None:
+        """A roles entry after tasks still honors its inline noqa comment.
+
+        Args:
+            rule: Rule instance under test.
+            tmp_path: Temporary project root.
+        """
+        playbook = (
+            "---\n"
+            "- hosts: all\n"
+            "  tasks:\n"
+            "    - ansible.builtin.debug:\n"
+            "        msg: hi\n"
+            "  roles:\n"
+            "    - role: zz_one  # noqa: L038\n"
+            "    - role: zz_two\n"
+        )
+        graph = _parse_role_defaults_graph(
+            tmp_path,
+            {"known/tasks/main.yml": "- ansible.builtin.debug:\n    msg: ok\n"},
+            playbook,
+        )
+        violations = graph_report_to_violations(scan(graph, [rule]))
+        reported = [v for v in violations if v["rule_id"] == "L038"]
+        assert [v["role"] for v in reported] == ["zz_two"]
+        assert [v["line"] for v in reported] == [8]
+
+    def test_play_unindented_roles_keep_per_entry_spans(self, rule: UnresolvedRoleGraphRule, tmp_path: Path) -> None:
+        """Entries at the roles indent keep their own line and noqa scope.
+
+        Args:
+            rule: Rule instance under test.
+            tmp_path: Temporary project root.
+        """
+        playbook = "---\n- hosts: all\n  roles:\n  - role: zz_one\n  - role: zz_two  # noqa: L038\n  - role: zz_three\n"
+        graph = _parse_role_defaults_graph(
+            tmp_path,
+            {"known/tasks/main.yml": "- ansible.builtin.debug:\n    msg: ok\n"},
+            playbook,
+        )
+        play = next(graph.nodes(NodeType.PLAY))
+        assert [(ref["name"], ref["line"]) for ref in play.unresolved_role_refs] == [
+            ("zz_one", 4),
+            ("zz_two", 5),
+            ("zz_three", 6),
+        ]
+        violations = graph_report_to_violations(scan(graph, [rule]))
+        reported = [v for v in violations if v["rule_id"] == "L038"]
+        assert [(v["role"], v["line"]) for v in reported] == [("zz_one", 4), ("zz_three", 6)]
+
+    def test_play_leading_marker_roles_keep_per_entry_spans(
+        self, rule: UnresolvedRoleGraphRule, tmp_path: Path
+    ) -> None:
+        """A play starting with ``- roles:`` keeps per-entry lines and noqa.
+
+        Args:
+            rule: Rule instance under test.
+            tmp_path: Temporary project root.
+        """
+        playbook = "---\n- roles:\n    - role: zz_one\n    - role: zz_two  # noqa: L038\n  hosts: all\n"
+        graph = _parse_role_defaults_graph(
+            tmp_path,
+            {"known/tasks/main.yml": "- ansible.builtin.debug:\n    msg: ok\n"},
+            playbook,
+        )
+        play = next(graph.nodes(NodeType.PLAY))
+        assert [(ref["name"], ref["line"]) for ref in play.unresolved_role_refs] == [
+            ("zz_one", 3),
+            ("zz_two", 4),
+        ]
+        violations = graph_report_to_violations(scan(graph, [rule]))
+        reported = [v for v in violations if v["rule_id"] == "L038"]
+        assert [(v["role"], v["line"]) for v in reported] == [("zz_one", 3)]
+
+    def test_play_all_entries_suppressed_emits_no_finding(self, rule: UnresolvedRoleGraphRule, tmp_path: Path) -> None:
+        """A fully suppressed roles block emits no fallback play-level finding.
+
+        Args:
+            rule: Rule instance under test.
+            tmp_path: Temporary project root.
+        """
+        playbook = (
+            "---\n"
+            "- hosts: all\n"
+            "  tasks:\n"
+            "    - ansible.builtin.debug:\n"
+            "        msg: hi\n"
+            "  roles:\n"
+            "    - role: zz_one  # noqa: L038\n"
+        )
+        graph = _parse_role_defaults_graph(
+            tmp_path,
+            {"known/tasks/main.yml": "- ansible.builtin.debug:\n    msg: ok\n"},
+            playbook,
+        )
+        violations = graph_report_to_violations(scan(graph, [rule]))
+        assert [v for v in violations if v["rule_id"] == "L038"] == []
+
+    def test_plays_sharing_a_line_keep_distinct_findings(self, rule: UnresolvedRoleGraphRule, tmp_path: Path) -> None:
+        """Two plays on one line referencing the same role are not deduplicated.
+
+        Args:
+            rule: Rule instance under test.
+            tmp_path: Temporary project root.
+        """
+        graph = _parse_role_defaults_graph(
+            tmp_path,
+            {"known/tasks/main.yml": "- ansible.builtin.debug:\n    msg: ok\n"},
+            "---\n[{hosts: all, roles: [zz_missing]}, {hosts: all, roles: [zz_missing]}]\n",
+        )
+        violations = [v for v in graph_report_to_violations(scan(graph, [rule])) if v["rule_id"] == "L038"]
+        assert len(violations) == 2
+        assert len({v["path"] for v in violations}) == 2
+        assert len(deduplicate_violations(violations)) == 2
+
+    def test_play_flow_roles_reported_at_roles_line(self, rule: UnresolvedRoleGraphRule, tmp_path: Path) -> None:
+        """Flow-style roles are attributed to the roles declaration line.
+
+        Args:
+            rule: Rule instance under test.
+            tmp_path: Temporary project root.
+        """
+        graph = _parse_role_defaults_graph(
+            tmp_path,
+            {"known/tasks/main.yml": "- ansible.builtin.debug:\n    msg: ok\n"},
+            "---\n- name: Flow roles\n  hosts: all\n  gather_facts: false\n  roles: [zz_one, zz_two]\n",
+        )
+        play = next(graph.nodes(NodeType.PLAY))
+        assert [(ref["name"], ref["line"]) for ref in play.unresolved_role_refs] == [
+            ("zz_one", 5),
+            ("zz_two", 5),
+        ]
+
+    def test_play_unresolved_roles_keep_distinct_ledger_keys(
+        self, rule: UnresolvedRoleGraphRule, tmp_path: Path
+    ) -> None:
+        """Roles sharing a source line still get one ledger record each.
+
+        Args:
+            rule: Rule instance under test.
+            tmp_path: Temporary project root.
+        """
+        graph = _parse_role_defaults_graph(
+            tmp_path,
+            {"known/tasks/main.yml": "- ansible.builtin.debug:\n    msg: ok\n"},
+            "---\n- hosts: all\n  roles: [zz_a, zz_b]\n",
+        )
+        violations = graph_report_to_violations(scan(graph, [rule]))
+        play = next(graph.nodes(NodeType.PLAY))
+        graph.register_violations(violations, pass_number=1)
+        assert len(play.violation_ledger) == 2
+        assert all(key[1] == "L038" for key in play.violation_ledger)
+
+    def test_play_all_roles_resolved_no_match(self, rule: UnresolvedRoleGraphRule, tmp_path: Path) -> None:
+        """A play whose roles all resolve has no unresolved refs and does not match.
+
+        Args:
+            rule: Rule instance under test.
+            tmp_path: Temporary project root.
+        """
+        graph = _parse_role_defaults_graph(
+            tmp_path,
+            {"demo/tasks/main.yml": "- ansible.builtin.debug:\n    msg: ok\n"},
+            "- hosts: all\n  roles:\n    - demo\n",
+        )
+        play = next(graph.nodes(NodeType.PLAY))
+        assert play.unresolved_role_refs == []
+        assert not rule.match(graph, play.node_id)
 
 
 # ---------------------------------------------------------------------------
