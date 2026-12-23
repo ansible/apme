@@ -103,7 +103,7 @@ class _BoundedLoader(yaml.SafeLoader):
             raise _AssessmentLimitError("Static import assessment exceeds YAML limits")
         self.depth += 1
         try:
-            return cast(yaml.Node, super().compose_node(parent, cast(int, index)))
+            return super().compose_node(parent, cast(int, index))
         finally:
             self.depth -= 1
 

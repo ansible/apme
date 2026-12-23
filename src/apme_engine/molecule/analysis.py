@@ -230,7 +230,7 @@ class _BoundedLoader(yaml.SafeLoader):
             raise _MoleculeFileLimitError("Molecule YAML exceeds composition limits")
         self.depth += 1
         try:
-            return cast(yaml.Node, super().compose_node(parent, cast(int, index)))
+            return super().compose_node(parent, cast(int, index))
         finally:
             self.depth -= 1
 
