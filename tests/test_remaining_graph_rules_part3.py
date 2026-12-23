@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from apme_engine.engine.graph_builder import GraphBuilder
+from apme_engine.engine.graph_builder import GraphBuilder, _find_play_key_line, _find_play_lines
 from apme_engine.engine.models import YAMLDict
 from apme_engine.graph.content_graph import (
     ContentGraph,
@@ -28,7 +28,8 @@ from apme_engine.graph.rules.L095_schema_validation_graph import SchemaValidatio
 from apme_engine.graph.rules.L103_galaxy_changelog_graph import GalaxyChangelogGraphRule
 from apme_engine.graph.rules.L105_galaxy_repository_graph import GalaxyRepositoryGraphRule
 from apme_engine.graph.rules.R401_list_all_inbound_src_graph import ListAllInboundSrcGraphRule
-from apme_engine.graph.scanner import scan
+from apme_engine.graph.scanner import graph_report_to_violations, scan
+from apme_engine.violation_identity import deduplicate_violations
 
 
 def _make_task(
@@ -117,6 +118,7 @@ def _make_collection(
 def _make_play(
     *,
     options: YAMLDict | None = None,
+    schema_errors: list[YAMLDict] | None = None,
     file_path: str = "site.yml",
     line_start: int = 1,
 ) -> tuple[ContentGraph, str]:
@@ -124,6 +126,7 @@ def _make_play(
 
     Args:
         options: Play options dict.
+        schema_errors: Structural loading errors preserved on the play.
         file_path: Source file path.
         line_start: Starting line number.
 
@@ -141,6 +144,7 @@ def _make_play(
         file_path=file_path,
         line_start=line_start,
         options=dict(options or {}),
+        schema_errors=list(schema_errors or []),
         scope=NodeScope.OWNED,
     )
     g.add_node(pb)
@@ -170,6 +174,23 @@ def _build_graph_from_collection(col_root: Path) -> ContentGraph:
     }
     builder = GraphBuilder(defs, {})
     return builder.build()
+
+
+def _build_graph_from_playbook(playbook_yaml: str) -> ContentGraph:
+    """Load playbook YAML via model_loader and build a ContentGraph.
+
+    Args:
+        playbook_yaml: Raw playbook YAML text.
+
+    Returns:
+        ContentGraph built from the loaded playbook.
+    """
+    from apme_engine.engine.model_loader import load_playbook
+    from apme_engine.engine.models import ObjectList
+
+    pb = load_playbook(path="playbook.yml", yaml_str=playbook_yaml)
+    definitions: dict[str, object] = {"playbooks": ObjectList(items=[pb])}
+    return GraphBuilder({"definitions": definitions, "mappings": None}, {}).build()
 
 
 def _make_source_collection(tmp_path: Path, *, with_license: bool = True, with_changelog: bool = True) -> Path:
@@ -297,6 +318,149 @@ class TestSchemaValidationGraphRule:
         assert isinstance(unknown, list)
         assert "bogus_key" in unknown
 
+    def test_match_play_with_schema_errors(self, rule: SchemaValidationGraphRule) -> None:
+        """Match PLAY nodes carrying preserved schema errors even without options.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        g0, nid0 = _make_play(options={}, schema_errors=[])
+        assert not rule.match(g0, nid0)
+
+        g1, nid1 = _make_play(
+            options={},
+            schema_errors=[{"section": "tasks", "message": "tasks must be a sequence, got mapping", "line": 4}],
+        )
+        assert rule.match(g1, nid1)
+
+    def test_play_pass_no_schema_errors(self, rule: SchemaValidationGraphRule) -> None:
+        """Valid play structure with no schema errors → pass.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        g, nid = _make_play(options={"hosts": "all"})
+        result = rule.process(g, nid)
+        assert result is not None
+        assert result.verdict is False
+
+    def test_play_violation_schema_error(self, rule: SchemaValidationGraphRule) -> None:
+        """Structural task-section error → violation at the section line.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        g, nid = _make_play(
+            options={"hosts": "all"},
+            schema_errors=[{"section": "tasks", "message": "tasks must be a sequence, got mapping", "line": 4}],
+            line_start=2,
+        )
+        result = rule.process(g, nid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.detail is not None
+        violations = result.detail["violations"]
+        assert isinstance(violations, list)
+        assert len(violations) == 1
+        assert isinstance(violations[0], dict)
+        assert violations[0]["message"] == "tasks must be a sequence, got mapping"
+        assert violations[0]["file"] == "site.yml"
+        assert violations[0]["line"] == 4
+        assert violations[0]["section"] == "tasks"
+
+    def test_play_violation_schema_error_without_line_uses_play_line(
+        self,
+        rule: SchemaValidationGraphRule,
+    ) -> None:
+        """Schema error without a source line falls back to the play's start line.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        g, nid = _make_play(
+            options={},
+            schema_errors=[{"section": "handlers", "message": "handlers must be a sequence, got string"}],
+            line_start=7,
+        )
+        result = rule.process(g, nid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.detail is not None
+        violations = result.detail["violations"]
+        assert isinstance(violations, list)
+        assert isinstance(violations[0], dict)
+        assert violations[0]["line"] == 7
+
+    def test_play_violation_schema_and_unknown_key(self, rule: SchemaValidationGraphRule) -> None:
+        """Schema errors and unknown keys are reported together.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        g, nid = _make_play(
+            options={"hosts": "all", "bogus_key": True},
+            schema_errors=[{"section": "tasks", "message": "tasks must be a sequence, got mapping", "line": 4}],
+            line_start=2,
+        )
+        result = rule.process(g, nid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.detail is not None
+        assert result.detail["unknown_keys"] == ["bogus_key"]
+        violations = result.detail["violations"]
+        assert isinstance(violations, list)
+        assert len(violations) == 2
+        assert isinstance(violations[0], dict)
+        assert isinstance(violations[1], dict)
+        assert violations[0]["section"] == "tasks"
+        assert violations[1]["line"] == 2
+
+    def test_play_schema_error_flattens_with_play_scope(self, rule: SchemaValidationGraphRule) -> None:
+        """Structural play findings flatten with play scope, not task scope.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        g, nid = _make_play(
+            options={"hosts": "all"},
+            schema_errors=[{"section": "tasks", "message": "tasks must be a sequence, got mapping", "line": 4}],
+            line_start=2,
+        )
+        report = scan(g, [rule])
+        violations = graph_report_to_violations(report)
+        assert len(violations) == 1
+        assert violations[0]["scope"] == "play"
+
+    def test_unknown_play_key_flattens_with_play_scope(self, rule: SchemaValidationGraphRule) -> None:
+        """An unknown play keyword keeps play scope instead of the task default.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        g, _nid = _make_play(options={"hosts": "all", "bogus_key": True})
+        report = scan(g, [rule])
+        violations = graph_report_to_violations(report)
+        assert len(violations) == 1
+        assert violations[0]["scope"] == "play"
+
+    def test_same_line_play_findings_survive_dedup_and_ledger(self, rule: SchemaValidationGraphRule) -> None:
+        """A schema error and an unknown key on one line keep distinct identities.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        g, _nid = _make_play(
+            options={"hosts": "all", "bogus_key": True},
+            schema_errors=[{"section": "tasks", "message": "tasks must be a sequence, got mapping", "line": 2}],
+            line_start=2,
+        )
+        report = scan(g, [rule])
+        violations = graph_report_to_violations(report)
+        assert len(violations) == 2
+        assert len(deduplicate_violations(violations)) == 2
+        g.register_violations(violations, pass_number=0)
+        assert len(g.query_violations(status="open")) == 2
+
     def test_collection_pass_all_required(self, rule: SchemaValidationGraphRule) -> None:
         """galaxy.yml with all required keys → pass.
 
@@ -341,6 +505,226 @@ class TestSchemaValidationGraphRule:
         result = rule.process(g, nid)
         assert result is not None
         assert result.verdict is False
+
+
+_INVALID_TASK_SECTION_PLAYBOOK = """\
+---
+- name: Supply an invalid task sequence
+  hosts: apme_fixture_hosts
+  tasks:
+    ansible.builtin.debug:
+      msg: fixture
+
+- name: Named clean fixture play
+  hosts: apme_fixture_hosts
+  gather_facts: false
+  tasks:
+    - name: Show fixture label
+      ansible.builtin.debug:
+        msg: fixture
+        verbosity: 1
+"""
+
+_CLEAN_PLAYBOOK = """\
+---
+- name: Named clean fixture play
+  hosts: apme_fixture_hosts
+  gather_facts: false
+  tasks:
+    - name: Show fixture label
+      ansible.builtin.debug:
+        msg: fixture
+        verbosity: 1
+"""
+
+
+class TestL095PlaybookSchemaIntegration:
+    """End-to-end L095 coverage for malformed play task sections."""
+
+    def test_invalid_task_section_preserved_and_reported(self) -> None:
+        """A mapping task section is preserved by the loader and reported at its line."""
+        graph = _build_graph_from_playbook(_INVALID_TASK_SECTION_PLAYBOOK)
+        play_nodes = sorted(graph.nodes(NodeType.PLAY), key=lambda node: node.line_start)
+        assert len(play_nodes) == 2
+        assert play_nodes[0].schema_errors == [
+            {"section": "tasks", "message": "tasks must be a sequence, got mapping", "line": 4},
+        ]
+        assert play_nodes[1].schema_errors == []
+
+        report = scan(graph, [SchemaValidationGraphRule()])
+        results = [rr for nr in report.node_results for rr in nr.rule_results if rr.verdict]
+        assert len(results) == 1
+        detail = results[0].detail
+        assert detail is not None
+        violations = detail["violations"]
+        assert isinstance(violations, list)
+        assert len(violations) == 1
+        assert isinstance(violations[0], dict)
+        assert violations[0]["message"] == "tasks must be a sequence, got mapping"
+        assert violations[0]["file"] == "playbook.yml"
+        assert violations[0]["line"] == 4
+
+    def test_clean_playbook_not_reported(self) -> None:
+        """The clean control play produces no L095 finding."""
+        graph = _build_graph_from_playbook(_CLEAN_PLAYBOOK)
+        report = scan(graph, [SchemaValidationGraphRule()])
+        results = [rr for nr in report.node_results for rr in nr.rule_results if rr.verdict]
+        assert results == []
+
+    def test_skipped_earlier_play_keeps_later_line_attribution(self) -> None:
+        """A skipped malformed play does not shift the next play's section line."""
+        playbook = (
+            "---\n"
+            "- not_a_play: true\n"
+            "- name: Real play\n"
+            "  hosts: localhost\n"
+            "  tasks:\n"
+            "    ansible.builtin.debug:\n"
+            "      msg: fixture\n"
+        )
+        graph = _build_graph_from_playbook(playbook)
+        play_nodes = list(graph.nodes(NodeType.PLAY))
+        assert len(play_nodes) == 1
+        assert play_nodes[0].schema_errors == [
+            {"section": "tasks", "message": "tasks must be a sequence, got mapping", "line": 5},
+        ]
+
+    def test_indented_root_playbook_reports_section_line(self) -> None:
+        """An indented root play sequence still yields the section's line."""
+        playbook = (
+            "---\n"
+            "  - name: Indented play\n"
+            "    hosts: localhost\n"
+            "    tasks:\n"
+            "      ansible.builtin.debug:\n"
+            "        msg: fixture\n"
+        )
+        graph = _build_graph_from_playbook(playbook)
+        play_nodes = list(graph.nodes(NodeType.PLAY))
+        assert len(play_nodes) == 1
+        assert play_nodes[0].schema_errors == [
+            {"section": "tasks", "message": "tasks must be a sequence, got mapping", "line": 4},
+        ]
+
+    def test_quoted_task_key_reports_section_line(self) -> None:
+        """A quoted task-section key is located instead of falling back to play start."""
+        playbook = (
+            '---\n- name: Quoted key\n  hosts: localhost\n  "tasks":\n    ansible.builtin.debug:\n      msg: fixture\n'
+        )
+        graph = _build_graph_from_playbook(playbook)
+        play_nodes = list(graph.nodes(NodeType.PLAY))
+        assert len(play_nodes) == 1
+        assert play_nodes[0].schema_errors == [
+            {"section": "tasks", "message": "tasks must be a sequence, got mapping", "line": 4},
+        ]
+
+    def test_wide_play_dash_reports_section_line(self) -> None:
+        """Extra spaces after the play dash do not point the finding at the play start."""
+        playbook = (
+            "---\n"
+            "-   name: Wide dash\n"
+            "    hosts: localhost\n"
+            "    tasks:\n"
+            "      ansible.builtin.debug:\n"
+            "        msg: fixture\n"
+        )
+        graph = _build_graph_from_playbook(playbook)
+        play_nodes = list(graph.nodes(NodeType.PLAY))
+        assert len(play_nodes) == 1
+        assert play_nodes[0].schema_errors == [
+            {"section": "tasks", "message": "tasks must be a sequence, got mapping", "line": 4},
+        ]
+
+    def test_apply_yaml_clears_corrected_schema_error(self) -> None:
+        """Correcting a malformed section through apply_yaml removes the stale error."""
+        graph = _build_graph_from_playbook(_INVALID_TASK_SECTION_PLAYBOOK)
+        play = next(node for node in graph.nodes(NodeType.PLAY) if node.schema_errors)
+        fixed = "- name: Supply an invalid task sequence\n  hosts: apme_fixture_hosts\n  tasks: []\n"
+        assert graph.apply_yaml(play.node_id, fixed)
+        assert play.schema_errors == []
+        report = scan(graph, [SchemaValidationGraphRule()])
+        results = [rr for nr in report.node_results for rr in nr.rule_results if rr.verdict]
+        assert results == []
+
+    def test_apply_yaml_clears_removed_schema_section(self) -> None:
+        """Removing a malformed section from a full-play edit clears its error."""
+        graph = _build_graph_from_playbook(_INVALID_TASK_SECTION_PLAYBOOK)
+        play = next(node for node in graph.nodes(NodeType.PLAY) if node.schema_errors)
+        removed = "- name: Supply an invalid task sequence\n  hosts: apme_fixture_hosts\n"
+        assert graph.apply_yaml(play.node_id, removed)
+        assert play.schema_errors == []
+
+    def test_apply_yaml_keeps_error_when_section_stays_malformed(self) -> None:
+        """A full-play edit to another field does not hide a still-malformed section."""
+        graph = _build_graph_from_playbook(_INVALID_TASK_SECTION_PLAYBOOK)
+        play = next(node for node in graph.nodes(NodeType.PLAY) if node.schema_errors)
+        still_bad = (
+            "- name: Renamed invalid task sequence\n"
+            "  hosts: apme_fixture_hosts\n"
+            "  tasks:\n"
+            "    ansible.builtin.debug:\n"
+            "      msg: fixture\n"
+        )
+        assert graph.apply_yaml(play.node_id, still_bad)
+        assert play.schema_errors == [
+            {"section": "tasks", "message": "tasks must be a sequence, got mapping", "line": 4},
+        ]
+        report = scan(graph, [SchemaValidationGraphRule()])
+        results = [rr for nr in report.node_results for rr in nr.rule_results if rr.verdict]
+        assert len(results) == 1
+
+    def test_header_edit_preserves_section_error_outside_fragment(self) -> None:
+        """A header-only edit cannot clear a section it never contained."""
+        graph, nid = _make_play(
+            options={"hosts": "all"},
+            schema_errors=[{"section": "tasks", "message": "tasks must be a sequence, got mapping"}],
+        )
+        play = graph.get_node(nid)
+        assert play is not None
+        play.yaml_lines = "- name: Header only\n  hosts: all\n"
+        assert play.update_from_yaml("- name: Header only\n  hosts: localhost\n  become: true\n")
+        assert play.schema_errors == [{"section": "tasks", "message": "tasks must be a sequence, got mapping"}]
+
+    def test_external_alias_placeholder_is_not_a_shape_error(self) -> None:
+        """A sanitized external alias keeps its resolved shape instead of erroring."""
+        graph, nid = _make_play(options={"hosts": "all"})
+        play = graph.get_node(nid)
+        assert play is not None
+        original = "- name: Alias play\n  hosts: all\n  tasks: *common\n"
+        play.yaml_lines = original
+        assert play.update_from_yaml("- name: Alias play\n  hosts: localhost\n  tasks: *common\n")
+        assert play.schema_errors == []
+
+
+class TestPlayLineHelpers:
+    """Source-line helpers used by L095 schema diagnostics."""
+
+    def test_find_play_lines_ignores_nested_sequences(self) -> None:
+        """Nested task list items are not mistaken for plays."""
+        content = "---\n- name: one\n  tasks:\n    - name: nested\n- name: two\n"
+        assert _find_play_lines(content, 0) == (2, 4)
+        assert _find_play_lines(content, 1) == (5, 5)
+
+    def test_find_play_lines_handles_indented_root_sequence(self) -> None:
+        """A root play sequence indented as a whole is still located."""
+        content = "---\n  - name: one\n    hosts: localhost\n  - name: two\n    hosts: localhost\n"
+        assert _find_play_lines(content, 0) == (2, 3)
+        assert _find_play_lines(content, 1) == (4, 5)
+
+    def test_find_play_lines_out_of_range(self) -> None:
+        """An unknown play index returns the documented sentinel."""
+        assert _find_play_lines("- name: one\n", 1) == (0, 0)
+
+    def test_find_play_key_line_matches_quoted_keys(self) -> None:
+        """Single- and double-quoted section keys are located."""
+        content = "- name: play\n  hosts: localhost\n  'tasks':\n    debug: {}\n"
+        assert _find_play_key_line(content, 1, 4, "tasks") == 3
+        assert _find_play_key_line(content.replace("'tasks'", '"tasks"'), 1, 4, "tasks") == 3
+
+    def test_find_play_key_line_keeps_key_column_after_wide_dash(self) -> None:
+        """Extra spaces after the play dash do not hide sibling section keys."""
+        content = "---\n-   hosts: localhost\n    gather_facts: false\n    tasks:\n      debug: {}\n"
+        assert _find_play_key_line(content, 2, 5, "tasks") == 4
 
 
 class TestPhase2JKScanner:

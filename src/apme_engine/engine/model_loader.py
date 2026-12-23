@@ -24,6 +24,7 @@ from apme_engine.graph.argument_specs import (
     get_argument_specs_from_metadata,
 )
 from apme_engine.graph.module_options import local_action_options, parse_file_module_options
+from apme_engine.graph.yaml_utils import yaml_shape_name
 
 from . import logger
 from .awx_utils import could_be_playbook, search_playbooks
@@ -634,7 +635,17 @@ def load_play(
         """
         nonlocal task_count
         value = data_block[section]
+        if value is None:
+            return
         if not isinstance(value, list):
+            # Preserve the invalid shape for schema diagnostics (L095) instead
+            # of silently dropping the section from the play model.
+            pbObj.schema_errors.append(
+                {
+                    "section": section,
+                    "message": f"{section} must be a sequence, got {yaml_shape_name(value)}",
+                }
+            )
             return
         jsonpath_prefix = f".plays.{index}.{section}"
         task_dict_list = [x for x in value if isinstance(x, dict)]

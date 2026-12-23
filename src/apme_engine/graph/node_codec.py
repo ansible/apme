@@ -40,6 +40,7 @@ _CONTENT_NODE_SIMPLE_FIELDS: tuple[str, ...] = (
     "module_options",
     "resolved_module_options",
     "options",
+    "schema_errors",
     "variables",
     "become",
     "when_expr",

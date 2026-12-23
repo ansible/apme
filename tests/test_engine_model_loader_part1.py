@@ -229,6 +229,36 @@ class TestLoadPlaybook:
         pb = load_playbook(yaml_str=yaml_str)
         assert len(pb.plays) == 2
 
+    def test_invalid_task_section_preserved(self) -> None:
+        """Non-list task sections are preserved as schema errors, not dropped."""
+        yaml_str = (
+            "---\n"
+            "- name: Invalid tasks\n"
+            "  hosts: localhost\n"
+            "  tasks:\n"
+            "    ansible.builtin.debug:\n"
+            "      msg: not a list\n"
+            "\n"
+            "- name: Valid play\n"
+            "  hosts: localhost\n"
+            "  tasks:\n"
+            "    - name: Task 1\n"
+            "      ansible.builtin.debug:\n"
+            "        msg: ok\n"
+        )
+        pb = load_playbook(yaml_str=yaml_str)
+        assert len(pb.plays) == 2
+        invalid = pb.plays[0]
+        assert isinstance(invalid, Play)
+        assert invalid.tasks == []
+        assert invalid.schema_errors == [
+            {"section": "tasks", "message": "tasks must be a sequence, got mapping"},
+        ]
+        valid = pb.plays[1]
+        assert isinstance(valid, Play)
+        assert valid.schema_errors == []
+        assert len(valid.tasks) == 1
+
     def test_empty_yaml(self) -> None:
         """Empty YAML returns playbook with no plays."""
         pb = load_playbook(yaml_str="---\n")

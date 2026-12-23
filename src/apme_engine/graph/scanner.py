@@ -833,6 +833,8 @@ def graph_report_to_violations(
                         line_val = nested_line
                     elif isinstance(nested_line, list):
                         line_val = [int(x) for x in nested_line if isinstance(x, int | float)]
+                    nested_scope = nested.get("scope")
+                    fallback_scope = str(detail.get("scope", "")) or (rule.scope if rule else "task")
                     expanded_violation: ViolationDict = {
                         "rule_id": rid,
                         "severity": severity_to_label(get_severity(rid)),
@@ -841,7 +843,7 @@ def graph_report_to_violations(
                         "line": line_val,
                         "path": rr.node_id,
                         "source": "native",
-                        "scope": str(detail.get("scope", "")) or (rule.scope if rule else "task"),
+                        "scope": str(nested_scope) if nested_scope else fallback_scope,
                     }
                     if nested_text:
                         expanded_violation["original_yaml"] = nested_text

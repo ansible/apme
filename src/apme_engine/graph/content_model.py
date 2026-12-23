@@ -12,11 +12,14 @@ from typing import TYPE_CHECKING, ClassVar, cast
 import networkx as nx  # type: ignore[import-untyped]
 
 from apme_engine.graph.types import ViolationDict, YAMLDict, YAMLValue
+from apme_engine.graph.yaml_utils import yaml_shape_name
 from apme_engine.rule_ids import normalize_rule_id
 from apme_engine.violation_identity import diagnostic_discriminator
 
 if TYPE_CHECKING:
     from ruamel.yaml.comments import CommentedMap as _CommentedMap
+
+_PLAY_TASK_SECTIONS: tuple[str, ...] = ("pre_tasks", "tasks", "post_tasks", "handlers")
 
 
 class GraphState:
@@ -669,6 +672,7 @@ class ContentNode:
         module_options: Raw module arguments from YAML.
         resolved_module_options: Normalized module arguments when known.
         options: Task/play options (when, tags, etc.).
+        schema_errors: Structural loading errors preserved for schema rules.
         variables: Inline vars dict for this scope.
         become: Become settings at this scope.
         when_expr: When condition string or list.
@@ -727,6 +731,7 @@ class ContentNode:
     module_options: YAMLDict = field(default_factory=dict)
     resolved_module_options: YAMLDict = field(default_factory=dict)
     options: YAMLDict = field(default_factory=dict)
+    schema_errors: list[YAMLDict] = field(default_factory=list)
     variables: YAMLDict = field(default_factory=dict)
 
     # Ansible-specific attributes
@@ -865,6 +870,81 @@ class ContentNode:
         self.state = ns
         return ns
 
+    def _refresh_play_schema_errors(self, parsed: Mapping[str, object], previous_yaml: str) -> None:
+        """Drop or regenerate play structure errors after an accepted YAML edit.
+
+        Loader-generated ``schema_errors`` describe the play's original YAML.
+        Once an edit replaces a malformed task section with a sequence (or
+        removes it), keeping the old diagnostic would make L095 report a play
+        that is already fixed. A section that is still malformed keeps exactly
+        one diagnostic refreshed to its current shape so unrelated edits do not
+        hide it. A section absent from the edited fragment keeps its existing
+        error unless the same fragment contained it before the edit: fragments
+        that cover only the play header cannot say anything about a section
+        they never included, while a full-play replacement that drops a section
+        means the section no longer exists.
+
+        Args:
+            parsed: Top-level mapping parsed from the node's new YAML text.
+            previous_yaml: YAML text of the node before this edit.
+        """
+        if self.node_type is not NodeType.PLAY:
+            return
+        # Local imports: yaml_sanitize imports this module at load time.
+        from apme_engine.graph.yaml_sanitize import (  # noqa: PLC0415
+            _EXTERNAL_ALIAS_PLACEHOLDER,
+            _parse_yaml_for_update,
+        )
+
+        previous_parsed = _parse_yaml_for_update(previous_yaml) if previous_yaml and self.schema_errors else None
+        refreshed: list[YAMLDict] = []
+        seen: set[str] = set()
+        for error in self.schema_errors:
+            section = error.get("section")
+            if isinstance(section, str) and section in parsed:
+                value = parsed[section]
+                if value == _EXTERNAL_ALIAS_PLACEHOLDER:
+                    # The alias was sanitized to a placeholder; its real shape
+                    # is unknown, so keep the existing diagnostic.
+                    refreshed.append(error)
+                    continue
+                if value is None or isinstance(value, list):
+                    continue
+                # Still malformed after the edit: keep exactly one diagnostic,
+                # refreshed to the fragment's current shape (and any source
+                # line already attached to it) instead of dropping it.
+                if section not in seen:
+                    refreshed.append(
+                        {
+                            **error,
+                            "section": section,
+                            "message": f"{section} must be a sequence, got {yaml_shape_name(value)}",
+                        }
+                    )
+                    seen.add(section)
+                continue
+            elif (
+                isinstance(section, str)
+                and isinstance(previous_parsed, Mapping)
+                and section in previous_parsed
+                and previous_parsed[section] != _EXTERNAL_ALIAS_PLACEHOLDER
+            ):
+                # The edited fragment used to contain this section, so its
+                # absence now means the edit removed it.
+                continue
+            refreshed.append(error)
+        for section in _PLAY_TASK_SECTIONS:
+            value = parsed.get(section)
+            if value is None or value == _EXTERNAL_ALIAS_PLACEHOLDER or isinstance(value, list) or section in seen:
+                continue
+            refreshed.append(
+                {
+                    "section": section,
+                    "message": f"{section} must be a sequence, got {yaml_shape_name(value)}",
+                }
+            )
+        self.schema_errors = refreshed
+
     def update_from_yaml(self, yaml_text: str) -> bool:
         """Rebuild typed fields from modified YAML text.
 
@@ -872,9 +952,11 @@ class ContentNode:
         back to text.  Updates ``yaml_lines`` and re-extracts all
         content fields that graph rules evaluate.
 
-        Only applicable to TASK, HANDLER, and BLOCK nodes.  Play/role/
+        Primarily for TASK, HANDLER, and BLOCK nodes.  Play/role/
         playbook nodes have additional fields that are not extractable
-        from a single YAML mapping.
+        from a single YAML mapping; for PLAY nodes the preserved
+        structural ``schema_errors`` are refreshed when their sections
+        appear in the edited fragment.
 
         Fragments that reference anchors defined outside the fragment
         cannot be parsed standalone. For those, fall back to parsing a
@@ -912,6 +994,7 @@ class ContentNode:
         parsed = _parse_yaml_for_update(yaml_text)
         if parsed is not None:
             _apply_parsed_fields(self, parsed)
+            self._refresh_play_schema_errors(parsed, previous_yaml)
             return True
 
         sanitized = _sanitize_external_aliases(yaml_text)
@@ -978,6 +1061,7 @@ class ContentNode:
         ):
             self.yaml_lines = previous_yaml
             return False
+        self._refresh_play_schema_errors(parsed, previous_yaml)
         return True
 
 
