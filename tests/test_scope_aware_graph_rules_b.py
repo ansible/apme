@@ -11,6 +11,7 @@ from typing import cast
 import pytest
 
 from apme_engine.engine.models import YAMLDict
+from apme_engine.engine.scan_state import SingleScan
 from apme_engine.graph.content_graph import (
     ContentGraph,
     ContentNode,
@@ -26,6 +27,7 @@ from apme_engine.graph.rules.L034_unused_override_graph import UnusedOverrideGra
 from apme_engine.graph.rules.L093_set_fact_override_graph import SetFactOverrideGraphRule
 from apme_engine.graph.rules.M005_data_tagging_graph import DataTaggingGraphRule
 from apme_engine.graph.scanner import scan
+from tests.rule_doc_harness import run_scan_playbook_yaml
 
 
 def _build_playbook_play_task(
@@ -87,6 +89,121 @@ def _build_playbook_play_task(
     g.add_edge(pb.node_id, play.node_id, EdgeType.CONTAINS)
     g.add_edge(play.node_id, task.node_id, EdgeType.CONTAINS)
     return g, play.node_id, task.node_id
+
+
+def _build_set_fact_sequence(
+    fact_sets: list[YAMLDict],
+) -> tuple[ContentGraph, list[str]]:
+    """Build a playbook -> play -> ordered set_fact tasks graph.
+
+    Args:
+        fact_sets: One ``set_fact`` mapping per task, in execution order.
+
+    Returns:
+        Tuple of (graph, task node IDs in execution order).
+    """
+    g = ContentGraph()
+    pb = ContentNode(
+        identity=NodeIdentity(path="site.yml", node_type=NodeType.PLAYBOOK),
+        file_path="site.yml",
+        scope=NodeScope.OWNED,
+    )
+    play = ContentNode(
+        identity=NodeIdentity(path="site.yml/plays[0]", node_type=NodeType.PLAY),
+        file_path="site.yml",
+        line_start=1,
+        scope=NodeScope.OWNED,
+    )
+    g.add_node(pb)
+    g.add_node(play)
+    g.add_edge(pb.node_id, play.node_id, EdgeType.CONTAINS, position=0)
+    task_ids: list[str] = []
+    for index, facts in enumerate(fact_sets):
+        task = ContentNode(
+            identity=NodeIdentity(path=f"site.yml/plays[0]/tasks[{index}]", node_type=NodeType.TASK),
+            file_path="site.yml",
+            line_start=10 + index * 3,
+            module="ansible.builtin.set_fact",
+            module_options=dict(facts),
+            set_facts=dict(facts),
+            scope=NodeScope.OWNED,
+        )
+        g.add_node(task)
+        g.add_edge(play.node_id, task.node_id, EdgeType.CONTAINS, position=index)
+        task_ids.append(task.node_id)
+    return g, task_ids
+
+
+def _build_repeated_include_sequence() -> tuple[ContentGraph, list[str], str]:
+    """Build ``include A; set y; set y; include B`` where A and B share a file.
+
+    Returns:
+        Tuple of (graph, the two ``set_fact`` node IDs in order, shared node ID).
+    """
+    g = ContentGraph()
+    pb = ContentNode(
+        identity=NodeIdentity(path="site.yml", node_type=NodeType.PLAYBOOK),
+        file_path="site.yml",
+        scope=NodeScope.OWNED,
+    )
+    play = ContentNode(
+        identity=NodeIdentity(path="site.yml/plays[0]", node_type=NodeType.PLAY),
+        file_path="site.yml",
+        line_start=1,
+        scope=NodeScope.OWNED,
+    )
+    include_a = ContentNode(
+        identity=NodeIdentity(path="site.yml/plays[0]/tasks[0]", node_type=NodeType.TASK),
+        file_path="site.yml",
+        line_start=3,
+        module="ansible.builtin.include_tasks",
+        scope=NodeScope.OWNED,
+    )
+    first = ContentNode(
+        identity=NodeIdentity(path="site.yml/plays[0]/tasks[1]", node_type=NodeType.TASK),
+        file_path="site.yml",
+        line_start=5,
+        module="ansible.builtin.set_fact",
+        module_options={"fixture_color": "blue"},
+        set_facts={"fixture_color": "blue"},
+        scope=NodeScope.OWNED,
+    )
+    second = ContentNode(
+        identity=NodeIdentity(path="site.yml/plays[0]/tasks[2]", node_type=NodeType.TASK),
+        file_path="site.yml",
+        line_start=8,
+        module="ansible.builtin.set_fact",
+        module_options={"fixture_color": "green"},
+        set_facts={"fixture_color": "green"},
+        scope=NodeScope.OWNED,
+    )
+    include_b = ContentNode(
+        identity=NodeIdentity(path="site.yml/plays[0]/tasks[3]", node_type=NodeType.TASK),
+        file_path="site.yml",
+        line_start=11,
+        module="ansible.builtin.include_tasks",
+        scope=NodeScope.OWNED,
+    )
+    shared = ContentNode(
+        identity=NodeIdentity(path="shared.yml/tasks[0]", node_type=NodeType.TASK),
+        file_path="shared.yml",
+        line_start=3,
+        module="ansible.builtin.set_fact",
+        module_options={"shared_name": "value"},
+        set_facts={"shared_name": "value"},
+        scope=NodeScope.OWNED,
+    )
+
+    g.add_node(pb)
+    g.add_node(play)
+    g.add_edge(pb.node_id, play.node_id, EdgeType.CONTAINS, position=0)
+    for position, node in enumerate((include_a, first, second, include_b)):
+        g.add_node(node)
+        g.add_edge(play.node_id, node.node_id, EdgeType.CONTAINS, position=position)
+    g.add_node(shared)
+    g.add_edge(include_a.node_id, shared.node_id, EdgeType.INCLUDE)
+    g.add_edge(include_b.node_id, shared.node_id, EdgeType.INCLUDE)
+    return g, [first.node_id, second.node_id], shared.node_id
 
 
 # ---------------------------------------------------------------------------
@@ -180,6 +297,127 @@ class TestL032GraphRule:
         result = rule.process(g, task_id)
         assert result is not None
         assert result.verdict is True
+
+    def test_first_definition_is_clean(self, rule: ChangedDataDependenceGraphRule) -> None:
+        """The first assignment of a variable is not a redefinition.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        g, task_ids = _build_set_fact_sequence([{"fixture_color": "blue"}])
+        result = rule.process(g, task_ids[0])
+        assert result is not None
+        assert result.verdict is False
+
+    def test_sequential_redefinition_is_violation(self, rule: ChangedDataDependenceGraphRule) -> None:
+        """Assigning the same variable again without reading it is a hit.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        g, task_ids = _build_set_fact_sequence([{"fixture_color": "blue"}, {"fixture_color": "green"}])
+        report = scan(g, [rule])
+        hits = [
+            result
+            for node_result in report.node_results
+            for result in node_result.rule_results
+            if result.verdict is True
+        ]
+        assert len(hits) == 1
+        hit = hits[0]
+        assert hit.rule is not None
+        assert hit.rule.rule_id == "L032"
+        assert hit.file == ("site.yml", 13)
+        assert hit.detail is not None
+        variables = cast(list[YAMLDict], hit.detail["variables"])
+        assert variables == [{"name": "fixture_color", "also_defined_at": task_ids[0], "source": "runtime"}]
+
+    def test_distinct_variable_is_clean(self, rule: ChangedDataDependenceGraphRule) -> None:
+        """A different variable name does not redefine the first one.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        g, task_ids = _build_set_fact_sequence([{"fixture_color": "blue"}, {"fixture_size": 2}])
+        result = rule.process(g, task_ids[1])
+        assert result is not None
+        assert result.verdict is False
+
+    def test_later_definition_does_not_flag_earlier_task(self, rule: ChangedDataDependenceGraphRule) -> None:
+        """A redefinition only flags the later assignment.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        g, task_ids = _build_set_fact_sequence([{"fixture_color": "blue"}, {"fixture_color": "green"}])
+        result = rule.process(g, task_ids[0])
+        assert result is not None
+        assert result.verdict is False
+
+    def test_task_between_repeated_includes_is_not_redefined(self, rule: ChangedDataDependenceGraphRule) -> None:
+        """A play task between two includes of one file runs once and is clean.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        g, task_ids, shared_id = _build_repeated_include_sequence()
+
+        # Neither its own later execution nor the following sibling is an
+        # earlier definition of ``first``.
+        first = rule.process(g, task_ids[0])
+        assert first is not None
+        assert first.verdict is False
+
+        # The earlier sibling still counts for the later one.
+        second = rule.process(g, task_ids[1])
+        assert second is not None
+        assert second.verdict is True
+
+        # The shared file runs twice, so its own earlier run still counts.
+        shared = rule.process(g, shared_id)
+        assert shared is not None
+        assert shared.verdict is True
+
+
+_L032_FIXTURE_PLAYBOOK = """\
+---
+- name: Check L032 intent
+  hosts: apme_fixture_hosts
+  gather_facts: false
+  tasks:
+    - name: L032 initial definition
+      ansible.builtin.set_fact:
+        fixture_color: "blue"
+    - name: L032 repeated definition
+      ansible.builtin.set_fact:
+        fixture_color: "green"
+    - name: L032 guarded or distinct control
+      ansible.builtin.set_fact:
+        fixture_size: 2
+"""
+
+
+class TestL032FixturePlaybook:
+    """End-to-end fixture contract for L032 (issue #1100)."""
+
+    def test_redefinition_hit_with_clean_controls(self) -> None:
+        """Flag only the repeated definition, at its source line."""
+        context = run_scan_playbook_yaml(_L032_FIXTURE_PLAYBOOK, include_scandata=True)
+        scandata = context.scandata
+        assert isinstance(scandata, SingleScan)
+        graph = scandata.content_graph
+        assert graph is not None
+
+        report = scan(graph, [ChangedDataDependenceGraphRule()])
+        hits = [
+            result
+            for node_result in report.node_results
+            for result in node_result.rule_results
+            if result.verdict is True
+        ]
+        assert [(hit.rule.rule_id if hit.rule is not None else None, hit.file) for hit in hits] == [
+            ("L032", ("playbook.yml", 9))
+        ]
 
 
 # ---------------------------------------------------------------------------

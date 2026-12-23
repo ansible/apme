@@ -13,8 +13,12 @@ Public API
 
 from __future__ import annotations
 
+from bisect import bisect_left
+from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import Enum
+
+import networkx as nx  # type: ignore[import-untyped]
 
 from apme_engine.graph.content_graph import ContentGraph, ContentNode, EdgeType, NodeType
 from apme_engine.graph.types import YAMLValue
@@ -97,6 +101,609 @@ class PropertyOrigin:
 
 
 # ---------------------------------------------------------------------------
+# Execution-order index
+# ---------------------------------------------------------------------------
+
+# Upper bound on expanded include occurrences per play scope. Beyond it the
+# index answers ordering questions with compressed counts instead of
+# materializing every occurrence, which would cost unbounded time and memory.
+_MAX_OCCURRENCE_VISITS = 100_000
+
+
+@dataclass
+class _Expansion:
+    """Counts describing the full inlined expansion of one play scope.
+
+    Attributes:
+        topological: Positional nodes in topological order.
+        roots: Nodes with no positional parent.
+        counts: Number of times each node is expanded in the whole scope.
+    """
+
+    topological: list[str]
+    roots: list[str]
+    counts: dict[str, int]
+
+
+class _ScopeReachability:
+    """Execution-order facts for one play scope.
+
+    Everything is derived from the scope's own universe: the execution graph
+    (condensed into strongly connected components), the positional tree used
+    for first-occurrence order, and the include edges used to decide which
+    nodes run more than once. Facts from another play therefore cannot leak
+    into this play's ordering.
+    """
+
+    def __init__(
+        self,
+        successors: dict[str, set[str]],
+        universe: set[str],
+        positional_children: dict[str, list[tuple[int, str]]],
+        include_edges: list[tuple[str, str]],
+        static_role_edges: list[tuple[str, str, dict[str, object] | None, bool]],
+    ) -> None:
+        """Build the scope facts.
+
+        Args:
+            successors: Execution-order successor map from ``ContentGraph``.
+            universe: Node IDs that belong to this scope.
+            positional_children: Positional parent-to-child edges with positions.
+            include_edges: Include/import and static role parent-to-target edges.
+            static_role_edges: Static role invocation edges as
+                ``(source, target, options, allows_duplicates)``.
+        """
+        self._universe = universe
+        self._children = {
+            parent_id: [child_id for _position, child_id in sorted(entries) if child_id in universe]
+            for parent_id, entries in positional_children.items()
+            if parent_id in universe
+        }
+        # Ansible runs a static role once per play even when several parents
+        # depend on it, unless duplicates are allowed. Keep the first
+        # invocation in execution order and drop the later identical ones so
+        # the role has one position in this play's expansion and cannot form
+        # a cycle with the roles that depend on it.
+        preorder_rank = {node_id: rank for rank, node_id in enumerate(self._preorder(self._children))}
+        seen_invocations: dict[str, list[dict[str, object] | None]] = {}
+        kept_static: set[tuple[str, str]] = set()
+        dropped_static: set[tuple[str, str]] = set()
+        for source_id, target_id, options, allows_duplicates in sorted(
+            static_role_edges,
+            key=lambda edge: (preorder_rank.get(edge[0], len(preorder_rank)), edge[0], edge[1]),
+        ):
+            if source_id not in universe or target_id not in universe:
+                continue
+            if allows_duplicates:
+                kept_static.add((source_id, target_id))
+                continue
+            seen = seen_invocations.setdefault(target_id, [])
+            if any(options == previous for previous in seen):
+                dropped_static.add((source_id, target_id))
+                continue
+            seen.append(options)
+            kept_static.add((source_id, target_id))
+        # A pair that also has a kept invocation must stay in both indexes.
+        dropped_edges = dropped_static - kept_static
+        if dropped_edges:
+            self._children = {
+                parent_id: [child_id for child_id in child_ids if (parent_id, child_id) not in dropped_edges]
+                for parent_id, child_ids in self._children.items()
+            }
+        order_graph = nx.DiGraph()
+        order_graph.add_nodes_from(sorted(universe))
+        for source_id in universe:
+            for target_id in successors.get(source_id, ()):
+                if target_id in universe and (source_id, target_id) not in dropped_edges:
+                    order_graph.add_edge(source_id, target_id)
+        condensation = nx.condensation(order_graph)
+        self._component_of: dict[str, int] = dict(condensation.graph["mapping"])
+        self._component_sizes = {
+            component: len(condensation.nodes[component]["members"]) for component in condensation.nodes
+        }
+        self._self_loops = {node_id for node_id in universe if order_graph.has_edge(node_id, node_id)}
+        closure: dict[int, int] = {}
+        rank_by_component = {component: rank for rank, component in enumerate(nx.topological_sort(condensation))}
+        for component in reversed(list(nx.topological_sort(condensation))):
+            reachable = 0
+            for successor in condensation.successors(component):
+                reachable |= (1 << successor) | closure[successor]
+            closure[component] = reachable
+        self._closure = closure
+        self._rank = {node_id: rank_by_component[component] for node_id, component in self._component_of.items()}
+
+        parents: dict[str, set[str]] = {}
+        for parent_id, child_ids in self._children.items():
+            for child_id in child_ids:
+                parents.setdefault(child_id, set()).add(parent_id)
+        self._parents = parents
+        include_uses: dict[str, int] = {}
+        for source_id, target_id in include_edges:
+            if source_id in universe and target_id in universe and (source_id, target_id) not in dropped_edges:
+                include_uses[target_id] = include_uses.get(target_id, 0) + 1
+        repeated = {node_id for node_id, uses in include_uses.items() if uses > 1}
+        pending = list(repeated)
+        while pending:
+            node_id = pending.pop()
+            for child_id in self._children.get(node_id, ()):
+                if child_id not in repeated:
+                    repeated.add(child_id)
+                    pending.append(child_id)
+        self._repeated = repeated
+        self._first_parent: dict[str, str] = {}
+        self._position_rank = self._first_occurrence_ranks()
+        # Repeated includes run a node several times. Tracking every
+        # occurrence lets ordering use the last run before a consumer instead
+        # of the first run in the play. When the expansion is too large to
+        # materialize, keep its counts so the same ordering question is
+        # answered with compressed arithmetic.
+        self._occurrences: dict[str, list[int]] | None = None
+        self._expansion: _Expansion | None = None
+        if repeated:
+            expansion = self._expansion_counts()
+            if expansion is not None:
+                occurrences = self._occurrence_positions(expansion)
+                if occurrences is not None:
+                    self._occurrences = occurrences
+                else:
+                    self._expansion = expansion
+        self._lengths: dict[str, int] | None = None
+        self._ancestors: dict[str, set[str]] = {}
+        self._last_in_expansion: dict[tuple[str, str], int] = {}
+        self._prefix_cache: tuple[str, list[tuple[bool, str]]] | None = None
+
+    def _preorder(self, children: dict[str, list[str]]) -> list[str]:
+        """Return first-visit preorder over a positional forest.
+
+        Args:
+            children: Positional parent-to-ordered-children map.
+
+        Returns:
+            Node IDs in the order the inlined traversal visits them first.
+        """
+        has_parent = {child_id for child_ids in children.values() for child_id in child_ids}
+        visited: set[str] = set()
+        order: list[str] = []
+        for root_id in sorted(self._universe - has_parent):
+            stack = [root_id]
+            while stack:
+                node_id = stack.pop()
+                if node_id in visited:
+                    continue
+                visited.add(node_id)
+                order.append(node_id)
+                for child_id in reversed(children.get(node_id, ())):
+                    if child_id not in visited:
+                        stack.append(child_id)
+        for node_id in sorted(self._universe - visited):
+            order.append(node_id)
+        return order
+
+    def _first_occurrence_ranks(self) -> dict[str, int]:
+        """Return first-occurrence preorder ranks inside this scope.
+
+        Also records the parent each node was first reached from, which is
+        the unique first-visit path used to describe a consumer's prefix.
+
+        Returns:
+            Map from node ID to its first occurrence in the inlined traversal.
+        """
+        has_parent = {child_id for children in self._children.values() for child_id in children}
+        ranks: dict[str, int] = {}
+        visited: set[str] = set()
+        for root_id in sorted(self._universe):
+            if root_id in has_parent:
+                continue
+            stack: list[tuple[str, str | None]] = [(root_id, None)]
+            while stack:
+                node_id, parent_id = stack.pop()
+                if node_id in visited:
+                    continue
+                visited.add(node_id)
+                if parent_id is not None:
+                    self._first_parent[node_id] = parent_id
+                ranks[node_id] = len(ranks)
+                for child_id in reversed(self._children.get(node_id, ())):
+                    if child_id not in visited:
+                        stack.append((child_id, node_id))
+        for node_id in sorted(self._universe - visited):
+            ranks[node_id] = len(ranks)
+        return ranks
+
+    def _expansion_counts(self) -> _Expansion | None:
+        """Count how often each node runs in the full inlined expansion.
+
+        Returns:
+            Expansion counts, or ``None`` when the positional graph is cyclic
+            and the expansion does not terminate.
+        """
+        order_graph = nx.DiGraph()
+        order_graph.add_nodes_from(self._universe)
+        for parent_id, children in self._children.items():
+            for child_id in children:
+                order_graph.add_edge(parent_id, child_id)
+        try:
+            topological = list(nx.topological_sort(order_graph))
+        except nx.NetworkXUnfeasible:
+            return None
+        roots = [node_id for node_id in topological if order_graph.in_degree(node_id) == 0]
+        root_set = set(roots)
+        counts: dict[str, int] = dict.fromkeys(self._universe, 0)
+        for node_id in topological:
+            if node_id in root_set:
+                counts[node_id] += 1
+            count = counts[node_id]
+            for child_id in self._children.get(node_id, ()):
+                counts[child_id] += count
+        return _Expansion(topological=topological, roots=roots, counts=counts)
+
+    def _occurrence_positions(self, expansion: _Expansion) -> dict[str, list[int]] | None:
+        """Return every execution position of each node in this scope.
+
+        Repeated includes make a node execute several times. Positions follow
+        the positional tree with each include target expanded once per
+        invocation, so the last position before a consumer is the definition
+        that actually ran last.
+
+        Args:
+            expansion: Precomputed expansion counts.
+
+        Returns:
+            Map from node ID to its occurrence positions in execution order,
+            or ``None`` when the expansion exceeds ``_MAX_OCCURRENCE_VISITS``.
+        """
+        if sum(expansion.counts.values()) > _MAX_OCCURRENCE_VISITS:
+            return None
+        remaining = dict(expansion.counts)
+        positions: dict[str, list[int]] = {node_id: [] for node_id in self._universe}
+        position = 0
+        for root_id in expansion.roots:
+            stack = [root_id]
+            while stack:
+                node_id = stack.pop()
+                if remaining[node_id] <= 0:
+                    continue
+                remaining[node_id] -= 1
+                positions[node_id].append(position)
+                position += 1
+                for child_id in reversed(self._children.get(node_id, ())):
+                    if remaining[child_id] > 0:
+                        stack.append(child_id)
+        return positions
+
+    def _subtree_lengths(self) -> dict[str, int]:
+        """Return the number of emissions in one expansion of each node.
+
+        Returns:
+            Map from node ID to its expanded length, as exact integers even
+            when the expansion is too large to materialize.
+        """
+        if self._lengths is not None:
+            return self._lengths
+        assert self._expansion is not None
+        lengths: dict[str, int] = {}
+        for node_id in reversed(self._expansion.topological):
+            lengths[node_id] = 1 + sum(lengths[child_id] for child_id in self._children.get(node_id, ()))
+        self._lengths = lengths
+        return lengths
+
+    def _ancestor_ids(self, node_id: str) -> set[str]:
+        """Return the node and every positional ancestor above it.
+
+        Args:
+            node_id: Node whose lineage is needed.
+
+        Returns:
+            Set containing ``node_id`` and all nodes that can reach it.
+        """
+        cached = self._ancestors.get(node_id)
+        if cached is not None:
+            return cached
+        ancestors = {node_id}
+        stack = [node_id]
+        while stack:
+            current_id = stack.pop()
+            for parent_id in self._parents.get(current_id, ()):
+                if parent_id not in ancestors:
+                    ancestors.add(parent_id)
+                    stack.append(parent_id)
+        self._ancestors[node_id] = ancestors
+        return ancestors
+
+    def _last_position_in_expansion(self, node_id: str, root_id: str) -> int:
+        """Return the last position of a node in one expansion of a subtree.
+
+        Walks the unique last-reaching child at each level, using expanded
+        lengths so no occurrence list is materialized.
+
+        Args:
+            node_id: Node whose last occurrence is wanted.
+            root_id: Subtree root; must reach ``node_id``.
+
+        Returns:
+            Zero-based position within one expansion of ``root_id``.
+        """
+        cache_key = (node_id, root_id)
+        cached = self._last_in_expansion.get(cache_key)
+        if cached is not None:
+            return cached
+        lengths = self._subtree_lengths()
+        ancestors = self._ancestor_ids(node_id)
+        position = 0
+        current_id = root_id
+        while current_id != node_id:
+            children = self._children.get(current_id, [])
+            selected = -1
+            for index in range(len(children) - 1, -1, -1):
+                if children[index] in ancestors:
+                    selected = index
+                    break
+            if selected < 0:
+                position = -1
+                break
+            position += 1 + sum(lengths[child_id] for child_id in children[:selected])
+            current_id = children[selected]
+        self._last_in_expansion[cache_key] = position
+        return position
+
+    def _prefix_segments(self, before_id: str) -> list[tuple[bool, str]]:
+        """Describe the emissions before a consumer's first occurrence.
+
+        Args:
+            before_id: Consumer node.
+
+        Returns:
+            Ordered segments as ``(single, node_id)``. ``single`` segments
+            emit only the node itself; other segments expand the node once.
+        """
+        if self._prefix_cache is not None and self._prefix_cache[0] == before_id:
+            return self._prefix_cache[1]
+        path: list[str] = []
+        current_id: str | None = before_id
+        while current_id is not None:
+            path.append(current_id)
+            current_id = self._first_parent.get(current_id)
+        path.reverse()
+        segments: list[tuple[bool, str]] = []
+        for index, node_id in enumerate(path):
+            segments.append((True, node_id))
+            if index + 1 == len(path):
+                break
+            next_id = path[index + 1]
+            children = self._children.get(node_id, [])
+            try:
+                next_index = children.index(next_id)
+            except ValueError:
+                next_index = 0
+            segments.extend((False, child_id) for child_id in children[:next_index])
+        self._prefix_cache = (before_id, segments)
+        return segments
+
+    def _compressed_position(self, node_id: str, before_id: str) -> int:
+        """Order a node's last occurrence before a consumer without expansion.
+
+        Args:
+            node_id: Node to place.
+            before_id: Consumer whose first occurrence bounds the sequence.
+
+        Returns:
+            A comparable position; larger values run later. ``-1`` when the
+            node has no occurrence before the consumer.
+        """
+        assert self._expansion is not None
+        segments = self._prefix_segments(before_id)
+        lengths = self._subtree_lengths()
+        stride = sum(lengths[root_id] for root_id in self._expansion.roots) + 1
+        for index in range(len(segments) - 1, -1, -1):
+            single, segment_id = segments[index]
+            if single:
+                if segment_id == node_id:
+                    return index * stride
+                continue
+            if segment_id == node_id or segment_id in self._ancestor_ids(node_id):
+                local = self._last_position_in_expansion(node_id, segment_id)
+                if local >= 0:
+                    return index * stride + local
+        return -1
+
+    def reaches(self, source_id: str, target_id: str) -> bool:
+        """Return whether a non-empty execution path connects two nodes.
+
+        Args:
+            source_id: Start node.
+            target_id: Destination node.
+
+        Returns:
+            True when a directed path of at least one edge connects them.
+        """
+        if source_id == target_id:
+            return False
+        source_component = self._component_of[source_id]
+        target_component = self._component_of[target_id]
+        if source_component == target_component:
+            return True
+        return bool(self._closure[source_component] & (1 << target_component))
+
+    def in_cycle(self, node_id: str) -> bool:
+        """Return whether a node lies on an execution cycle.
+
+        Args:
+            node_id: Node to check.
+
+        Returns:
+            True when the node can be reached from itself, for example a node
+            on the cycle formed by a task file included twice in sequence.
+        """
+        component = self._component_of[node_id]
+        return node_id in self._self_loops or self._component_sizes[component] > 1
+
+    def is_repeated(self, node_id: str) -> bool:
+        """Return whether a node executes more than once in this scope.
+
+        Args:
+            node_id: Node to check.
+
+        Returns:
+            True for include targets used several times in this scope and
+            their contents.
+        """
+        return node_id in self._repeated
+
+    def executes_before_itself(self, node_id: str) -> bool:
+        """Return whether a node executes more than once on a cycle here.
+
+        Args:
+            node_id: Node to check.
+
+        Returns:
+            True when the node is repeated and lies on an execution cycle in
+            this scope, so one execution can precede another.
+        """
+        return self.is_repeated(node_id) and self.in_cycle(node_id)
+
+    def sort_key(self, node_id: str, before_id: str | None = None) -> tuple[int, int, str]:
+        """Return a deterministic key ordered by execution precedence.
+
+        Args:
+            node_id: Node to key.
+            before_id: Optional consumer. When given, a node that runs more
+                than once is ranked by its last occurrence before the
+                consumer's first occurrence.
+
+        Returns:
+            Component rank, execution position, and node ID, all scoped to
+            this play. The node ID is the final tie-breaker when rank and
+            position are equal.
+        """
+        position = self._position_rank.get(node_id, len(self._position_rank))
+        if before_id is not None:
+            if self._occurrences is not None:
+                occurrences = self._occurrences.get(node_id)
+                limit = self._occurrences.get(before_id)
+                if occurrences and limit:
+                    index = bisect_left(occurrences, limit[0]) - 1
+                    if index >= 0:
+                        position = occurrences[index]
+            elif self._expansion is not None:
+                position = self._compressed_position(node_id, before_id)
+        return (self._rank.get(node_id, len(self._rank)), position, node_id)
+
+    def orders_before(self, source_id: str, target_id: str) -> bool:
+        """Return whether source appears earlier in this scope's traversal.
+
+        Args:
+            source_id: Candidate earlier node.
+            target_id: Candidate later node.
+
+        Returns:
+            True when the first occurrence of source precedes the first
+            occurrence of target.
+        """
+        return self._position_rank.get(source_id, len(self._position_rank)) < self._position_rank.get(
+            target_id, len(self._position_rank)
+        )
+
+
+class _ExecutionOrderIndex:
+    """Shared execution-order ranks and per-scope reachability for one graph.
+
+    The index is built once per resolver so repeated L032 evaluations in the
+    same play reuse one closure instead of repeating graph traversals.
+    """
+
+    def __init__(self, graph: ContentGraph) -> None:
+        """Create the index for a graph.
+
+        Args:
+            graph: Graph whose execution order is indexed.
+        """
+        self._successors = graph.execution_successors()
+        self._universe = set(graph.g.nodes)
+        self._reachability: dict[frozenset[str] | None, _ScopeReachability] = {}
+        self._scope_key_memo: tuple[set[str], frozenset[str]] | None = None
+        positional_children: dict[str, list[tuple[int, str]]] = {}
+        include_edges: list[tuple[str, str]] = []
+        static_role_edges: list[tuple[str, str, dict[str, object] | None, bool]] = []
+        static_role_options: dict[tuple[str, str], list[object]] = {}
+        for source_id, target_id, data in graph.g.edges(data=True):
+            edge_type = data.get("edge_type", "")
+            if not graph.is_positional_edge(source_id, target_id, edge_type):
+                continue
+            position = int(data.get("position") or 0)
+            if edge_type == EdgeType.DEPENDENCY.value:
+                # A positional DEPENDENCY edge is a static role invocation
+                # (play/role -> role), which runs the role like an include.
+                raw_options = data.get("role_invocation_options")
+                options = raw_options if isinstance(raw_options, dict) else None
+                target_node = graph.get_node(target_id)
+                metadata = getattr(target_node, "role_metadata", None)
+                metadata = metadata if isinstance(metadata, dict) else {}
+                allows_duplicates = bool(metadata.get("allow_duplicates")) or bool(
+                    options is not None and options.get("allow_duplicates")
+                )
+                seen = static_role_options.setdefault((source_id, target_id), [])
+                if not allows_duplicates and any(options == previous for previous in seen):
+                    # Ansible runs identical static role entries once, so a
+                    # duplicate entry is not a second execution.
+                    continue
+                seen.append(options)
+                include_edges.append((source_id, target_id))
+                static_role_edges.append((source_id, target_id, options, allows_duplicates))
+            elif edge_type in (EdgeType.INCLUDE.value, EdgeType.IMPORT.value):
+                include_edges.append((source_id, target_id))
+            positional_children.setdefault(source_id, []).append((position, target_id))
+        self._positional_children = positional_children
+        self._include_edges = include_edges
+        self._static_role_edges = static_role_edges
+
+    def _scope_key(self, scope: set[str] | None) -> frozenset[str] | None:
+        """Return the cache key for a play scope.
+
+        One scope object is passed to many ordered lookups during a single
+        query, so the conversion is memoized for the most recently used scope
+        instead of being rebuilt for every reachability, ordering, or
+        repetition check. Callers must not mutate a scope while it is in use.
+
+        Args:
+            scope: Optional play scope; ``None`` means the whole graph.
+
+        Returns:
+            ``None`` for the whole graph, otherwise the scope as a frozenset.
+        """
+        if scope is None:
+            return None
+        memo = self._scope_key_memo
+        if memo is not None and memo[0] is scope:
+            return memo[1]
+        key = frozenset(scope)
+        self._scope_key_memo = (scope, key)
+        return key
+
+    def scoped(self, scope: set[str] | None) -> _ScopeReachability:
+        """Return the cached execution facts for a play scope.
+
+        Args:
+            scope: Optional play scope; ``None`` means the whole graph.
+
+        Returns:
+            Cached reachability, ordering, and repetition facts for the scope.
+        """
+        key = self._scope_key(scope)
+        cached = self._reachability.get(key)
+        if cached is None:
+            universe = self._universe if key is None else set(key) & self._universe
+            cached = _ScopeReachability(
+                self._successors,
+                universe,
+                self._positional_children,
+                self._include_edges,
+                self._static_role_edges,
+            )
+            self._reachability[key] = cached
+        return cached
+
+
+# ---------------------------------------------------------------------------
 # Resolver
 # ---------------------------------------------------------------------------
 
@@ -137,8 +744,18 @@ class VariableProvenanceResolver:
             graph: ``ContentGraph`` to walk for scope and data-flow edges.
         """
         self._graph = graph
-        self._execution_successors: dict[str, set[str]] | None = None
+        self._execution_index: _ExecutionOrderIndex | None = None
         self._runtime_sources_cache: dict[tuple[str, frozenset[str] | None], dict[str, set[str]]] = {}
+
+    def _execution_order_index(self) -> _ExecutionOrderIndex:
+        """Return the lazily built execution-order index for this graph.
+
+        Returns:
+            Shared index reused across evaluations by this resolver.
+        """
+        if self._execution_index is None:
+            self._execution_index = _ExecutionOrderIndex(self._graph)
+        return self._execution_index
 
     def resolve_variables(
         self,
@@ -309,6 +926,94 @@ class VariableProvenanceResolver:
         )
         self._collect_loop_vars_all(node, result)
 
+        return result
+
+    def preceding_runtime_definitions(
+        self,
+        node_id: str,
+        variable_names: Iterable[str],
+        *,
+        play_context_id: str | None = None,
+        play_scope: set[str] | None = None,
+    ) -> dict[str, list[VariableProvenance]]:
+        """Return earlier runtime definitions of the given variable names.
+
+        ``resolve_variables()`` only surfaces register/set_fact producers
+        that the node *references* through ``DATA_FLOW`` edges.  Redefinition
+        analysis needs the opposite: a node that assigns a name again without
+        reading it.  This collects register/set_fact producers of the names
+        that execute before ``node_id`` on a reachable path.
+
+        Args:
+            node_id: Task or handler node that defines the names.
+            variable_names: Variable names the node defines locally.
+            play_context_id: Optional enclosing play node id used to
+                disambiguate shared included tasks.
+            play_scope: Optional precomputed scope for ``play_context_id``.
+
+        Returns:
+            Map from variable name to preceding definitions in execution order.
+        """
+        result: dict[str, list[VariableProvenance]] = {}
+        node = self._graph.get_node(node_id)
+        names = set(variable_names)
+        if node is None or not names:
+            return result
+
+        scope = play_scope
+        if scope is None and play_context_id is not None:
+            scope = self._graph.play_scoped_node_ids(play_context_id)
+        candidate_ids = scope if scope is not None else {candidate.node_id for candidate in self._graph.nodes()}
+
+        sources_by_name: dict[str, set[str]] = {}
+        for candidate_id in candidate_ids:
+            if candidate_id == node_id:
+                continue
+            candidate = self._graph.get_node(candidate_id)
+            if candidate is None:
+                continue
+            if candidate.node_type == NodeType.HANDLER and not self._handler_can_run(candidate_id, scope):
+                continue
+            defined_names = set(candidate.set_facts)
+            if candidate.register:
+                defined_names.add(candidate.register)
+            for name in defined_names & names:
+                sources_by_name.setdefault(name, set()).add(candidate_id)
+
+        if self._execution_order_index().scoped(scope).executes_before_itself(node_id):
+            # A shared task file included twice executes the same node again,
+            # so its own earlier execution is a preceding definition.
+            own_names = set(node.set_facts)
+            if node.register:
+                own_names.add(node.register)
+            for name in own_names & names:
+                sources_by_name.setdefault(name, set()).add(node_id)
+
+        for name, source_ids in sources_by_name.items():
+            applicable = {
+                source_id
+                for source_id in source_ids
+                if self._runtime_source_precedes(
+                    source_id,
+                    node_id,
+                    play_context_id=play_context_id,
+                    play_scope=scope,
+                )
+            }
+            for source_id in self._order_runtime_sources(applicable, scope, node_id):
+                source_node = self._graph.get_node(source_id)
+                if source_node is None:
+                    continue
+                result.setdefault(name, []).append(
+                    VariableProvenance(
+                        name=name,
+                        value=source_node.set_facts.get(name),
+                        source=ProvenanceSource.RUNTIME,
+                        defining_node_id=source_node.node_id,
+                        file_path=source_node.file_path,
+                        line=source_node.line_start,
+                    )
+                )
         return result
 
     def _node_defines_variable(self, current_id: str, variable_name: str, *, include_runtime: bool) -> bool:
@@ -550,35 +1255,29 @@ class VariableProvenanceResolver:
         self._runtime_sources_cache[cache_key] = result
         return result
 
-    def _order_runtime_sources(self, source_ids: set[str], scope: set[str] | None) -> list[str]:
+    def _order_runtime_sources(
+        self,
+        source_ids: set[str],
+        scope: set[str] | None,
+        before_id: str | None = None,
+    ) -> list[str]:
         """Order runtime producers by execution precedence, not node ID.
+
+        Uses the shared execution-order index instead of pairwise reachability
+        searches, so cost stays near-linear in the number of producers.
 
         Args:
             source_ids: Applicable runtime producer node IDs.
             scope: Optional node IDs limiting execution-order comparisons.
+            before_id: Optional consumer the producers are ordered relative
+                to, so a repeated producer uses its last run before it.
 
         Returns:
             Producer IDs in execution order, with deterministic ordering for
             incomparable producers.
         """
-        remaining = set(source_ids)
-        ordered: list[str] = []
-        while remaining:
-            earliest = sorted(
-                source_id
-                for source_id in remaining
-                if not any(
-                    other_id != source_id and self._execution_reaches(other_id, source_id, scope)
-                    for other_id in remaining
-                )
-            )
-            if not earliest:
-                # A malformed/cyclic execution graph should not make variable
-                # resolution nondeterministic or prevent progress.
-                earliest = sorted(remaining)
-            ordered.extend(earliest)
-            remaining.difference_update(earliest)
-        return ordered
+        scoped = self._execution_order_index().scoped(scope)
+        return sorted(source_ids, key=lambda source_id: scoped.sort_key(source_id, before_id))
 
     def _runtime_source_context_ids(
         self,
@@ -747,22 +1446,7 @@ class VariableProvenanceResolver:
         """
         if source_id == target_id or (scope is not None and (source_id not in scope or target_id not in scope)):
             return False
-        if self._execution_successors is None:
-            self._execution_successors = self._graph.execution_successors()
-
-        pending = [source_id]
-        seen = {source_id}
-        while pending:
-            current_id = pending.pop()
-            for next_id in self._execution_successors.get(current_id, set()):
-                if scope is not None and next_id not in scope:
-                    continue
-                if next_id == target_id:
-                    return True
-                if next_id not in seen:
-                    seen.add(next_id)
-                    pending.append(next_id)
-        return False
+        return self._execution_order_index().scoped(scope).reaches(source_id, target_id)
 
     def _positional_descendant_ids(self, root_id: str, scope: set[str]) -> set[str]:
         """Return descendants reachable from a node through positional edges.
@@ -1022,7 +1706,7 @@ class VariableProvenanceResolver:
 
         # Apply sources in execution order so the most recent preceding
         # register/set_fact wins if multiple tasks define the same name.
-        for source_id in self._order_runtime_sources(applicable_sources, play_scope):
+        for source_id in self._order_runtime_sources(applicable_sources, play_scope, node_id):
             source_node = self._graph.get_node(source_id)
             if source_node is None:
                 continue
@@ -1167,6 +1851,86 @@ class VariableProvenanceResolver:
             return True
         return any(self._execution_reaches(source_id, boundary_id, play_scope) for boundary_id in target_boundaries)
 
+    def _runtime_source_precedes(
+        self,
+        source_id: str,
+        node_id: str,
+        *,
+        play_context_id: str | None,
+        play_scope: set[str] | None,
+    ) -> bool:
+        """Return whether a runtime producer executes before a node.
+
+        Uses include-path applicability when a play context is known so a
+        producer in a shared task file is only counted for paths where it can
+        actually run before the consumer.
+
+        Args:
+            source_id: Register/set_fact producer node ID.
+            node_id: Consumer node ID.
+            play_context_id: Enclosing play ID, if available.
+            play_scope: Optional play scope for the producer and consumer.
+
+        Returns:
+            True when the producer can reach the consumer in execution order.
+        """
+        scoped = self._execution_order_index().scoped(play_scope)
+        if source_id == node_id:
+            # Only a node that executes more than once (a repeated include)
+            # can precede itself.
+            return scoped.executes_before_itself(node_id)
+        if (
+            not scoped.is_repeated(source_id)
+            and not scoped.is_repeated(node_id)
+            and scoped.reaches(source_id, node_id)
+            and scoped.reaches(node_id, source_id)
+        ):
+            # Both nodes run once. A repeated include puts them in one
+            # execution cycle where reachability is symmetric and cannot
+            # order them; keep their single-pass order instead so a later
+            # sibling is never treated as an earlier definition.
+            return scoped.orders_before(source_id, node_id)
+        if play_context_id is not None and play_scope is not None:
+            return self._runtime_source_applies_to_any_path(
+                source_id,
+                node_id=node_id,
+                play_context_id=play_context_id,
+                play_scope=play_scope,
+            )
+        return self._execution_reaches(source_id, node_id, play_scope)
+
+    def _handler_can_run(self, handler_id: str, scope: set[str] | None, visited: set[str] | None = None) -> bool:
+        """Return whether a handler has a notification path that can run it.
+
+        Handlers only execute when notified by a task or by another runnable
+        handler, so an unnotified handler cannot define a variable first.
+
+        Args:
+            handler_id: Handler node to check.
+            scope: Optional play scope limiting notifying nodes.
+            visited: Handler IDs already inspected while following notify chains.
+
+        Returns:
+            True when a task or a runnable handler notifies this handler.
+        """
+        if visited is None:
+            visited = set()
+        if handler_id in visited:
+            return False
+        visited.add(handler_id)
+        for edge_type in (EdgeType.NOTIFY, EdgeType.LISTEN):
+            for source_id, _attrs in self._graph.edges_to(handler_id, edge_type):
+                if scope is not None and source_id not in scope:
+                    continue
+                source = self._graph.get_node(source_id)
+                if source is None:
+                    continue
+                if source.node_type != NodeType.HANDLER:
+                    return True
+                if self._handler_can_run(source_id, scope, visited):
+                    return True
+        return False
+
     def _collect_runtime_vars_all(
         self,
         node_id: str,
@@ -1201,7 +1965,7 @@ class VariableProvenanceResolver:
                 continue
             applicable_sources.add(source_id)
 
-        for source_id in self._order_runtime_sources(applicable_sources, play_scope):
+        for source_id in self._order_runtime_sources(applicable_sources, play_scope, node_id):
             source_node = self._graph.get_node(source_id)
             if source_node is None:
                 continue

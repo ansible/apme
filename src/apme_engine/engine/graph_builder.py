@@ -976,6 +976,12 @@ class GraphBuilder:
         self._graph.g[source][target][key]["role_invocation"] = {
             name: options[name] for name in names if name in options
         }
+        if edge_type == EdgeType.DEPENDENCY:
+            # Static role entries are deduplicated at execution: two identical
+            # invocations of one role run once unless the role allows
+            # duplicates. Keep the full options so execution-order analysis
+            # can tell identical entries apart from parameterized repeats.
+            self._graph.g[source][target][key]["role_invocation_options"] = dict(options)
 
     def _add_role_taskfile_edge(self, role: str, taskfile: str, section: str, role_path: str, position: int) -> None:
         """Distinguish role file inventory from the entry point selected by a call.
