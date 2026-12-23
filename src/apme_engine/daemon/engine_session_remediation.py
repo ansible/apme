@@ -270,7 +270,9 @@ class SessionRemediationMixin(EngineServicerState):
         ext_coros: list[Awaitable[_ValidatorResult]] = []
         ext_names: list[str] = []
 
-        # Native: full graph with dirty_node_ids hint (rules traverse full context)
+        # Native: full graph with dirty_node_ids hint (rules traverse full
+        # context).  Working files are carried along so inventory-scoped rules
+        # still resolve when this process cannot read the engine's scan tree.
         native_addr = os.environ.get("NATIVE_GRPC_ADDRESS")
         if not native_addr:
             raise RequiredValidatorDependencyError(
@@ -287,10 +289,12 @@ class SessionRemediationMixin(EngineServicerState):
                     ValidateRequest(
                         request_id=f"{scan_id}-rescan",
                         content_graph_data=graph_data,
-                        files=[File(path=path, content=content) for path, content in session.working_files.items()],
                         dirty_node_ids=sorted(dirty_ids),
                         graph_rule_opt_in=opt_in_rules,
                         enforced_rule_ids=enforced_rule_ids or [],
+                        files=[
+                            File(path=path, content=content) for path, content in sorted(session.working_files.items())
+                        ],
                     ),
                     stream_large_request=True,
                     fail_on_infra=True,

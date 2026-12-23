@@ -1,16 +1,25 @@
 """GraphRule L034: variable override ineffective due to low precedence.
 
-Graph-aware port of ``L034_unused_override.py``.  Uses
+Graph-aware port of ``L034_unused_override.py``.  For tasks, uses
 ``VariableProvenanceResolver.resolve_all_definitions()`` to collect every
 variable definition across all scopes, then compares the local
 definition's precedence against all others to find ineffective overrides.
+For playbooks, statically resolves ``group_vars``/``host_vars`` precedence
+relative to the inventory (see ``inventory_variables``), because inventory
+sources are not represented in the ContentGraph.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 
-from apme_engine.graph.content_graph import ContentGraph, NodeType
+from apme_engine.graph.content_graph import ContentGraph, ContentNode, NodeType
+from apme_engine.graph.inventory_variables import (
+    discover_inventory,
+    resolve_host_pattern,
+    unused_inventory_overrides,
+)
 from apme_engine.graph.rule_base import GraphRule, GraphRuleResult
 from apme_engine.graph.types import RuleTag as Tag
 from apme_engine.graph.types import Severity, YAMLDict, YAMLValue
@@ -95,6 +104,70 @@ def _defines_variables(graph: ContentGraph, node_id: str) -> bool:
     return bool(node.set_facts)
 
 
+def _check_inventory(
+    graph: ContentGraph,
+    playbook: ContentNode,
+    source_files: Mapping[str, bytes] | None,
+) -> GraphRuleResult:
+    """Flag inventory overrides unused by every host targeted by the playbook.
+
+    Inventory files are discovered relative to the playbook's scan base,
+    then every play's ``hosts`` pattern is resolved.  A ``group_vars`` or
+    ``host_vars`` definition is reported only when a strictly
+    higher-precedence definition wins with a different value for every
+    targeted host that loads it.  If any play's hosts cannot be resolved,
+    no finding is reported: a variable used by that play must not be
+    flagged as unused.
+
+    Args:
+        graph: The full ContentGraph.
+        playbook: PLAYBOOK node whose plays and inventory are inspected.
+        source_files: Uploaded file snapshot from the scan, or None to read
+            inventory files from the scan tree on disk.
+
+    Returns:
+        GraphRuleResult carrying one nested violation per unused override.
+    """
+    clean = GraphRuleResult(
+        verdict=False,
+        node_id=playbook.node_id,
+        file=(playbook.file_path, playbook.line_start),
+    )
+    inventory = discover_inventory(playbook.file_path, base_dir=graph.scan_base, files=source_files)
+    if inventory is None:
+        return clean
+
+    targeted: set[str] = set()
+    for play in graph.children(playbook.node_id):
+        if play.node_type != NodeType.PLAY:
+            continue
+        hosts = resolve_host_pattern(inventory, play.options.get("hosts"))
+        if hosts is None:
+            return clean
+        targeted |= hosts
+
+    if not targeted:
+        return clean
+
+    violations: list[YAMLValue] = [
+        finding.to_violation() for finding in unused_inventory_overrides(inventory, targeted)
+    ]
+    if not violations:
+        return clean
+
+    detail: YAMLDict = {
+        "scope": "inventory",
+        "message": f"Found {len(violations)} unused inventory variable override(s)",
+        "violations": violations,
+    }
+    return GraphRuleResult(
+        verdict=True,
+        detail=detail,
+        node_id=playbook.node_id,
+        file=(playbook.file_path, playbook.line_start),
+    )
+
+
 @dataclass
 class UnusedOverrideGraphRule(GraphRule):
     """Detect variable overrides that are ineffective due to precedence.
@@ -122,19 +195,35 @@ class UnusedOverrideGraphRule(GraphRule):
     severity: Severity = Severity.LOW
     tags: tuple[str, ...] = (Tag.VARIABLE,)
 
+    # Uploaded file snapshot transported with the current scan; None means
+    # no file transport, so inventory discovery reads the scan tree on disk.
+    _source_files: dict[str, bytes] | None = field(default=None, repr=False)
+
+    def set_source_files(self, source_files: Mapping[str, bytes] | None) -> None:
+        """Keep the scan's source files for inventory discovery.
+
+        Args:
+            source_files: Project-relative path to raw content, or None when
+                the scan carries no file transport.
+        """
+        object.__setattr__(self, "_source_files", None if source_files is None else dict(source_files))
+
     def match(self, graph: ContentGraph, node_id: str) -> bool:
-        """Match tasks that define variables.
+        """Match playbooks and tasks that define variables.
 
         Args:
             graph: The full ContentGraph.
             node_id: ID of the node to check.
 
         Returns:
-            True if the node is a task/handler that defines variables.
+            True if the node is a PLAYBOOK, or a task/handler that defines
+            variables.
         """
         node = graph.get_node(node_id)
         if node is None:
             return False
+        if node.node_type == NodeType.PLAYBOOK:
+            return True
         if node.node_type not in _TASK_TYPES:
             return False
         return _defines_variables(graph, node_id)
@@ -156,6 +245,10 @@ class UnusedOverrideGraphRule(GraphRule):
         node = graph.get_node(node_id)
         if node is None:
             return None
+
+        if node.node_type == NodeType.PLAYBOOK:
+            source_files = self._source_files if self._source_files is not None else graph.scan_files
+            return _check_inventory(graph, node, source_files)
 
         local_vars = _locally_defined_vars(graph, node_id)
         if not local_vars:

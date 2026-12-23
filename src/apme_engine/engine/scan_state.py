@@ -541,7 +541,7 @@ class SingleScan:
         builder = GraphBuilder(
             cast(dict[str, object], self.root_definitions),
             cast(dict[str, object], self.ext_definitions),
-            scan_root=self.target_path or "",
+            scan_root=self.base_dir or self.target_path or "",
         )
         self.content_graph = builder.build()
         self.extra_requirements = cast(YAMLList, builder.extra_requirements)

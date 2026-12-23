@@ -386,6 +386,7 @@ class TestNativeValidatorServicer:
         assert dirty_arg == frozenset({"node-a", "node-b"})
         assert opt_in_arg == []
         assert enforced_arg == []
+        assert mock_run.call_args.kwargs == {"source_files": None}
         assert len(resp.violations) == 0  # type: ignore[attr-defined]
 
     async def test_validate_empty_dirty_node_ids_triggers_full_scan(self) -> None:
@@ -415,6 +416,7 @@ class TestNativeValidatorServicer:
         assert dirty_arg is None
         assert opt_in_arg == []
         assert enforced_arg == []
+        assert mock_run.call_args.kwargs == {"source_files": None}
 
 
 class TestGitleaksValidatorServicerDiagnostics:

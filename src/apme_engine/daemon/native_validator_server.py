@@ -93,6 +93,7 @@ def _run_graph(
     """
     graph_dict = json.loads(raw_graph_data)
     content_graph = ContentGraph.from_dict(graph_dict)
+    content_graph.scan_files = dict(source_files) if source_files is not None else None
     rules_dir = _default_rules_dir()
     rules, missing = load_graph_rules(rules_dir=rules_dir, opt_in_rule_ids=opt_in_rule_ids or [])
     enforced = list(enforced_rule_ids or [])

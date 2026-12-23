@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from typing import TYPE_CHECKING, cast
 
 import networkx as nx  # type: ignore[import-untyped]
@@ -23,6 +23,8 @@ class GraphCoreMixin(GraphState):
     def __init__(self) -> None:
         """Initialize an empty content graph."""
         self.g: nx.MultiDiGraph = nx.MultiDiGraph()
+        self.scan_base: str = ""
+        self.scan_files: Mapping[str, bytes] | None = None
         self._dirty_nodes: set[str] = set()
         self._execution_successors_cache: dict[str, set[str]] | None = None
         self._transform_groups: list[TransformGroup] = []
@@ -83,6 +85,7 @@ class GraphCoreMixin(GraphState):
             "nodes": nodes,
             "edges": edges,
             "execution_edges": self.execution_edges(),
+            "scan_base": self.scan_base,
             "transform_groups": []
             if slim
             else [
@@ -119,6 +122,7 @@ class GraphCoreMixin(GraphState):
                 raise ValueError(msg)
 
             graph = cls()
+            graph.scan_base = str(d.get("scan_base", ""))
             for raw_node in cast(list[dict[str, object]], d["nodes"]):
                 nid = str(raw_node["id"])
                 node = _node_from_dict(cast(dict[str, object], raw_node["data"]))

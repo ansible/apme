@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -423,3 +424,42 @@ class TestSessionApprovalGatesPart3:
         else:
             assert events[-1].WhichOneof("event") == "result"
             assert [v.message for v in events[-1].result.remaining_violations] == ["new"]
+
+
+class TestRescanRequests:
+    """Tests for per-validator rescan request construction."""
+
+    async def test_native_rescan_carries_working_files(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Native rescans receive the working files inventory rules read.
+
+        Args:
+            monkeypatch: Configures synthetic validator endpoints.
+        """
+        from apme_engine.daemon.engine_scan import _ValidatorResult
+        from apme_engine.daemon.engine_server import EngineServicer
+        from apme_engine.graph.content_graph import ContentGraph
+
+        monkeypatch.setenv("NATIVE_GRPC_ADDRESS", "native")
+        monkeypatch.setenv("OPA_GRPC_ADDRESS", "opa")
+        monkeypatch.setenv("ANSIBLE_GRPC_ADDRESS", "ansible")
+        session = SessionState(
+            session_id="rescan-files",
+            working_files={"hosts": b"[web]\nh\n", "group_vars/all": b"color: blue\n"},
+        )
+        dispatch = AsyncMock(return_value=_ValidatorResult(violations=[]))
+        with patch("apme_engine.daemon.engine_scan._call_validator", dispatch):
+            coros, names = await EngineServicer()._rescan_requests(
+                g=ContentGraph(),
+                dirty_nodes=[],
+                dirty_ids=frozenset(),
+                opt_in_rules=[],
+                scan_id="scan",
+                session=session,
+            )
+            await asyncio.gather(*coros)
+
+        assert names == ["native"]
+        awaited = dispatch.await_args
+        assert awaited is not None
+        request = awaited.args[1]
+        assert {file.path: file.content for file in request.files} == session.working_files

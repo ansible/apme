@@ -80,6 +80,7 @@ class GraphBuilder:
         self._ext_defs = ext_definitions
         self._scan_root = scan_root
         self._graph = ContentGraph()
+        self._graph.scan_base = scan_root
         self._visited: set[str] = set()
         self._object_by_key: dict[str, object] = {}
         self._pending_role_dependencies: list[tuple[str, YAMLDict, int]] = []

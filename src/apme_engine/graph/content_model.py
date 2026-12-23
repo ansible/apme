@@ -30,9 +30,16 @@ class GraphState:
 
     Attributes:
         g: Backing directed multigraph of content nodes and edges.
+        scan_base: Filesystem root node ``file_path`` values are relative to
+            (empty when unknown).
+        scan_files: Uploaded file contents keyed by scan-base-relative POSIX
+            path.  Runtime-only transport data for validators (never
+            serialized); None when the scan tree is read from disk.
     """
 
     g: nx.MultiDiGraph
+    scan_base: str
+    scan_files: Mapping[str, bytes] | None
     _dirty_nodes: set[str]
     _execution_successors_cache: dict[str, set[str]] | None
     _transform_groups: list[TransformGroup]

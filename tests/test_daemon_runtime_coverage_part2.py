@@ -231,6 +231,24 @@ def test_chunked_should_include_branches(tmp_path: Path, monkeypatch: pytest.Mon
     ignored.write_text("x\n")
     assert chunked_fs._should_include(ignored, root, ["skipme.yml"]) is False
 
+    hosts = root / "hosts"
+    hosts.write_text("[web]\nh\n")
+    assert chunked_fs._should_include(hosts, root) is True
+    inventory_file = root / "inventory"
+    inventory_file.write_text("[web]\nh\n")
+    assert chunked_fs._should_include(inventory_file, root) is True
+    group_all = root / "group_vars" / "all"
+    group_all.parent.mkdir(parents=True, exist_ok=True)
+    group_all.write_text("color: blue\n")
+    assert chunked_fs._should_include(group_all, root) is True
+    host_var = root / "host_vars" / "h"
+    host_var.parent.mkdir(parents=True, exist_ok=True)
+    host_var.write_text("color: green\n")
+    assert chunked_fs._should_include(host_var, root) is True
+    extensionless_other = root / "notes"
+    extensionless_other.write_text("x\n")
+    assert chunked_fs._should_include(extensionless_other, root) is False
+
 
 def test_chunked_should_include_stat_oserror(tmp_path: Path) -> None:
     """Stat failures exclude the file.

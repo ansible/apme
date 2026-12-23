@@ -163,6 +163,14 @@ def _should_include(path: Path, root: Path, ignore_patterns: list[str] | None = 
         return True
     if path.name in ("playbook", "main", "meta", "handlers", "tasks", "vars", "defaults"):
         return True
+    # Inventory and vars files are commonly extensionless (``hosts``,
+    # ``inventory``, ``group_vars/all``, ``host_vars/h``) and L034 reads them
+    # from the uploaded scan snapshot.
+    if suffix == "":
+        if path.name in ("inventory", "hosts"):
+            return True
+        if any(part in ("group_vars", "host_vars") for part in parts[:-1]):
+            return True
     # Include small text files under roles/ and playbooks/
     return bool("roles" in parts or "playbooks" in parts or suffix in (".yml", ".yaml", ".j2"))
 
