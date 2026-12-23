@@ -12,9 +12,33 @@ from apme_engine.graph.types import RuleTag as Tag
 URL_PATTERN = re.compile(r"^https?://\S+$")
 
 
+def _entry_url(item: object) -> str | None:
+    """Return the URL to validate for a ``video_links`` entry.
+
+    Entries are either a URL string (the legacy form) or a mapping with a
+    string ``url`` key (the form used by Galaxy role metadata).
+
+    Args:
+        item: One element of ``galaxy_info.video_links``.
+
+    Returns:
+        The URL string to validate, or ``None`` when the entry has no usable URL.
+    """
+    if isinstance(item, str):
+        return item
+    if isinstance(item, dict):
+        url = item.get("url")
+        if isinstance(url, str):
+            return url
+    return None
+
+
 @dataclass
 class MetaVideoLinksGraphRule(GraphRule):
     """Validate ``galaxy_info.video_links`` entries are HTTP(S) URLs.
+
+    Entries may be URL strings or mappings with a ``url`` key (the Galaxy
+    role metadata form, optionally with a ``title``).
 
     Attributes:
         rule_id: Rule identifier.
@@ -87,7 +111,9 @@ class MetaVideoLinksGraphRule(GraphRule):
                 detail=cast(
                     YAMLDict,
                     {
-                        "message": "galaxy_info.video_links must be a list of URL strings",
+                        "message": (
+                            "galaxy_info.video_links must be a list of URL strings or mappings with a 'url' key"
+                        ),
                     },
                 ),
                 node_id=node_id,
@@ -96,11 +122,12 @@ class MetaVideoLinksGraphRule(GraphRule):
 
         invalid: list[str] = []
         for item in video_links:
-            if not isinstance(item, str):
+            url = _entry_url(item)
+            if url is None:
                 invalid.append(str(item))
                 continue
-            if not URL_PATTERN.match(item):
-                invalid.append(item)
+            if not URL_PATTERN.match(url):
+                invalid.append(url)
 
         verdict = bool(invalid)
         if verdict:
