@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from apme_engine.engine.graph_builder import GraphBuilder
-from apme_engine.engine.model_loader import load_playbook, load_role
+from apme_engine.engine.model_loader import load_playbook, load_repository, load_role
 from apme_engine.engine.models import ObjectList, YAMLDict
 from apme_engine.graph.content_graph import ContentGraph, ContentNode, EdgeType, NodeIdentity, NodeScope, NodeType
 from apme_engine.graph.rule_base import GraphRule
@@ -89,6 +89,38 @@ def _make_task(
     g.add_edge(pb.node_id, play.node_id, EdgeType.CONTAINS)
     g.add_edge(play.node_id, task.node_id, EdgeType.CONTAINS)
     return g, task.node_id
+
+
+def _build_role_project(root: Path, tasks_yaml: str) -> ContentGraph:
+    """Build a ContentGraph from an on-disk role project.
+
+    Uses the repository loader and graph builder so module options have the
+    same normalized shape as a production scan.
+
+    Args:
+        root: Temporary project root.
+        tasks_yaml: Body of ``roles/fixture_role/tasks/main.yml``.
+
+    Returns:
+        ContentGraph built through the production parsing pipeline.
+    """
+    role = root / "roles" / "fixture_role"
+    (role / "tasks").mkdir(parents=True)
+    (role / "meta").mkdir()
+    (root / "playbook.yml").write_text(
+        "---\n"
+        "- name: Check role fixture\n"
+        "  hosts: localhost\n"
+        "  gather_facts: false\n"
+        "  roles:\n"
+        "    - role: fixture_role\n"
+    )
+    (role / "meta" / "main.yml").write_text("---\ndependencies: []\n")
+    (role / "tasks" / "helper.yml").write_text("---\n- name: Helper\n  ansible.builtin.debug:\n    msg: fixture\n")
+    (role / "tasks" / "main.yml").write_text("---\n" + tasks_yaml)
+    repository = load_repository(str(root), use_ansible_doc=False, load_children=True)
+    definitions = {"playbooks": repository.playbooks, "taskfiles": repository.taskfiles, "roles": repository.roles}
+    return GraphBuilder({"root": {"definitions": definitions}}, {}).build()
 
 
 # ---------------------------------------------------------------------------
@@ -602,6 +634,38 @@ class TestL085RolePathIncludeGraphRule:
         assert result is not None
         assert result.verdict is True
 
+    def test_violation_freeform_raw(self, rule: RolePathIncludeGraphRule) -> None:
+        """Free-form include path stored under ``_raw`` violates.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        mo: YAMLDict = {"_raw": "{{ task_file }}"}
+        g, tid = _make_task(
+            module="ansible.builtin.include_tasks",
+            module_options=mo,
+            file_path="project/roles/web/tasks/main.yml",
+        )
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is True
+
+    def test_violation_raw_params(self, rule: RolePathIncludeGraphRule) -> None:
+        """Free-form include path stored under ``_raw_params`` violates.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        mo: YAMLDict = {"_raw_params": "{{ task_file }}"}
+        g, tid = _make_task(
+            module="ansible.builtin.include_tasks",
+            module_options=mo,
+            file_path="project/roles/web/tasks/main.yml",
+        )
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is True
+
     def test_no_violation_with_role_path(self, rule: RolePathIncludeGraphRule) -> None:
         """Include with role_path prefix passes.
 
@@ -661,6 +725,34 @@ class TestL085RolePathIncludeGraphRule:
             file_path="playbooks/site.yml",
         )
         assert not rule.match(g, tid)
+
+    def test_pipeline_freeform_include_reports_source_line(
+        self, rule: RolePathIncludeGraphRule, tmp_path: Path
+    ) -> None:
+        """A free-form templated include in a role is reported at its task line.
+
+        The graph stores free-form module arguments under ``_raw``. The explicit
+        ``role_path`` and static controls on the following lines stay clean.
+        Verified against ansible-core 2.21.2 (the project requires >= 2.20.7).
+
+        Args:
+            rule: Rule instance under test.
+            tmp_path: Temporary project root.
+        """
+        graph = _build_role_project(
+            tmp_path,
+            "- name: L085 trigger\n"
+            '  ansible.builtin.include_tasks: "{{ platform }}/helper.yml"\n'
+            "- name: L085 control\n"
+            '  ansible.builtin.include_tasks: "{{ role_path }}/tasks/helper.yml"\n'
+            "- name: L085 static control\n"
+            "  ansible.builtin.include_tasks: helper.yml\n",
+        )
+        violations = graph_report_to_violations(scan(graph, [rule]))
+        l085 = [v for v in violations if v["rule_id"] == "L085"]
+        assert len(l085) == 1
+        assert str(l085[0]["file"]).endswith("roles/fixture_role/tasks/main.yml")
+        assert l085[0]["line"] == 2
 
 
 # ---------------------------------------------------------------------------

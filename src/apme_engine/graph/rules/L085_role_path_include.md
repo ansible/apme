@@ -9,7 +9,9 @@ scope: task
 
 Use `{{ role_path }}/...` prefix for include paths containing variables within roles to avoid search-path surprises.
 
-Only fires inside `roles/` directories for include_tasks/include_vars with variable paths.
+Only fires inside `roles/` directories for `include_tasks`/`include_vars` with variable paths.
+Both the `file:` argument and free-form arguments (`include_tasks: "{{ platform }}/tasks.yml"`) are inspected.
+Static relative paths are allowed: Ansible resolves them against the role's own `tasks/` or `vars/` directory.
 
 ### Example: violation
 
