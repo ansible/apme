@@ -10,6 +10,7 @@ import pytest
 from apme_mcp.gateway_client import (
     GatewayClient,
     GatewayError,
+    path_segment,
     project_path,
     scrub_embedded_credentials,
     strip_url_credentials,
@@ -438,3 +439,13 @@ def test_project_path_rejects_dot_segments() -> None:
         project_path("..")
     with pytest.raises(ValueError):
         project_path(".", "/operation")
+
+
+def test_path_segment_rejects_dot_segments_and_slashes() -> None:
+    for bad in (".", "..", "a/b", ""):
+        with pytest.raises(ValueError):
+            path_segment(bad, name="scan_id")
+
+
+def test_path_segment_quotes_reserved_characters() -> None:
+    assert path_segment("scan 42#x", name="scan_id") == "scan%2042%23x"

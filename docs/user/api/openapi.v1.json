@@ -2800,7 +2800,7 @@
         "type": "object"
       },
       "ViolationDetail": {
-        "description": "Violation row.\n\nAttributes:\n    id: Auto-increment ID.\n    rule_id: Rule identifier (e.g. L001).\n    level: Severity level string.\n    message: Human-readable description.\n    file: Relative file path.\n    line: Line number or None.\n    path: YAML path within the file.\n    remediation_class: Numeric remediation tier.\n    remediation_resolution: Numeric remediation resolution status.\n    scope: Numeric rule scope.\n    validator_source: Validator that produced this (native, opa, ansible, gitleaks).\n    original_yaml: Full node YAML as originally written.\n    fixed_yaml: Node YAML after transforms (fixed violations only).\n    co_fixes: Other rule IDs whose fixes are included in this node's diff.\n    node_line_start: File line where the node starts.\n    node_type: ContentGraph NodeType value (task, block, play, \u2026).\n    ai_reason: Why the AI could not fix this violation (ai_abstained only).\n    ai_suggestion: Manual remediation guidance from the AI (ai_abstained only).\n    audit_metadata: Parsed audit rule payloads when present.\n    suppressed: True if this violation matches an active suppression (ADR-055).\n    review_status: Human/gate decision (ADR-062); null if never reviewed.",
+        "description": "Violation row.\n\nAttributes:\n    id: Auto-increment ID.\n    scan_id: UUID of the scan (activity) that produced this row (issue #1029);\n        lets paged clients detect and pin the serving run.\n    rule_id: Rule identifier (e.g. L001).\n    level: Severity level string.\n    message: Human-readable description.\n    file: Relative file path.\n    line: Line number or None.\n    path: YAML path within the file.\n    remediation_class: Numeric remediation tier.\n    remediation_resolution: Numeric remediation resolution status.\n    scope: Numeric rule scope.\n    validator_source: Validator that produced this (native, opa, ansible, gitleaks).\n    original_yaml: Full node YAML as originally written.\n    fixed_yaml: Node YAML after transforms (fixed violations only).\n    co_fixes: Other rule IDs whose fixes are included in this node's diff.\n    node_line_start: File line where the node starts.\n    node_type: ContentGraph NodeType value (task, block, play, \u2026).\n    ai_reason: Why the AI could not fix this violation (ai_abstained only).\n    ai_suggestion: Manual remediation guidance from the AI (ai_abstained only).\n    audit_metadata: Parsed audit rule payloads when present.\n    suppressed: True if this violation matches an active suppression (ADR-055).\n    review_status: Human/gate decision (ADR-062); null if never reviewed.",
         "properties": {
           "ai_reason": {
             "default": "",
@@ -2904,6 +2904,11 @@
           },
           "rule_id": {
             "title": "Rule Id",
+            "type": "string"
+          },
+          "scan_id": {
+            "default": "",
+            "title": "Scan Id",
             "type": "string"
           },
           "scope": {
@@ -4637,6 +4642,114 @@
           }
         },
         "summary": "Trigger Project Scan"
+      }
+    },
+    "/api/v1/projects/{project_id}/scans/{scan_id}/violations": {
+      "get": {
+        "description": "Return violations pinned to one scan of a project (issue #1029).\n\nUnlike ``GET /projects/{id}/violations`` (always the latest scan), this\nread is stable: a newer scan finishing mid-paging cannot change the\nserving set. Each row carries its ``scan_id``.\n\nArgs:\n    project_id: Project UUID.\n    scan_id: UUID of the scan (activity) to read.\n    severity: Optional severity filter.\n    rule_id: Optional rule_id filter.\n    limit: Maximum rows.\n    offset: Rows to skip.\n\nReturns:\n    List of violation details for the pinned scan.\n\nRaises:\n    HTTPException: 404 if the project or scan is not found, the scan\n        belongs to a different project, or the scan has not completed\n        yet (a live proposal stub has no persisted findings).",
+        "operationId": "list_scan_violations_api_v1_projects__project_id__scans__scan_id__violations_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "scan_id",
+            "required": true,
+            "schema": {
+              "title": "Scan Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "severity",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Severity"
+            }
+          },
+          {
+            "in": "query",
+            "name": "rule_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Rule Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ViolationDetail"
+                  },
+                  "title": "Response List Scan Violations Api V1 Projects  Project Id  Scans  Scan Id  Violations Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Scan Violations"
       }
     },
     "/api/v1/projects/{project_id}/trend": {

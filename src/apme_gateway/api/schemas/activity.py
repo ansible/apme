@@ -70,6 +70,8 @@ class ViolationDetail(BaseModel):  # type: ignore[misc]
 
     Attributes:
         id: Auto-increment ID.
+        scan_id: UUID of the scan (activity) that produced this row (issue #1029);
+            lets paged clients detect and pin the serving run.
         rule_id: Rule identifier (e.g. L001).
         level: Severity level string.
         message: Human-readable description.
@@ -93,6 +95,7 @@ class ViolationDetail(BaseModel):  # type: ignore[misc]
     """
 
     id: int
+    scan_id: str = ""
     rule_id: str
     level: str
     message: str

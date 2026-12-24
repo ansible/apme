@@ -28,6 +28,23 @@ _HEALTH_DECAY_RATE = 150
 
 _HEALTH_DECAY_RATE = 150
 
+# Prefix of the placeholder session a live proposal stub uses until
+# ``ReportFixCompleted`` rewrites the scan row with the engine session hash
+# (ADR-062 Phase 2). A scan still carrying it has no persisted snapshot yet.
+LIVE_SCAN_SESSION_PREFIX = "op-"
+
+
+def is_live_scan_stub(session_id: str | None) -> bool:
+    """Return whether a scan row is still an unfinished live proposal stub.
+
+    Args:
+        session_id: Scan row's session identifier.
+
+    Returns:
+        True while the row carries the ``op-<scan_id>`` placeholder session.
+    """
+    return str(session_id or "").startswith(LIVE_SCAN_SESSION_PREFIX)
+
 
 def _chunked_not_in(column: ColumnElement[Any], ids: set[int]) -> ColumnElement[bool]:
     """Build a NOT IN exclusion filter safe for the active dialect's bind limit.

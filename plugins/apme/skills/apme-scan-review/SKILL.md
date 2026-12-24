@@ -19,7 +19,9 @@ Assess project health through the APME MCP server. Keep this workflow read-only.
 4. Call `wait_for_operation` with that `operation_id` until the scan reaches `completed`, `failed`, `cancelled`, `expired`, or `pr_submitted`, or the wait limit is reached. If the wait reports `superseded`, another operation replaced the started scan on the project: report that the scan was superseded and do not record or summarize the replacement's findings. If it times out, report the operation ID and continue with `get_operation`, verifying its `operation_id` still matches the started operation — a mismatch means the scan was superseded and must not be summarized as the requested result.
 5. If the scan failed, report status and error details. Do not retry repeatedly.
 6. For a completed scan, record the completed operation's `scan_id`, then call:
-   - `get_project_violations` with paging until all findings are retrieved.
+   - `get_project_violations` with paging until all findings are retrieved,
+     passing the recorded `scan_id` so every page is served by the completed
+     scan even if a newer scan finishes mid-paging; do not page without it.
    - `get_project_dependencies`.
    - `get_project_sbom`.
    - `get_project_graph` only when graph context helps explain a finding.
@@ -33,10 +35,12 @@ Assess project health through the APME MCP server. Keep this workflow read-only.
    evidence with unverified scan provenance unless the response identifies
    the started scan, and do not use graph data with unverified provenance to
    explain a specific finding as though both came from the same scan.
-7. Findings pages are served from the project's newest scan by creation time,
-   and each page independently selects that scan; pages do not carry the scan
-   ID that served them, so page-level provenance cannot be verified. After
-   paging, call `get_project_activity` and compare the first item's
+7. If step 6 read findings without a `scan_id`, pages are served from the
+   project's newest scan by creation time, and each page independently selects
+   that scan; pages do not carry the scan ID that served them, so page-level
+   provenance cannot be verified. Pages read with the recorded `scan_id` come
+   from that scan; skip the rest of this step for them. For unpinned pages,
+   after paging, call `get_project_activity` and compare the first item's
    `scan_id` with the recorded scan ID. Do not use `get_operation` for this
    check; its snapshot can keep a finished operation's `scan_id` after a newer
    scan is linked to the project. If the IDs differ, a newer scan finished

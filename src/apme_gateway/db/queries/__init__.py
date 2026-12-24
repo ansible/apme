@@ -192,6 +192,9 @@ from apme_gateway.db.queries.scans import (
     get_scan as get_scan,
 )
 from apme_gateway.db.queries.scans import (
+    get_servable_scan_project_id as get_servable_scan_project_id,
+)
+from apme_gateway.db.queries.scans import (
     get_session as get_session,
 )
 from apme_gateway.db.queries.scans import (

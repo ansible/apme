@@ -2491,3 +2491,35 @@ async def test_get_proposals_returns_when_stream_reports_ai_triage(monkeypatch: 
     assert result["status"] == "awaiting_ai_triage"
     assert result["operation_id"] == "op-1"
     assert result["ai_triage_candidates"] == [{"path": "tasks/main.yml", "rule_ids": ["yaml-structure"]}]
+
+
+@pytest.mark.asyncio
+async def test_get_project_violations_rejects_unsafe_scan_id(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[tuple[str, str]] = []
+
+    async def fake_call(method: str, path: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        calls.append((method, path))
+        return {"ok": True}
+
+    monkeypatch.setattr(server, "_call", fake_call)
+
+    # A dot segment would be normalized away, turning the pinned read into
+    # the unpinned latest-scan route.
+    for bad in ("..", ".", "scan/../../violations", ""):
+        with pytest.raises(ValueError):
+            await server.get_project_violations("project-1", scan_id=bad)
+    assert calls == []
+
+
+@pytest.mark.asyncio
+async def test_get_project_violations_quotes_scan_id_segment(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[tuple[str, str]] = []
+
+    async def fake_call(method: str, path: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        calls.append((method, path))
+        return {"ok": True}
+
+    monkeypatch.setattr(server, "_call", fake_call)
+
+    assert await server.get_project_violations("project-1", scan_id="scan 42#x") == {"ok": True}
+    assert calls == [("GET", "/api/v1/projects/project-1/scans/scan%2042%23x/violations?limit=50&offset=0")]

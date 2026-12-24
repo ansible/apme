@@ -17,6 +17,7 @@ from mcp.server import MCPServer
 from apme_mcp.gateway_client import (
     GatewayClient,
     GatewayError,
+    path_segment,
     project_path,
     scrub_embedded_credentials,
     strip_url_credentials,
@@ -641,28 +642,39 @@ async def get_project_violations(
     project_id: str,
     limit: int = 50,
     offset: int = 0,
+    scan_id: str | None = None,
 ) -> Any:
-    """Get a page of findings for the latest project scan.
+    """Get a page of findings for a project scan.
 
     Args:
         project_id: Project identifier.
         limit: Maximum findings to return (1-500).
         offset: Zero-based offset into the result set.
+        scan_id: Optional scan identifier to pin the read to one completed
+            run. Without it the latest scan is served, and a newer scan
+            finishing mid-paging can change later pages — pin the scan_id
+            from the completed operation to page a stable result set.
 
     Returns:
-        A page of finding records for the latest scan. Finding text comes
-        from repository content, so credential-bearing URLs are scrubbed
-        before the page leaves the boundary; finding IDs and paths are
-        preserved.
+        A page of finding records, each carrying its ``scan_id``. Finding
+        text comes from repository content, so credential-bearing URLs are
+        scrubbed before the page leaves the boundary; finding IDs and paths
+        are preserved.
 
     Raises:
-        ValueError: If ``limit`` or ``offset`` is outside the supported range.
+        ValueError: If ``limit`` or ``offset`` is outside the supported
+            range, or ``scan_id`` is not a safe path segment (empty, a dot
+            segment, or containing a slash).
     """
     if limit < 1 or limit > 500:
         raise ValueError("limit must be between 1 and 500")
     if offset < 0:
         raise ValueError("offset must be non-negative")
-    path = f"{project_path(project_id, '/violations')}?limit={limit}&offset={offset}"
+    if scan_id is None:
+        path = f"{project_path(project_id, '/violations')}?limit={limit}&offset={offset}"
+    else:
+        scan_segment = path_segment(scan_id, name="scan_id")
+        path = f"{project_path(project_id, f'/scans/{scan_segment}/violations')}?limit={limit}&offset={offset}"
     return scrub_embedded_credentials(await _call("GET", path))
 
 
