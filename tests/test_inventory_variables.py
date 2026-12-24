@@ -214,6 +214,21 @@ def _stacked_merge_yaml(levels: int, *, top_level_merge: bool) -> str:
     return "---\n" + "\n".join(lines) + "\n"
 
 
+def _linear_merge_yaml(levels: int) -> str:
+    """Build a YAML document with a linear chain of merge aliases.
+
+    Args:
+        levels: Number of successive aliases, each adding one pair.
+
+    Returns:
+        YAML text whose deepest mapping merges through every prior mapping.
+    """
+    lines = ["a0: &a0 {k0: 0}"]
+    for level in range(1, levels + 1):
+        lines.append(f"a{level}: &a{level} {{<<: *a{level - 1}, k{level}: {level}}}")
+    return "---\n" + "\n".join(lines) + "\n"
+
+
 # ---------------------------------------------------------------------------
 # Inventory discovery and precedence
 # ---------------------------------------------------------------------------
@@ -306,6 +321,17 @@ class TestDiscoverInventory:
         _write(tmp_path, "inventory/settings.yml", "---\ntimeout: 30\nretries:\n  count: 3\n")
         _write(tmp_path, "group_vars/all.yml", "---\ncolor: blue\n")
         assert discover_inventory(str(tmp_path / "playbook.yml")) is None
+
+    def test_extensionless_inventory_in_inventories_directory(self, tmp_path: Path) -> None:
+        """An extensionless environment inventory is parsed like Ansible does.
+
+        Args:
+            tmp_path: Temporary project directory.
+        """
+        _write(tmp_path, "inventories/production", "[web]\nweb01\n")
+        inventory = discover_inventory(str(tmp_path / "playbook.yml"))
+        assert inventory is not None
+        assert inventory.all_hosts() == {"web01"}
 
     def test_relative_playbook_path_requires_scan_base(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """A relative playbook path is never resolved against the process directory.
@@ -518,6 +544,112 @@ class TestL034Inventory:
         _write(tmp_path, "playbook.yml", "---\n- name: play\n  hosts: all\n  tasks: []\n")
         result = _run_l034(tmp_path, "all")
         assert result.verdict is False
+
+    def test_imported_playbook_hosts_are_counted(self, tmp_path: Path) -> None:
+        """A host run by an imported playbook keeps the override in use.
+
+        Args:
+            tmp_path: Temporary project directory.
+        """
+        _write(tmp_path, "inventory.yml", _TWO_GROUP_INVENTORY)
+        _write(tmp_path, "site.yml", "---\n- name: web\n  hosts: web\n  tasks: []\n")
+        _write(tmp_path, "db.yml", "---\n- name: db\n  hosts: db\n  tasks: []\n")
+        _write(tmp_path, "group_vars/all.yml", "---\ncolor: blue\n")
+        _write(tmp_path, "group_vars/web.yml", "---\ncolor: green\n")
+
+        graph = ContentGraph()
+        graph.scan_base = str(tmp_path)
+        site = ContentNode(
+            identity=NodeIdentity(path="site.yml", node_type=NodeType.PLAYBOOK),
+            file_path="site.yml",
+            line_start=1,
+            scope=NodeScope.OWNED,
+        )
+        db = ContentNode(
+            identity=NodeIdentity(path="db.yml", node_type=NodeType.PLAYBOOK),
+            file_path="db.yml",
+            line_start=1,
+            scope=NodeScope.OWNED,
+        )
+        web_play = ContentNode(
+            identity=NodeIdentity(path="site.yml/plays[0]", node_type=NodeType.PLAY),
+            file_path="site.yml",
+            line_start=2,
+            options={"hosts": "web"},
+            scope=NodeScope.OWNED,
+        )
+        db_play = ContentNode(
+            identity=NodeIdentity(path="db.yml/plays[0]", node_type=NodeType.PLAY),
+            file_path="db.yml",
+            line_start=2,
+            options={"hosts": "db"},
+            scope=NodeScope.OWNED,
+        )
+        for node in (site, db, web_play, db_play):
+            graph.add_node(node)
+        graph.add_edge(site.node_id, web_play.node_id, EdgeType.CONTAINS)
+        graph.add_edge(site.node_id, db.node_id, EdgeType.IMPORT)
+        graph.add_edge(db.node_id, db_play.node_id, EdgeType.CONTAINS)
+
+        result = UnusedOverrideGraphRule().process(graph, site.node_id)
+        assert result is not None
+        assert result.verdict is False
+
+    def test_unparsed_imported_playbook_suppresses_findings(self, tmp_path: Path) -> None:
+        """An imported playbook without parsed plays is treated as unresolved.
+
+        Args:
+            tmp_path: Temporary project directory.
+        """
+        _write(tmp_path, "inventory.yml", _TWO_GROUP_INVENTORY)
+        _write(tmp_path, "site.yml", "---\n- name: web\n  hosts: web\n  tasks: []\n")
+        _write(tmp_path, "group_vars/all.yml", "---\ncolor: blue\n")
+        _write(tmp_path, "group_vars/web.yml", "---\ncolor: green\n")
+
+        graph = ContentGraph()
+        graph.scan_base = str(tmp_path)
+        site = ContentNode(
+            identity=NodeIdentity(path="site.yml", node_type=NodeType.PLAYBOOK),
+            file_path="site.yml",
+            line_start=1,
+            scope=NodeScope.OWNED,
+        )
+        imported = ContentNode(
+            identity=NodeIdentity(path="db.yml", node_type=NodeType.PLAYBOOK),
+            file_path="db.yml",
+            line_start=1,
+            scope=NodeScope.OWNED,
+        )
+        web_play = ContentNode(
+            identity=NodeIdentity(path="site.yml/plays[0]", node_type=NodeType.PLAY),
+            file_path="site.yml",
+            line_start=2,
+            options={"hosts": "web"},
+            scope=NodeScope.OWNED,
+        )
+        for node in (site, imported, web_play):
+            graph.add_node(node)
+        graph.add_edge(site.node_id, web_play.node_id, EdgeType.CONTAINS)
+        graph.add_edge(site.node_id, imported.node_id, EdgeType.IMPORT)
+
+        result = UnusedOverrideGraphRule().process(graph, site.node_id)
+        assert result is not None
+        assert result.verdict is False
+
+    def test_nested_host_vars_directory_prevents_wrong_winner(self, tmp_path: Path) -> None:
+        """Nested extensionless host_vars directories are loaded recursively.
+
+        Args:
+            tmp_path: Temporary project directory.
+        """
+        _write(tmp_path, "inventory.yml", _TWO_GROUP_INVENTORY)
+        _write(tmp_path, "playbook.yml", "---\n- name: play\n  hosts: web\n  tasks: []\n")
+        _write(tmp_path, "group_vars/all.yml", "---\ncolor: blue\n")
+        _write(tmp_path, "group_vars/web.yml", "---\ncolor: green\n")
+        _write(tmp_path, "host_vars/w/platform/main.yml", "---\ncolor: blue\n")
+        result = _run_l034(tmp_path, "web")
+        assert result.verdict is True
+        assert _reported(result) == {("group_vars/web.yml", "color")}
 
     def test_direct_helper_returns_no_override_for_untargeted_host(self, tmp_path: Path) -> None:
         """The helper only reports definitions for hosts it is asked about.
@@ -892,6 +1024,54 @@ class TestInventoryParsingRegressions:
             inventory = discover_inventory(str(tmp_path / "playbook.yml"))
         assert inventory is None
         assert any("merge expansion" in record.getMessage() for record in caplog.records)
+
+    def test_deep_linear_merge_chain_is_rejected_without_recursion_error(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """A long linear alias chain is bounded iteratively in both loaders.
+
+        Args:
+            tmp_path: Temporary project directory.
+            caplog: Pytest log capture fixture.
+        """
+        text = _linear_merge_yaml(1500)
+        _write(tmp_path, "playbook.yml", "---\n- name: play\n  hosts: web\n  tasks: []\n")
+        _write(tmp_path, "inventory.yml", text)
+        with caplog.at_level(logging.WARNING):
+            inventory = discover_inventory(str(tmp_path / "playbook.yml"))
+        assert inventory is None
+        assert any("merge expansion" in record.getMessage() for record in caplog.records)
+
+        _fixture_project(tmp_path)
+        _write(tmp_path, "group_vars/all.yml", text)
+        result = _run_l034(tmp_path, "apme_fixture_hosts")
+        assert result.verdict is False
+        assert not result.detail
+
+    @pytest.mark.parametrize(  # type: ignore[untyped-decorator]
+        "inventory_text",
+        [
+            "---\nall:\n  children:\n    web:\n      hosts:\n        node[1:1000000000]:\n",
+            "---\nall:\n  children:\n    web:\n      hosts:\n        node[1:10000]-[1:10000]:\n",
+            "[web]\nnode[1:1000000000]\n",
+        ],
+    )
+    def test_oversized_host_expansions_are_rejected(
+        self, tmp_path: Path, inventory_text: str, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Range cardinality and Cartesian totals are checked before allocation.
+
+        Args:
+            tmp_path: Temporary project directory.
+            inventory_text: Inventory with an oversized host declaration.
+            caplog: Pytest log capture fixture.
+        """
+        suffix = ".ini" if inventory_text.startswith("[") else ".yml"
+        _write(tmp_path, f"inventory{suffix}", inventory_text)
+        with caplog.at_level(logging.WARNING):
+            inventory = discover_inventory(str(tmp_path / "playbook.yml"))
+        assert inventory is None
+        assert any("could not be expanded" in record.getMessage() for record in caplog.records)
 
     def test_load_failure_marks_vars_entity_opaque(self, tmp_path: Path) -> None:
         """A dropped vars file suppresses findings it could have invalidated.

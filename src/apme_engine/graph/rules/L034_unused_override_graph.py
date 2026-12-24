@@ -14,8 +14,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
-from apme_engine.graph.content_graph import ContentGraph, ContentNode, NodeType
+from apme_engine.graph.content_graph import ContentGraph, ContentNode, EdgeType, NodeType
 from apme_engine.graph.inventory_variables import (
+    InventoryData,
     discover_inventory,
     resolve_host_pattern,
     unused_inventory_overrides,
@@ -104,6 +105,59 @@ def _defines_variables(graph: ContentGraph, node_id: str) -> bool:
     return bool(node.set_facts)
 
 
+def _playbook_targeted_hosts(
+    graph: ContentGraph,
+    playbook_id: str,
+    inventory: InventoryData,
+    visited: set[str],
+) -> set[str] | None:
+    """Resolve hosts targeted by a playbook and its imported playbooks.
+
+    Follows static ``import_playbook`` (``IMPORT``) edges recursively, so a
+    value used by an imported play is not reported as unused for the root
+    playbook.  Returns None when any direct or imported play cannot be
+    resolved, or when an imported playbook node has no parsed plays/imports
+    (for example a stub for a missing file), so callers stay conservative.
+
+    Args:
+        graph: The full ContentGraph.
+        playbook_id: PLAYBOOK node to inspect.
+        inventory: Parsed inventory used to resolve ``hosts`` patterns.
+        visited: Playbook node IDs already visited on this traversal.
+
+    Returns:
+        Union of targeted host names, or None when it cannot be resolved.
+    """
+    if playbook_id in visited:
+        return set()
+    playbook = graph.get_node(playbook_id)
+    if playbook is None or playbook.node_type != NodeType.PLAYBOOK:
+        return None
+    visited.add(playbook_id)
+
+    targeted: set[str] = set()
+    saw_content = False
+    for play in graph.children(playbook_id):
+        if play.node_type != NodeType.PLAY:
+            continue
+        saw_content = True
+        hosts = resolve_host_pattern(inventory, play.options.get("hosts"))
+        if hosts is None:
+            return None
+        targeted |= hosts
+
+    for imported_id, _attrs in graph.edges_from(playbook_id, EdgeType.IMPORT):
+        saw_content = True
+        imported_hosts = _playbook_targeted_hosts(graph, imported_id, inventory, visited)
+        if imported_hosts is None:
+            return None
+        targeted |= imported_hosts
+
+    if not saw_content:
+        return None
+    return targeted
+
+
 def _check_inventory(
     graph: ContentGraph,
     playbook: ContentNode,
@@ -112,12 +166,13 @@ def _check_inventory(
     """Flag inventory overrides unused by every host targeted by the playbook.
 
     Inventory files are discovered relative to the playbook's scan base,
-    then every play's ``hosts`` pattern is resolved.  A ``group_vars`` or
+    then every play's ``hosts`` pattern is resolved, including plays in
+    playbooks reached through ``import_playbook``.  A ``group_vars`` or
     ``host_vars`` definition is reported only when a strictly
     higher-precedence definition wins with a different value for every
     targeted host that loads it.  If any play's hosts cannot be resolved,
-    no finding is reported: a variable used by that play must not be
-    flagged as unused.
+    including an imported playbook that is missing or unparsed, no finding is
+    reported: a variable used by that play must not be flagged as unused.
 
     Args:
         graph: The full ContentGraph.
@@ -137,15 +192,7 @@ def _check_inventory(
     if inventory is None:
         return clean
 
-    targeted: set[str] = set()
-    for play in graph.children(playbook.node_id):
-        if play.node_type != NodeType.PLAY:
-            continue
-        hosts = resolve_host_pattern(inventory, play.options.get("hosts"))
-        if hosts is None:
-            return clean
-        targeted |= hosts
-
+    targeted = _playbook_targeted_hosts(graph, playbook.node_id, inventory, set())
     if not targeted:
         return clean
 

@@ -481,8 +481,10 @@ def _iter_inventory_files(playbook: Path, view: _FileView) -> Iterator[Path]:
         view: Scan tree to read from.
 
     Yields:
-        Path: Inventory file paths (YAML or INI, plus extensionless files
-        named ``inventory`` or ``hosts``).
+        Path: Inventory file paths. YAML (``.yml``/``.yaml``) and INI
+        (``.ini``) files are always candidates, as are extensionless files
+        inside ``inventory``/``inventories`` directories and the common
+        extensionless root names ``inventory`` and ``hosts``.
     """
     seen: set[Path] = set()
     for root in _inventory_roots(playbook):
@@ -494,8 +496,8 @@ def _iter_inventory_files(playbook: Path, view: _FileView) -> Iterator[Path]:
                 entry = inv_dir / name
                 if name.startswith(".") or not view.is_file(entry):
                     continue
-                if entry.suffix.lower() not in (".yml", ".yaml", ".ini") and entry.name not in ("inventory", "hosts"):
-                    logger.debug("Skipping extensionless inventory candidate %s", entry)
+                if entry.suffix and entry.suffix.lower() not in (".yml", ".yaml", ".ini"):
+                    logger.debug("Skipping non-inventory candidate %s", entry)
                     continue
                 if entry in seen:
                     continue
@@ -716,6 +718,9 @@ def _iter_yaml_nodes(root: yaml.Node) -> Iterator[yaml.Node]:
 def _merge_expanded_pairs(node: yaml.MappingNode, sizes: dict[int, int]) -> int:
     """Count the pairs a mapping expands to after ``<<`` merges, bounded.
 
+    Uses an iterative post-order walk so a long linear merge chain cannot
+    exhaust the Python call stack before the pair budget is checked.
+
     Args:
         node: Mapping node to size.
         sizes: Memo of already-sized mappings, keyed by node identity.
@@ -723,25 +728,52 @@ def _merge_expanded_pairs(node: yaml.MappingNode, sizes: dict[int, int]) -> int:
     Returns:
         Expanded pair count, capped just above ``_MAX_MERGE_PAIRS``.
     """
-    cached = sizes.get(id(node))
-    if cached is not None:
-        return cached
-    # Guard a recursive merge alias: it cannot be expanded coherently.
-    sizes[id(node)] = _MAX_MERGE_PAIRS + 1
-    total = 0
-    for key_node, value_node in node.value:
-        if key_node.tag == "tag:yaml.org,2002:merge":
-            merged = value_node.value if isinstance(value_node, yaml.SequenceNode) else [value_node]
-            for item in merged:
-                if isinstance(item, yaml.MappingNode):
-                    total += _merge_expanded_pairs(item, sizes)
-        else:
-            total += 1
-        if total > _MAX_MERGE_PAIRS:
-            total = _MAX_MERGE_PAIRS + 1
-            break
-    sizes[id(node)] = total
-    return total
+    cap = _MAX_MERGE_PAIRS + 1
+
+    def own_pairs_and_children(mapping: yaml.MappingNode) -> tuple[int, list[yaml.MappingNode]]:
+        own = 0
+        children: list[yaml.MappingNode] = []
+        for key_node, value_node in mapping.value:
+            if key_node.tag == "tag:yaml.org,2002:merge":
+                merged = value_node.value if isinstance(value_node, yaml.SequenceNode) else [value_node]
+                children.extend(item for item in merged if isinstance(item, yaml.MappingNode))
+            else:
+                own += 1
+        return own, children
+
+    node_id = id(node)
+    if node_id in sizes:
+        return sizes[node_id]
+    stack: list[tuple[yaml.MappingNode, bool]] = [(node, False)]
+    active: set[int] = set()
+    while stack:
+        current, expanded = stack.pop()
+        current_id = id(current)
+        if current_id in sizes:
+            continue
+        if expanded:
+            active.discard(current_id)
+            own, children = own_pairs_and_children(current)
+            total = own
+            for child in children:
+                total += sizes.get(id(child), cap)
+                if total > _MAX_MERGE_PAIRS:
+                    total = cap
+                    break
+            sizes[current_id] = total
+            continue
+        if current_id in active:
+            # A recursive merge alias cannot be expanded coherently; mark it
+            # over budget so every mapping that depends on it is rejected.
+            sizes[current_id] = cap
+            continue
+        active.add(current_id)
+        stack.append((current, True))
+        _own, children = own_pairs_and_children(current)
+        for child in reversed(children):
+            if id(child) not in sizes:
+                stack.append((child, False))
+    return sizes[node_id]
 
 
 def _check_merge_budget(root: yaml.Node) -> None:
@@ -858,6 +890,9 @@ def _expand_range_token(start: str, end: str, stride_text: str | None) -> list[s
         first = int(start)
         last = int(end)
         step = stride if last >= first else -stride
+        count = abs(last - first) // stride + 1
+        if count > _MAX_HOST_EXPANSION:
+            raise ValueError(f"host range expands to more than {_MAX_HOST_EXPANSION} hosts")
         stop = last + 1 if step > 0 else last - 1
         values = range(first, stop, step)
         if len(start) > 1 and start.startswith("0") and len(start) == len(end):
@@ -869,12 +904,13 @@ def _expand_range_token(start: str, end: str, stride_text: str | None) -> list[s
         first = ord(start)
         last = ord(end)
         step = stride if last >= first else -stride
+        count = abs(last - first) // stride + 1
+        if count > _MAX_HOST_EXPANSION:
+            raise ValueError(f"host range expands to more than {_MAX_HOST_EXPANSION} hosts")
         stop = last + 1 if step > 0 else last - 1
         result = [chr(value) for value in range(first, stop, step)]
     else:
         raise ValueError(f"unsupported host range [{start}:{end}]")
-    if len(result) > _MAX_HOST_EXPANSION:
-        raise ValueError(f"host range expands to more than {_MAX_HOST_EXPANSION} hosts")
     return result
 
 
@@ -911,6 +947,8 @@ def _expand_host_names(declaration: str) -> list[str]:
                 continue
             changed = True
             values = _expand_range_token(match.group(1), match.group(2), match.group(3))
+            if len(expanded) + len(values) > _MAX_HOST_EXPANSION:
+                raise ValueError(f"host declaration expands to more than {_MAX_HOST_EXPANSION} hosts")
             for value in values:
                 expanded.append(name[: match.start()] + value + name[match.end() :])
         if not changed:
@@ -1136,6 +1174,36 @@ def _group_members(children: dict[str, set[str]], hosts: dict[str, set[str]]) ->
     return members
 
 
+def _iter_dir_vars_files(directory: Path, view: _FileView, seen: set[Path]) -> Iterator[Path]:
+    """Yield vars files under a directory-form entry, recursively.
+
+    Ansible loads files from nested extensionless directories inside
+    ``group_vars/<entity>/`` or ``host_vars/<entity>/`` (for example
+    ``host_vars/h/platform/main.yml``). Hidden entries are skipped and only
+    supported vars-file suffixes are yielded.
+
+    Args:
+        directory: Directory to walk.
+        view: Scan tree to read from.
+        seen: Resolved directories already visited (guards symlink cycles).
+
+    Yields:
+        Path: Vars files found under ``directory``.
+    """
+    resolved = _resolve(directory)
+    if resolved in seen:
+        return
+    seen.add(resolved)
+    for name in view.list_dir(directory):
+        if name.startswith("."):
+            continue
+        child = directory / name
+        if view.is_dir(child) and not child.suffix:
+            yield from _iter_dir_vars_files(child, view, seen)
+        elif view.is_file(child) and child.suffix.lower() in _VAR_FILE_SUFFIXES:
+            yield child
+
+
 def _iter_vars_entries(directory: Path, view: _FileView) -> Iterator[tuple[str, Path]]:
     """Yield ``(entity, file)`` pairs for a ``group_vars``/``host_vars`` dir.
 
@@ -1146,7 +1214,8 @@ def _iter_vars_entries(directory: Path, view: _FileView) -> Iterator[tuple[str, 
     Yields:
         tuple[str, Path]: Entity name (group or host) and one vars file for
             it. Directory-form entries (``group_vars/web/*.yml``) yield one
-            pair per contained file.
+            pair per contained file, including files in nested extensionless
+            directories.
     """
     if not view.is_dir(directory):
         return
@@ -1157,12 +1226,8 @@ def _iter_vars_entries(directory: Path, view: _FileView) -> Iterator[tuple[str, 
         if view.is_file(entry) and entry.suffix.lower() in _VAR_FILE_SUFFIXES:
             yield (entry.stem if entry.suffix else entry.name), entry
         elif view.is_dir(entry):
-            for child_name in view.list_dir(entry):
-                child = entry / child_name
-                if child_name.startswith("."):
-                    continue
-                if view.is_file(child) and child.suffix.lower() in _VAR_FILE_SUFFIXES:
-                    yield entry.name, child
+            for child in _iter_dir_vars_files(entry, view, set()):
+                yield entry.name, child
 
 
 def _collect_vars_paths(
