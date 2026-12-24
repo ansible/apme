@@ -775,6 +775,58 @@ class TestL078DotNotationGraphRule:
         patterns = cast(list[str], result.detail.get("found_patterns") or [])
         assert "item.name" in patterns
 
+    def test_violation_generic_dict_dot_access(self, rule: DotNotationGraphRule) -> None:
+        """Violation for dot access on an ordinary dictionary variable.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(yaml_lines='msg: "{{ fixture_config.color }}"\n')
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.detail is not None
+        patterns = cast(list[str], result.detail.get("found_patterns") or [])
+        assert patterns == ["fixture_config.color"]
+        assert result.file == ("site.yml", 10)
+
+    def test_violation_chained_dict_access(self, rule: DotNotationGraphRule) -> None:
+        """Violation reports a chained access as one pattern.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(yaml_lines='msg: "{{ fixture_config.service.port }}"\n')
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.detail is not None
+        patterns = cast(list[str], result.detail.get("found_patterns") or [])
+        assert patterns == ["fixture_config.service.port"]
+
+    def test_violation_implicit_when_expression(self, rule: DotNotationGraphRule) -> None:
+        """Violation for dot access in a bare ``when`` expression.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(yaml_lines="when: deploy_result.changed\n")
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.detail is not None
+        patterns = cast(list[str], result.detail.get("found_patterns") or [])
+        assert patterns == ["deploy_result.changed"]
+
     def test_pass_bracket_notation(self, rule: DotNotationGraphRule) -> None:
         """Pass when dict access uses bracket notation in Jinja.
 
@@ -788,6 +840,1120 @@ class TestL078DotNotationGraphRule:
         result = rule.process(g, tid)
         assert result is not None
         assert result.verdict is False
+
+    def test_pass_filter_expression(self, rule: DotNotationGraphRule) -> None:
+        """Pass when the expression only applies a filter.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(yaml_lines='msg: "{{ fixture_items | length }}"\n')
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is False
+
+    def test_pass_method_call(self, rule: DotNotationGraphRule) -> None:
+        """Pass when the attribute is invoked as a method.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(yaml_lines='msg: "{{ fixture_name.upper() }}"\n')
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is False
+
+    def test_pass_loop_attribute(self, rule: DotNotationGraphRule) -> None:
+        """Pass for Ansible's ``loop`` object attributes.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(yaml_lines='msg: "{{ loop.index }}"\n')
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is False
+
+    def test_pass_namespace_attribute(self, rule: DotNotationGraphRule) -> None:
+        """Pass for attributes of a Jinja ``namespace()`` object.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(
+            yaml_lines='msg: "{% set ns = namespace(total=0) %}{{ ns.total }}"\n',
+        )
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is False
+
+    def test_pass_fqcn_filter(self, rule: DotNotationGraphRule) -> None:
+        """Pass for a dotted filter name, which is not a dict access.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(yaml_lines='msg: "{{ fixture_flag | ansible.builtin.bool }}"\n')
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is False
+
+    def test_pass_fqcn_test(self, rule: DotNotationGraphRule) -> None:
+        """Pass for a dotted test name, which is not a dict access.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(yaml_lines='msg: "{{ fixture_flag is ansible.builtin.truthy }}"\n')
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is False
+
+    def test_violation_when_list(self, rule: DotNotationGraphRule) -> None:
+        """Violation for dot access in a list-form ``when``.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(yaml_lines="when:\n  - deploy_result.changed\n  - retry_count > 0\n")
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.detail is not None
+        patterns = cast(list[str], result.detail.get("found_patterns") or [])
+        assert patterns == ["deploy_result.changed"]
+
+    def test_violation_quoted_when_expression(self, rule: DotNotationGraphRule) -> None:
+        """Violation for a YAML-quoted ``when`` value.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(yaml_lines='when: "deploy_result.changed"\n')
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.detail is not None
+        patterns = cast(list[str], result.detail.get("found_patterns") or [])
+        assert patterns == ["deploy_result.changed"]
+
+    def test_violation_quoted_when_with_inner_literal(self, rule: DotNotationGraphRule) -> None:
+        """Violation when a quoted condition also contains a string literal.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(yaml_lines="when: \"config.color == 'red'\"\n")
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.detail is not None
+        patterns = cast(list[str], result.detail.get("found_patterns") or [])
+        assert patterns == ["config.color"]
+
+    def test_violation_quoted_when_list_item(self, rule: DotNotationGraphRule) -> None:
+        """Violation for a quoted item in a list-form ``when``.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(yaml_lines='when:\n  - "deploy_result.changed"\n')
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.detail is not None
+        patterns = cast(list[str], result.detail.get("found_patterns") or [])
+        assert patterns == ["deploy_result.changed"]
+
+    def test_pass_jinja_in_yaml_comment(self, rule: DotNotationGraphRule) -> None:
+        """Pass for Jinja-looking text in YAML comments.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(
+            yaml_lines="# {{ documentation.value }}\nmsg: ok  # {{ other.value }}\n",
+        )
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is False
+
+    def test_violation_jinja_in_block_scalar_comment_text(self, rule: DotNotationGraphRule) -> None:
+        """Violation for Jinja on a comment-looking line inside a block scalar.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(yaml_lines="msg: |\n  # {{ config.color }}\n")
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.detail is not None
+        patterns = cast(list[str], result.detail.get("found_patterns") or [])
+        assert patterns == ["config.color"]
+
+    def test_pass_nested_condition_like_key(self, rule: DotNotationGraphRule) -> None:
+        """Pass for a condition-like key nested in module data.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(
+            yaml_lines="ansible.builtin.set_fact:\n  payload:\n    when: config.color\n",
+        )
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is False
+
+    def test_violation_bracket_then_dot_access(self, rule: DotNotationGraphRule) -> None:
+        """Violation for a dotted key read after a bracket lookup.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(yaml_lines="msg: \"{{ item['profile'].name }}\"\n")
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.detail is not None
+        patterns = cast(list[str], result.detail.get("found_patterns") or [])
+        assert patterns == ["item['profile'].name"]
+
+    def test_violation_block_scalar_when_with_indent_indicator(self, rule: DotNotationGraphRule) -> None:
+        """Violation for a block-scalar condition with an explicit indent indicator.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(yaml_lines="when: |2\n  deploy_result.changed\n")
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.detail is not None
+        patterns = cast(list[str], result.detail.get("found_patterns") or [])
+        assert patterns == ["deploy_result.changed"]
+
+    def test_violation_namespace_mapping_key(self, rule: DotNotationGraphRule) -> None:
+        """Violation for a dict key read from a mapping stored in a namespace.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(
+            yaml_lines="msg: \"{% set ns = namespace(config={'color': 'blue'}) %}{{ ns.config.color }}\"\n",
+        )
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.detail is not None
+        patterns = cast(list[str], result.detail.get("found_patterns") or [])
+        assert patterns == ["ns.config.color"]
+
+    def test_violation_quoted_jinja_delimiter(self, rule: DotNotationGraphRule) -> None:
+        """Violation for a key read after a quoted ``}}`` literal.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(yaml_lines="msg: '{{ \"}}\" ~ result.stdout }}'\n")
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.detail is not None
+        patterns = cast(list[str], result.detail.get("found_patterns") or [])
+        assert patterns == ["result.stdout"]
+
+    def test_violation_comment_shaped_strings(self, rule: DotNotationGraphRule) -> None:
+        """Violation for a key read between literal ``{#`` and ``#}`` strings.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(yaml_lines="msg: \"{{ '{#' ~ result.stdout ~ '#}' }}\"\n")
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.detail is not None
+        patterns = cast(list[str], result.detail.get("found_patterns") or [])
+        assert patterns == ["result.stdout"]
+
+    def test_pass_jinja_comment(self, rule: DotNotationGraphRule) -> None:
+        """Pass for a real Jinja comment containing dotted access.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(yaml_lines='msg: "{{ fixture_value }} {# {{ config.color }} #}"\n')
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is False
+
+    def test_violation_subscript_body_dot_access(self, rule: DotNotationGraphRule) -> None:
+        """Violation for dot access inside a subscript expression.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(yaml_lines='msg: "{{ users[item.name] }}"\n')
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.detail is not None
+        patterns = cast(list[str], result.detail.get("found_patterns") or [])
+        assert patterns == ["item.name"]
+
+    def test_violation_nested_subscript_then_dot_access(self, rule: DotNotationGraphRule) -> None:
+        """Violation for dot access after a nested-bracket lookup.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(yaml_lines="msg: \"{{ hostvars[groups['db'][0]].ansible_host }}\"\n")
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.detail is not None
+        patterns = cast(list[str], result.detail.get("found_patterns") or [])
+        assert patterns == ["hostvars[groups['db'][0]].ansible_host"]
+
+    def test_violation_condition_first_key(self, rule: DotNotationGraphRule) -> None:
+        """Violation when a task begins with a condition key.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(yaml_lines="- when: deploy_result.changed\n")
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.detail is not None
+        patterns = cast(list[str], result.detail.get("found_patterns") or [])
+        assert patterns == ["deploy_result.changed"]
+
+    def test_pass_jinja_raw_block(self, rule: DotNotationGraphRule) -> None:
+        """Pass for Jinja text inside ``raw`` blocks, including whitespace control.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(
+            yaml_lines='msg: "{% raw %}{{ .State.Status }}{% endraw %} {%- raw -%}{{ .State.Health }}{%- endraw -%}"\n',
+        )
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is False
+
+    def test_violation_quoted_raw_marker(self, rule: DotNotationGraphRule) -> None:
+        """Violation for dot access after a quoted ``raw`` marker literal.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(yaml_lines="msg: \"{{ '{% raw %}' ~ result.stdout }}\"\n")
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.detail is not None
+        patterns = cast(list[str], result.detail.get("found_patterns") or [])
+        assert patterns == ["result.stdout"]
+
+    def test_pass_raw_block_after_shell_quote(self, rule: DotNotationGraphRule) -> None:
+        """Pass for raw blocks inside single- and double-quoted shell arguments.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        for yaml_lines in (
+            "command: docker inspect --format '{% raw %}{{ .State.Status }}{% endraw %}' web\n",
+            'command: docker inspect --format "{% raw %}{{ .State.Status }}{% endraw %}" web\n',
+        ):
+            g, tid = _make_task(yaml_lines=yaml_lines)
+            result = rule.process(g, tid)
+            assert result is not None
+            assert result.verdict is False
+
+    def test_pass_unterminated_jinja_raw_block(self, rule: DotNotationGraphRule) -> None:
+        """Pass without rescanning the text for every unterminated ``raw`` opener.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        openers = "{% raw %}" * 4000
+        g, tid = _make_task(yaml_lines=f'msg: "{openers}{{{{ config.color }}}}"\n')
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is False
+
+    def test_pass_unsafe_yaml_tag(self, rule: DotNotationGraphRule) -> None:
+        """Pass for Jinja-looking text inside an ``!unsafe`` YAML value.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(yaml_lines='msg: !unsafe "{{ app.version }}"\n')
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is False
+
+    def test_violation_dict_literal_in_expression(self, rule: DotNotationGraphRule) -> None:
+        """Violation for dot access after a dict literal inside ``{{ }}``.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(yaml_lines="msg: \"{{ {'a': {'b': 1}} | combine(result.data) }}\"\n")
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.detail is not None
+        patterns = cast(list[str], result.detail.get("found_patterns") or [])
+        assert patterns == ["result.data"]
+
+    def test_pass_apostrophe_in_plain_scalar(self, rule: DotNotationGraphRule) -> None:
+        """Pass when an apostrophe in a plain scalar precedes a comment.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(yaml_lines="name: Don't restart\nmsg: ok  # {{ other.value }}\n")
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is False
+
+    def test_violation_yaml_escaped_quotes(self, rule: DotNotationGraphRule) -> None:
+        """Violation for blocks after a YAML-escaped quote in a Jinja string.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(yaml_lines='msg: "{{ item.path | default(\\"x\\") }} {{ other.value }}"\n')
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.detail is not None
+        patterns = cast(list[str], result.detail.get("found_patterns") or [])
+        assert patterns == ["item.path", "other.value"]
+
+    def test_pass_yaml_doubled_single_quote(self, rule: DotNotationGraphRule) -> None:
+        """Pass when a doubled single quote escapes a quote in a YAML scalar.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(yaml_lines="msg: '{{ path | default(''/etc/app.conf'') }}'\n")
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is False
+
+    def test_violation_multiline_plain_when(self, rule: DotNotationGraphRule) -> None:
+        """Violation for dot access on a continuation line of a plain ``when``.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(yaml_lines="when: a and\n  result.rc == 0\n")
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.detail is not None
+        patterns = cast(list[str], result.detail.get("found_patterns") or [])
+        assert patterns == ["result.rc"]
+
+    def test_violation_multiline_quoted_when(self, rule: DotNotationGraphRule) -> None:
+        """Violation for dot access on a continuation line of a quoted ``when``.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(yaml_lines='when: "a and\n  result.rc == 0"\n')
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.detail is not None
+        patterns = cast(list[str], result.detail.get("found_patterns") or [])
+        assert patterns == ["result.rc"]
+
+    def test_violation_quoted_flow_when_list(self, rule: DotNotationGraphRule) -> None:
+        """Violation for a quoted item in a flow-style ``when`` list.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(yaml_lines='when: ["result.rc == 0"]\n')
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.detail is not None
+        patterns = cast(list[str], result.detail.get("found_patterns") or [])
+        assert patterns == ["result.rc"]
+
+    def test_violation_when_list_at_key_column(self, rule: DotNotationGraphRule) -> None:
+        """Violation for ``when`` list items aligned with their key.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(yaml_lines="when:\n- deploy_result.changed\n")
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.detail is not None
+        patterns = cast(list[str], result.detail.get("found_patterns") or [])
+        assert patterns == ["deploy_result.changed"]
+
+    def test_violation_dash_condition_with_list(self, rule: DotNotationGraphRule) -> None:
+        """Violation for a list item under a condition that starts the task.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(yaml_lines="- when:\n  - deploy_result.changed\n")
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.detail is not None
+        patterns = cast(list[str], result.detail.get("found_patterns") or [])
+        assert patterns == ["deploy_result.changed"]
+
+    def test_violation_namespace_deep_attribute(self, rule: DotNotationGraphRule) -> None:
+        """Violation for a deeper attribute of a namespace holding a mapping.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(
+            yaml_lines='msg: "{% set ns = namespace(cfg=app_config) %}{{ ns.cfg.color }}"\n',
+        )
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.detail is not None
+        patterns = cast(list[str], result.detail.get("found_patterns") or [])
+        assert patterns == ["ns.cfg.color"]
+
+    def test_violation_assert_that_conditions(self, rule: DotNotationGraphRule) -> None:
+        """Violation for bare conditions in an ``assert`` ``that`` list.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(
+            yaml_lines="ansible.builtin.assert:\n  that:\n    - result.rc == 0\n    - other.condition\n",
+        )
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.detail is not None
+        patterns = cast(list[str], result.detail.get("found_patterns") or [])
+        assert patterns == ["other.condition", "result.rc"]
+
+    def test_violation_assert_that_inline(self, rule: DotNotationGraphRule) -> None:
+        """Violation for an inline ``assert`` ``that`` condition.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(yaml_lines="assert:\n  that: result.rc == 0\n")
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.detail is not None
+        patterns = cast(list[str], result.detail.get("found_patterns") or [])
+        assert patterns == ["result.rc"]
+
+    def test_pass_that_in_block_scalar(self, rule: DotNotationGraphRule) -> None:
+        """Pass for ``that:``-looking text inside a block scalar.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(
+            yaml_lines="- assert:\n    that: result.rc == 0\n    msg: |\n      that: fake.chain\n",
+        )
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.detail is not None
+        patterns = cast(list[str], result.detail.get("found_patterns") or [])
+        assert patterns == ["result.rc"]
+
+    def test_pass_recursive_yaml_alias(self, rule: DotNotationGraphRule) -> None:
+        """Pass without hanging when a YAML alias references its own container.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(yaml_lines="vars:\n  data: &data\n    self: *data\nmsg: ok\n")
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is False
+
+    def test_pass_repeated_yaml_alias(self, rule: DotNotationGraphRule) -> None:
+        """Pass when the same aliased container is referenced more than once.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(
+            yaml_lines="vars:\n  shared: &shared\n    key: value\n  first: *shared\n  second: *shared\nmsg: ok\n",
+        )
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is False
+
+    def test_violation_debug_var_inline(self, rule: DotNotationGraphRule) -> None:
+        """Violation for a bare expression in an inline ``debug`` ``var``.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(yaml_lines="- debug: var=result.stdout\n")
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.detail is not None
+        patterns = cast(list[str], result.detail.get("found_patterns") or [])
+        assert patterns == ["result.stdout"]
+
+    def test_violation_debug_var_fqcn(self, rule: DotNotationGraphRule) -> None:
+        """Violation for a bare expression in an FQCN ``debug`` ``var``.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(yaml_lines="- ansible.builtin.debug: var=result.stdout\n")
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.detail is not None
+        patterns = cast(list[str], result.detail.get("found_patterns") or [])
+        assert patterns == ["result.stdout"]
+
+    def test_violation_debug_var_mapping(self, rule: DotNotationGraphRule) -> None:
+        """Violation for a bare expression in a mapping-form ``debug`` ``var``.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(yaml_lines="- debug:\n    var: result.stdout\n")
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.detail is not None
+        patterns = cast(list[str], result.detail.get("found_patterns") or [])
+        assert patterns == ["result.stdout"]
+
+    def test_pass_debug_msg_only(self, rule: DotNotationGraphRule) -> None:
+        """Pass when a ``debug`` task only sets ``msg``.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(yaml_lines="- debug:\n    msg: ok\n")
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is False
+
+    def test_violation_spaced_dot_access(self, rule: DotNotationGraphRule) -> None:
+        """Violation for whitespace around the dot of an access.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(yaml_lines='msg: "{{ config . color }}"\n')
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.detail is not None
+        patterns = cast(list[str], result.detail.get("found_patterns") or [])
+        assert patterns == ["config.color"]
+
+    def test_violation_spaced_access_after_subscript(self, rule: DotNotationGraphRule) -> None:
+        """Violation for whitespace between a subscript and a dotted key.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(yaml_lines="msg: \"{{ item['profile'] . name }}\"\n")
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.detail is not None
+        patterns = cast(list[str], result.detail.get("found_patterns") or [])
+        assert patterns == ["item['profile'].name"]
+
+    def test_pass_spaced_method_call(self, rule: DotNotationGraphRule) -> None:
+        """Pass when a method is invoked with whitespace before its arguments.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(yaml_lines='msg: "{{ fixture_name . upper() }}"\n')
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is False
+
+    def test_violation_block_scalar_when_split_access(self, rule: DotNotationGraphRule) -> None:
+        """Violation for an access split across block-scalar condition lines.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(yaml_lines="when: |\n  config.\n  color\n")
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.detail is not None
+        patterns = cast(list[str], result.detail.get("found_patterns") or [])
+        assert patterns == ["config.color"]
+
+    def test_violation_namespace_reassigned_to_mapping(self, rule: DotNotationGraphRule) -> None:
+        """Violation for a read from a name reassigned away from a namespace.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(
+            yaml_lines='msg: "{% set ns = namespace() %}{% set ns = config %}{{ ns.color }}"\n',
+        )
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.detail is not None
+        patterns = cast(list[str], result.detail.get("found_patterns") or [])
+        assert patterns == ["ns.color"]
+
+    def test_pass_non_assert_module_with_that(self, rule: DotNotationGraphRule) -> None:
+        """Pass for a ``that`` argument of a module that merely ends in ``assert``.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(yaml_lines="myassert:\n  that: config.color\n")
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is False
+
+    def test_violation_escaped_quote_in_subscript(self, rule: DotNotationGraphRule) -> None:
+        """Violation for a dotted key after a subscript with an escaped quote.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(yaml_lines="when: users['a\\'b'].name\n")
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.detail is not None
+        patterns = cast(list[str], result.detail.get("found_patterns") or [])
+        assert patterns == ["users['a\\'b'].name"]
+
+    def test_violation_numeric_dot_index(self, rule: DotNotationGraphRule) -> None:
+        """Violation for a dotted key read after a numeric dot index.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(yaml_lines="when: item.0.enabled\n")
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.detail is not None
+        patterns = cast(list[str], result.detail.get("found_patterns") or [])
+        assert patterns == ["item.0.enabled"]
+
+    def test_violation_escaped_single_quote_in_block_scalar(self, rule: DotNotationGraphRule) -> None:
+        """Violation for dot access after an escaped apostrophe in Jinja.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(yaml_lines="msg: |-\n  {{ 'can\\'t' ~ result.stdout }}\n")
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.detail is not None
+        patterns = cast(list[str], result.detail.get("found_patterns") or [])
+        assert patterns == ["result.stdout"]
+
+    def test_violation_assert_that_inline_mapping(self, rule: DotNotationGraphRule) -> None:
+        """Violation for ``that`` in an inline ``assert`` mapping.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(yaml_lines="assert: {that: result.rc == 0}\n")
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.detail is not None
+        patterns = cast(list[str], result.detail.get("found_patterns") or [])
+        assert patterns == ["result.rc"]
+
+    def test_violation_assert_that_inline_mapping_list(self, rule: DotNotationGraphRule) -> None:
+        """Violation for list ``that`` in an inline ``assert`` mapping.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(yaml_lines="assert: {that: [result.rc == 0]}\n")
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.detail is not None
+        patterns = cast(list[str], result.detail.get("found_patterns") or [])
+        assert patterns == ["result.rc"]
+
+    def test_violation_assert_that_shorthand(self, rule: DotNotationGraphRule) -> None:
+        """Violation for a quoted ``that=`` shorthand ``assert`` argument.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(yaml_lines='assert: that="result.rc == 0"\n')
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.detail is not None
+        patterns = cast(list[str], result.detail.get("found_patterns") or [])
+        assert patterns == ["result.rc"]
+
+    def test_violation_debug_var_inline_mapping(self, rule: DotNotationGraphRule) -> None:
+        """Violation for ``var`` in an inline ``debug`` mapping.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(yaml_lines="debug: {var: result.stdout}\n")
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.detail is not None
+        patterns = cast(list[str], result.detail.get("found_patterns") or [])
+        assert patterns == ["result.stdout"]
+
+    def test_violation_assert_that_in_args(self, rule: DotNotationGraphRule) -> None:
+        """Violation for ``that`` nested under task-level ``args`` for ``assert``.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(yaml_lines="- ansible.builtin.assert:\n  args:\n    that: result.rc == 0\n")
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.detail is not None
+        patterns = cast(list[str], result.detail.get("found_patterns") or [])
+        assert patterns == ["result.rc"]
+
+    def test_violation_debug_var_in_args(self, rule: DotNotationGraphRule) -> None:
+        """Violation for ``var`` nested under task-level ``args`` for ``debug``.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(yaml_lines="- ansible.builtin.debug:\n  args:\n    var: result.stdout\n")
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.detail is not None
+        patterns = cast(list[str], result.detail.get("found_patterns") or [])
+        assert patterns == ["result.stdout"]
+
+    def test_pass_unrelated_module_args(self, rule: DotNotationGraphRule) -> None:
+        """Pass for ``that``/``var`` under ``args`` of an unrelated module.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(
+            yaml_lines="- custom.module:\n  args:\n    that: result.rc == 0\n    var: result.stdout\n",
+        )
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is False
+
+    def test_violation_assert_that_multiline_inline_mapping(self, rule: DotNotationGraphRule) -> None:
+        """Violation for ``that`` in a flow mapping spanning several lines.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(yaml_lines="assert: {\n  that: result.rc == 0\n}\n")
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.detail is not None
+        patterns = cast(list[str], result.detail.get("found_patterns") or [])
+        assert patterns == ["result.rc"]
+
+    def test_violation_reports_rule_id_and_location(self, rule: DotNotationGraphRule) -> None:
+        """Violation carries the rule ID and the task's file location.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(
+            yaml_lines='msg: "{{ fixture_config.color }}"\n',
+            file_path="playbook.yml",
+            line_start=6,
+        )
+        result = rule.process(g, tid)
+        assert rule.rule_id == "L078"
+        assert result is not None
+        assert result.verdict is True
+        assert result.file == ("playbook.yml", 6)
+
+    def test_pass_clean_control_location(self, rule: DotNotationGraphRule) -> None:
+        """Pass for a bracket-notation control at its own file location.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(
+            yaml_lines="msg: \"{{ fixture_config['color'] }}\"\n",
+            file_path="playbook.yml",
+            line_start=14,
+        )
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is False
+        assert result.file == ("playbook.yml", 14)
+
+    def test_violation_nested_access_location(self, rule: DotNotationGraphRule) -> None:
+        """Violation for a nested dictionary access at its own file location.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(
+            yaml_lines='msg: "{{ fixture_config.service.port }}"\n',
+            file_path="playbook.yml",
+            line_start=10,
+        )
+        result = rule.process(g, tid)
+        assert rule.rule_id == "L078"
+        assert result is not None
+        assert result.verdict is True
+        assert result.file == ("playbook.yml", 10)
+
+    def test_pass_filter_control_location(self, rule: DotNotationGraphRule) -> None:
+        """Pass for a filter control at its own file location.
+
+        Args:
+            rule: Rule instance under test.
+
+        Returns:
+            None
+        """
+        g, tid = _make_task(
+            yaml_lines='msg: "{{ fixture_items | length }}"\n',
+            file_path="playbook.yml",
+            line_start=18,
+        )
+        result = rule.process(g, tid)
+        assert rule.rule_id == "L078"
+        assert result is not None
+        assert result.verdict is False
+        assert result.file == ("playbook.yml", 18)
 
 
 class TestL083HardcodedGroupGraphRule:
