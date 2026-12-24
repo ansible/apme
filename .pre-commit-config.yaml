@@ -14,7 +14,7 @@ repos:
         pass_filenames: false
         additional_dependencies:
           - grpc-stubs
-          - packaging>=26.3
+          - packaging>=26.4
           - cryptography>=50.0.0
           - types-jsonschema
           - types-protobuf
