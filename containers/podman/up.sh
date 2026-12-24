@@ -363,7 +363,7 @@ _ensure_volume_owned_by_container_uid() {
 # SELinux repair of an existing volume.
 _relabel_podman_volumes() {
   local vol mountpoint uid_gid
-  for vol in apme-sessions apme-postgres-data apme-proxy-cache; do
+  for vol in apme-sessions apme-postgres-data apme-proxy-cache apme-gateway-state; do
     if ! podman volume exists "$vol" 2>/dev/null; then
       continue
     fi
@@ -377,6 +377,7 @@ _relabel_podman_volumes() {
       apme-sessions) uid_gid="1001:0" ;;
       apme-postgres-data) uid_gid="999:999"; write_marker=0; write_selinux_marker=0 ;;
       apme-proxy-cache) uid_gid="1001:0" ;;
+      apme-gateway-state) uid_gid="1001:0" ;;
       *) continue ;;
     esac
     if ! _ensure_volume_owned_by_container_uid "$uid_gid" "$mountpoint" "$write_marker"; then
@@ -989,7 +990,7 @@ podman kube play containers/podman/pvc.yaml
 _relabel_podman_volumes
 echo "$POD_YAML" | podman play kube -
 
-echo "Pod apme-pod started (volumes: apme-sessions, apme-postgres-data, apme-proxy-cache). Run a scan: containers/podman/run-cli.sh"
+echo "Pod apme-pod started (volumes: apme-sessions, apme-postgres-data, apme-proxy-cache, apme-gateway-state). Run a scan: containers/podman/run-cli.sh"
 echo "APME UI (RHDH; guest sign-in): http://127.0.0.1:8081"
 echo "Abbenay UI: http://127.0.0.1:$APME_ABBENAY_HOST_PORT (localhost only; HTTP auth disabled for dev)"
 echo "Abbenay config: $ABBENAY_CONFIG_FILE"

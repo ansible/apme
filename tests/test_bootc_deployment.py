@@ -142,6 +142,25 @@ def test_bootc_docs_describe_loopback_access_and_outer_auth() -> None:
     assert "loopback" in env_example
 
 
+def test_bootc_gateway_env_defaults_precede_operator_file() -> None:
+    """Shipped defaults are read before apme.env so operators can override them."""
+    gateway = QUADLET_ROOT / "apme-gateway.container"
+    env_files = [
+        line.strip() for line in gateway.read_text(encoding="utf-8").splitlines() if line.startswith("EnvironmentFile=")
+    ]
+    assert env_files == [
+        "EnvironmentFile=/usr/share/apme/apme.env.defaults",
+        "EnvironmentFile=/etc/apme/env/apme.env",
+    ]
+    defaults = (BOOTC_ROOT / "apme.env.defaults").read_text(encoding="utf-8")
+    assert "APME_GATEWAY_TOKEN_KEY_FILE=/var/lib/apme/gateway/token.key" in defaults
+    # The Quadlet must not force the key path with Environment=: podman applies
+    # --env after --env-file, which would override the operator's apme.env.
+    assert not any(
+        value.startswith("APME_GATEWAY_TOKEN_KEY_FILE=") for value in _quadlet_values(gateway, "Environment=")
+    )
+
+
 def test_bootc_gateway_configures_bounded_git_fetch_tmpfs() -> None:
     """The Gateway Quadlet wires APME_GIT_FETCH_ROOT to a bounded tmpfs."""
     gateway = QUADLET_ROOT / "apme-gateway.container"

@@ -151,7 +151,7 @@ async def push_galaxy_config(*, periodic: bool = False) -> bool:
 
     try:
         async with get_session() as db:
-            servers = await q.list_galaxy_servers(db)
+            servers = await q.list_galaxy_servers(db, skip_undecryptable_tokens=True)
     except asyncio.CancelledError:
         raise
     except Exception as exc:

@@ -280,10 +280,65 @@ collections continue to abort scans; no implicit public Galaxy fallback is added
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `APME_DATABASE_URL` | *(required)* | SQLAlchemy URL for PostgreSQL. Loopback example: `postgresql+asyncpg://user:pass@127.0.0.1:5432/apme`. Remote production hosts require TLS with certificate verification (`?sslmode=verify-full` and a configured CA). `sslmode=require` encrypts traffic but does not validate the server certificate. |
+| `APME_GATEWAY_TOKEN_KEY_FILE` | `/var/lib/apme/gateway/token.key` in the reference Podman pod and bootc Gateway | File holding the Fernet key that encrypts Galaxy server tokens at rest (issue #628). Created with mode 0600 when missing **and no encrypted rows exist**; startup fails instead of replacing a lost key once ciphertext is stored. Must live on persistent storage: a key lost between restarts makes stored tokens undecryptable. Multi-replica deployments must share one key. |
+| `APME_GATEWAY_TOKEN_KEY` | — | Comma-separated Fernet key list injected directly (secret-store friendly); takes precedence over the key file. The first key encrypts new writes; every key may decrypt (key rotation). Add a new key to every replica before promoting it to the first position. |
 | `APME_GATEWAY_GRPC_LISTEN` | `0.0.0.0:50060` | gRPC Reporting service listen address |
 | `APME_GATEWAY_HTTP_HOST` | `0.0.0.0` | REST API bind host |
 | `APME_GATEWAY_HTTP_PORT` | `8080` | REST API bind port |
 | `APME_GIT_FETCH_ROOT` | `/run/apme-git` in the Podman pod and bootc Gateway | Gateway Git dependency checkout directory. The reference Podman and bootc configurations mount a private tmpfs with limits of 512 MiB and 8192 inodes. See [Git fetch safeguards](SAFE_GIT_FETCH.md) for other deployments. |
+
+#### Galaxy token encryption key lifecycle
+
+Galaxy server API tokens are encrypted at rest (issue #628). The Gateway
+resolves the key at startup with these safeguards:
+
+- An empty database with no key configured boots normally and creates the
+  key lazily when the first token is written.
+- If ciphertext already exists, a missing key file is **never** replaced by
+  a newly generated key: startup fails instead of making every stored token
+  permanently unreadable.
+- If encrypted rows exist but none decrypts with the active keys, startup
+  fails. Restore the original key.
+
+**Backups.** The configured key material (`APME_GATEWAY_TOKEN_KEY`, or the
+file at `APME_GATEWAY_TOKEN_KEY_FILE`) is as important as the Gateway
+database: without it, stored tokens cannot be recovered. The key file
+defaults to `/var/lib/apme/gateway/token.key` in the reference Podman pod and
+bootc deployments, and to `apme-gateway-token.key` in the Gateway working
+directory elsewhere — set an explicit `APME_GATEWAY_TOKEN_KEY_FILE` in any
+non-reference deployment so the key has a known, persistent location. Back it
+up together with the PostgreSQL dump.
+
+**Rotation.** Every replica must be able to decrypt with the new key before
+any replica starts encrypting with it:
+
+1. Append the new key after the current primary on **every** replica
+   (`APME_GATEWAY_TOKEN_KEY=<old>,<new>`, or add a line to the shared key
+   file) and restart them all. No row is rewritten while the old key stays
+   primary.
+2. Promote the new key to the primary position on all replicas
+   (`<new>,<old>`) and restart them. The startup pass re-encrypts rows to the
+   new primary.
+3. Once no rows remain under the old key, remove it everywhere and restart.
+
+Never promote a key on one replica while another replica still runs without
+it: the startup pass rewrites rows with the new primary and the old-only
+replica cannot read them.
+
+**Rolling upgrade from a release without token encryption.** Old Gateway
+replicas write plaintext tokens. The startup pass sweeps rows that exist when
+it runs, so an old replica can write plaintext after the sweep. Stop all
+old-version replicas before the final sweep, or restart one upgraded Gateway
+after the last old replica is gone, so no plaintext row is left behind.
+
+**Rollback and key retirement.** Keep the key until the encrypted rows are no
+longer needed. A release without decryption support would send
+`enc:v1:...` strings to Galaxy as literal credentials, so a downgrade
+requires re-entering the tokens through the Gateway API after rolling back.
+To retire a rotation key, re-encrypt every row with the new primary (startup
+pass or a PATCH), confirm no row still needs the old key (for example by
+starting once with the old key removed and checking for undecryptable-row
+errors), then remove it from `APME_GATEWAY_TOKEN_KEY` and restart.
 
 #### Abbenay AI
 

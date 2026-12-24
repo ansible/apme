@@ -8,9 +8,11 @@ from collections.abc import AsyncIterator
 from urllib.parse import unquote, urlparse, urlunparse
 
 import pytest
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from apme_gateway.db import close_db, init_db, reset_db
-from apme_gateway.db.url import _require_secure_transport, asyncpg_ssl_connect_arg
+from apme_gateway.db.url import _require_secure_transport, asyncpg_ssl_connect_arg, resolve_database_url
 from apme_gateway.operation_registry import get_operation_registry
 
 _WORKER_NAME_RE = re.compile(r"^(master|gw\d+)$")
@@ -95,6 +97,28 @@ async def ensure_worker_database() -> str:
     return test_database_url()
 
 
+async def _clear_encrypted_rows(url: str) -> None:
+    """Delete leftover Galaxy tokens before ``init_db`` runs its migration.
+
+    ``init_db`` re-encrypts stored Galaxy tokens (and fails closed when none
+    of them decrypt) before ``gateway_db`` recreates the schema, so a row
+    left by a previous test that used a test-only key would abort every
+    following test's setup. The fixture promises a fresh schema per test, so
+    clear the encrypted rows first.
+
+    Args:
+        url: Worker-specific PostgreSQL URL.
+    """
+    engine = create_async_engine(resolve_database_url(database_url=url))
+    try:
+        async with engine.begin() as conn:
+            exists = (await conn.execute(text("SELECT to_regclass('galaxy_servers')"))).scalar()
+            if exists is not None:
+                await conn.execute(text("DELETE FROM galaxy_servers"))
+    finally:
+        await engine.dispose()
+
+
 @pytest.fixture  # type: ignore[untyped-decorator]
 async def gateway_db() -> AsyncIterator[None]:
     """Initialise a fresh PostgreSQL schema per test.
@@ -104,6 +128,7 @@ async def gateway_db() -> AsyncIterator[None]:
     """
     url = await ensure_worker_database()
     await close_db()
+    await _clear_encrypted_rows(url)
     await init_db(url)
     await reset_db()
     yield

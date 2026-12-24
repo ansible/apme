@@ -56,7 +56,10 @@ installs fail naturally.
   within the pod is an accepted trade-off under the current co-located
   topology; TLS/mTLS or shared-secret auth is required before any topology
   change that exposes those endpoints beyond localhost (ADR-048). At-rest
-  credential encryption follows the ADR-045 follow-up.
+  credential encryption follows the ADR-045 follow-up — Galaxy server
+  tokens are now encrypted at rest (issue #628; see ADR-045 and
+  `apme_gateway.db.token_crypto`), while pip-index credentials remain
+  plaintext in the Gateway DB pending that follow-up.
 - New Gateway REST endpoints must be additive under `/api/v1` (ADR-060).
 - Credential storage in the Gateway DB may remain plaintext initially (same
   follow-up as ADR-045 token encryption).

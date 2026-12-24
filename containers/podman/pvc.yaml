@@ -47,6 +47,20 @@ spec:
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
+  name: apme-gateway-state
+  annotations:
+    volume.podman.io/uid: "1001"
+    volume.podman.io/gid: "0"
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 100Mi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
   name: apme-git-fetch
   annotations:
     volume.podman.io/type: tmpfs

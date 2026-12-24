@@ -15,6 +15,7 @@ from apme_gateway.api.abbenay_proxy import router as abbenay_proxy_router
 from apme_gateway.api.feedback import router as feedback_router
 from apme_gateway.api.operation_router import operation_router, project_scan_router
 from apme_gateway.api.router import router
+from apme_gateway.db.token_crypto import TokenDecryptionError
 from apme_gateway.operation_registry import get_operation_registry
 
 
@@ -30,6 +31,34 @@ async def _request_validation_error(_request: Request, error: RequestValidationE
     """
     details = [{key: item[key] for key in ("loc", "type", "msg")} for item in error.errors()]
     return JSONResponse(status_code=422, content={"detail": details})
+
+
+async def _token_decryption_error(_request: Request, error: TokenDecryptionError) -> JSONResponse:
+    """Report undecryptable stored credentials with a recovery path (issue #628).
+
+    The affected row can still be deleted (deletion bypasses decryption),
+    so the response says how to recover instead of failing opaque. The
+    error message names the affected server IDs when the query layer knows
+    them, so operators can identify the broken row even though the list
+    endpoint cannot render it.
+
+    Args:
+        _request: Incoming Gateway request (unused).
+        error: Decryption failure from the token cipher.
+
+    Returns:
+        An HTTP 503 response describing how to recover.
+    """
+    context = str(error).strip()
+    detail = (
+        "A stored Galaxy server token cannot be decrypted with the active "
+        "encryption key. Restore APME_GATEWAY_TOKEN_KEY / "
+        "APME_GATEWAY_TOKEN_KEY_FILE, or delete and re-create the affected "
+        "server via /api/v1/settings/galaxy-servers."
+    )
+    if context:
+        detail = f"{detail} ({context})"
+    return JSONResponse(status_code=503, content={"detail": detail})
 
 
 @asynccontextmanager
@@ -72,7 +101,10 @@ def create_app() -> FastAPI:
         ),
         version="0.1.0",
         lifespan=_lifespan,
-        exception_handlers={RequestValidationError: _request_validation_error},
+        exception_handlers={
+            RequestValidationError: _request_validation_error,
+            TokenDecryptionError: _token_decryption_error,
+        },
     )
     # Main router first so GET /api/v1/ai/models (Engine) wins over the
     # ADR-070 Abbenay admin catch-all /api/v1/ai/{path}.

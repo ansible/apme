@@ -12,6 +12,8 @@ from __future__ import annotations
 from sqlalchemy import Boolean, Float, ForeignKey, Index, Integer, LargeBinary, Text, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
+from apme_gateway.db.types import EncryptedText
+
 
 class Base(DeclarativeBase):  # type: ignore[misc]
     """Declarative base for all gateway models."""
@@ -568,9 +570,9 @@ class Suppression(Base):
 class GalaxyServer(Base):
     """A globally configured Galaxy/Automation Hub server (ADR-045).
 
-    Tokens are stored as plaintext in this release; application-layer
-    encryption is a documented follow-up requirement (see ADR-045
-    Consequences).
+    Tokens are encrypted at rest with the gateway token cipher
+    (``apme_gateway.db.token_crypto``, issue #628); legacy plaintext
+    rows are re-encrypted at startup and on their next update.
 
     Attributes:
         id: Auto-increment primary key.
@@ -588,7 +590,7 @@ class GalaxyServer(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
     url: Mapped[str] = mapped_column(Text, nullable=False)
-    token: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    token: Mapped[str] = mapped_column(EncryptedText, nullable=False, default="")
     auth_url: Mapped[str] = mapped_column(Text, nullable=False, default="")
     validate_certs: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=None)
     created_at: Mapped[str] = mapped_column(Text, nullable=False)
