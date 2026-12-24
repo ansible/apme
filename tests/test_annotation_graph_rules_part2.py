@@ -16,7 +16,7 @@ from apme_engine.graph.content_graph import (
     NodeScope,
     NodeType,
 )
-from apme_engine.graph.rule_base import GraphRule
+from apme_engine.graph.rule_base import GraphRule, GraphRuleResult
 from apme_engine.graph.rules.R101_command_exec_graph import (
     CommandExecGraphRule,
 )
@@ -923,7 +923,7 @@ class TestAnnotationRulesScanner:
     """Integration tests running rules through the graph scanner."""
 
     @staticmethod
-    def _violations_from(report: object) -> list[object]:
+    def _violations_from(report: object) -> list[GraphRuleResult]:
         """Extract violations from a GraphScanReport.
 
         Args:
@@ -932,7 +932,7 @@ class TestAnnotationRulesScanner:
         Returns:
             List of GraphRuleResult instances with ``verdict=True``.
         """
-        results = []
+        results: list[GraphRuleResult] = []
         for nr in report.node_results:  # type: ignore[attr-defined]
             for rr in nr.rule_results:
                 if rr.verdict:
@@ -944,7 +944,7 @@ class TestAnnotationRulesScanner:
         rules: list[GraphRule],
         module: str,
         options: YAMLDict,
-    ) -> list[object]:
+    ) -> list[GraphRuleResult]:
         """Run rules through scanner and return violations.
 
         Args:
@@ -988,6 +988,28 @@ class TestAnnotationRulesScanner:
             {"name": "{{ pkg }}"},
         )
         assert len(violations) == 1
+
+    def test_r113_removal_via_scanner(self) -> None:
+        """R113 does not fire for package removal through the scanner."""
+        violations = self._scan_with(
+            [PkgInstallGraphRule()],
+            "ansible.builtin.apt",
+            {"name": "{{ pkg }}", "state": "absent"},
+        )
+        assert violations == []
+
+    def test_r113_install_via_scanner_reports_rule_and_location(self) -> None:
+        """R113 reports a parameterized install with its rule ID and line."""
+        violations = self._scan_with(
+            [PkgInstallGraphRule()],
+            "ansible.builtin.dnf",
+            {"name": "{{ pkg }}", "state": "present"},
+        )
+        assert len(violations) == 1
+        violation = violations[0]
+        assert violation.rule is not None
+        assert violation.rule.rule_id == "R113"
+        assert violation.file == ("site.yml", 10)
 
     def test_r104_via_scanner(self) -> None:
         """R104 fires through scanner for HTTP URL."""

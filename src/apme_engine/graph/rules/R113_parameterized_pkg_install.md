@@ -8,6 +8,8 @@ scope: task
 ## Parameterized pkg install (R113)
 
 Flags package installation tasks whose package name contains Jinja syntax.
+Package removal is outside this advisory: tasks with `state: absent` or
+`state: removed` are not flagged, even when the package name is parameterized.
 
 ### Example: violation
 
@@ -25,4 +27,8 @@ Flags package installation tasks whose package name contains Jinja syntax.
   ansible.builtin.apt:
     name: nginx
     state: present
+- name: Remove package
+  ansible.builtin.apt:
+    name: "{{ old_pkg_name }}"
+    state: absent
 ```

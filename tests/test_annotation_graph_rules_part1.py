@@ -535,6 +535,64 @@ class TestR113PkgInstallGraphRule:
         assert result is not None
         assert result.verdict is True
 
+    def test_apt_absent_state_not_flagged(self, rule: PkgInstallGraphRule) -> None:
+        """``state: absent`` is package removal, not installation.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        g, nid = _make_task(
+            module="ansible.builtin.apt",
+            module_options={"name": "{{ pkg_name }}", "state": "absent"},
+        )
+        result = rule.process(g, nid)
+        assert result is not None
+        assert result.verdict is False
+
+    def test_dnf_removed_state_not_flagged(self, rule: PkgInstallGraphRule) -> None:
+        """``state: removed`` is package removal on dnf.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        g, nid = _make_task(
+            module="ansible.builtin.dnf",
+            module_options={"name": "{{ pkg_name }}", "state": "removed"},
+        )
+        result = rule.process(g, nid)
+        assert result is not None
+        assert result.verdict is False
+
+    def test_present_state_still_flagged(self, rule: PkgInstallGraphRule) -> None:
+        """Explicit ``state: present`` remains an installation advisory.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        g, nid = _make_task(
+            module="ansible.builtin.apt",
+            module_options={"name": "{{ pkg_name }}", "state": "present"},
+        )
+        result = rule.process(g, nid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.file == ("site.yml", 10)
+
+    def test_latest_state_still_flagged(self, rule: PkgInstallGraphRule) -> None:
+        """``state: latest`` installs or upgrades a package and remains flagged.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        g, nid = _make_task(
+            module="ansible.builtin.dnf",
+            module_options={"name": "{{ pkg_name }}", "state": "latest"},
+        )
+        result = rule.process(g, nid)
+        assert result is not None
+        assert result.verdict is True
+        assert result.file == ("site.yml", 10)
+
 
 class TestR105OutboundTransferGraphRule:
     """Tests for R105 OutboundTransferGraphRule."""
