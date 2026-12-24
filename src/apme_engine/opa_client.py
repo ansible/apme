@@ -24,7 +24,10 @@ from pathlib import Path
 
 from apme_engine.engine.models import ViolationDict, YAMLDict
 
-OPA_IMAGE = "docker.io/openpolicyagent/opa:1.17.1"
+# The pinned OPA container image. Overridable so CI can pull from a mirror
+# (see the OPA_IMAGE env in .github/workflows/test.yml) while local
+# development keeps pulling straight from docker.io.
+OPA_IMAGE = os.environ.get("OPA_IMAGE", "docker.io/openpolicyagent/opa:1.17.1")
 
 _consecutive_timeouts = 0
 _opa_disabled = False
