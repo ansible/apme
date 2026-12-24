@@ -27,8 +27,17 @@ from datetime import UTC, datetime
 from importlib.metadata import version as pkg_version
 from pathlib import Path
 from types import FrameType
+from typing import TYPE_CHECKING, Protocol
 
+from apme_engine.daemon.event_emitter import stop_sinks
 from apme_engine.daemon.health_status import status_is_ok
+from apme_engine.daemon.shutdown import PROXY_STOP_GRACE_S as PROXY_STOP_GRACE_S
+from apme_engine.daemon.shutdown import SHUTDOWN_TIMEOUT_S as SHUTDOWN_TIMEOUT_S
+from apme_engine.daemon.shutdown import STOP_GRACE_S as STOP_GRACE_S
+from apme_engine.daemon.shutdown import gather_stop_tasks
+
+if TYPE_CHECKING:
+    import grpc
 
 _DATA_DIR = Path(os.environ.get("APME_DATA_DIR", "~/.apme-data")).expanduser()
 _STATE_FILE = _DATA_DIR / "daemon.json"
@@ -51,15 +60,45 @@ _OPTIONAL_SERVICES = {
 _HEALTH_TIMEOUT = 10.0
 _HEALTH_POLL_INTERVAL = 0.3
 
+#: How often the daemon wait loop checks the shutdown flag.  Signal handlers
+#: only record the request (they may run in signal context), so the loop polls.
+_SHUTDOWN_POLL_INTERVAL_S = 0.1
+#: How often the parent re-checks whether the daemon process exited.
+_STOP_POLL_INTERVAL_S = 0.1
+
 logger = logging.getLogger(__name__)
 
 _shutdown_requested = False
+
+
+class _StoppableProxy(Protocol):
+    """Minimal Uvicorn server surface the daemon needs to stop the proxy.
+
+    Attributes:
+        should_exit: Set to True to ask Uvicorn to stop serving.
+    """
+
+    should_exit: bool
 
 
 def _request_daemon_shutdown() -> None:
     """Record that the daemon child received an intentional stop signal."""
     global _shutdown_requested
     _shutdown_requested = True
+
+
+def _request_proxy_shutdown(proxy_server: _StoppableProxy | None) -> None:
+    """Ask the Galaxy Proxy server to stop during daemon shutdown.
+
+    Uvicorn installs its own signal handler only once ``serve()`` runs, so a
+    stop signal received during startup would otherwise leave the proxy
+    serving until the parent force-kills the daemon.
+
+    Args:
+        proxy_server: Uvicorn server instance, when the proxy is enabled.
+    """
+    if proxy_server is not None:
+        proxy_server.should_exit = True
 
 
 def _chain_uvicorn_shutdown(proxy_server: object) -> None:
@@ -227,14 +266,15 @@ def _remove_daemon_marker() -> None:
         _MARKER_FILE.unlink()
 
 
-def _proc_starttime(pid: int) -> int | None:
-    """Return the kernel starttime tick count for *pid*, or None if unavailable.
+def _proc_stat_fields(pid: int) -> list[str] | None:
+    """Return ``/proc/<pid>/stat`` fields after the command name.
 
     Args:
         pid: Process ID to inspect via ``/proc/<pid>/stat``.
 
     Returns:
-        Field 22 (starttime) from ``/proc/<pid>/stat``, or None on error.
+        Fields starting at the process state (kernel field 3), or None when
+        ``/proc`` is unavailable or the process is gone.
     """
     try:
         data = Path(f"/proc/{pid}/stat").read_text()
@@ -244,11 +284,79 @@ def _proc_starttime(pid: int) -> int | None:
     rparen = data.rfind(")")
     if rparen < 0:
         return None
-    fields = data[rparen + 2 :].split()
+    return data[rparen + 2 :].split()
+
+
+def _proc_starttime(pid: int) -> int | None:
+    """Return the kernel starttime tick count for *pid*, or None if unavailable.
+
+    Args:
+        pid: Process ID to inspect via ``/proc/<pid>/stat``.
+
+    Returns:
+        Field 22 (starttime) from ``/proc/<pid>/stat``, or None on error.
+    """
+    fields = _proc_stat_fields(pid)
+    if fields is None:
+        return None
     try:
         # After pid + comm, remaining fields are numbered from 3; starttime is 22.
         return int(fields[19])
     except (IndexError, ValueError):
+        return None
+
+
+def _proc_is_zombie(pid: int) -> bool:
+    """Return True when *pid* has exited but has not been reaped yet.
+
+    A zombie still answers ``kill(pid, 0)`` and keeps its ``/proc`` starttime,
+    so identity checks alone cannot tell it apart from a running process.
+
+    Args:
+        pid: Process ID to inspect.
+
+    Returns:
+        True when ``/proc/<pid>/stat`` reports the ``Z`` (zombie) state.
+    """
+    fields = _proc_stat_fields(pid)
+    if not fields:
+        return False
+    return fields[0] == "Z"
+
+
+def _reap_daemon_child(pid: int) -> None:
+    """Reap *pid* when it is this process's exited child (best effort).
+
+    Only the parent that forked the daemon can reap it. Callers in other
+    processes (for example a later ``apme daemon stop``) get
+    ``ChildProcessError`` and rely on the ``/proc`` state check instead.
+
+    Args:
+        pid: Process ID to reap without blocking.
+    """
+    with contextlib.suppress(ChildProcessError):
+        os.waitpid(pid, os.WNOHANG)
+
+
+def _marker_starttime(pid: int) -> int | None:
+    """Return the process starttime recorded for *pid* in the daemon marker.
+
+    Args:
+        pid: Process ID from daemon.json.
+
+    Returns:
+        Recorded starttime, or None when the marker is absent, unreadable, or
+        identifies a different PID.
+    """
+    if not _MARKER_FILE.exists():
+        return None
+    try:
+        lines = _MARKER_FILE.read_text().splitlines()
+        marker_pid = int(lines[0].strip())
+        if marker_pid != pid or len(lines) < 2:
+            return None
+        return int(lines[1].strip())
+    except (OSError, ValueError, IndexError):
         return None
 
 
@@ -264,21 +372,10 @@ def _verify_daemon_ownership(pid: int) -> bool:
     Returns:
         True when the marker matches the live process identity.
     """
-    if not _MARKER_FILE.exists():
+    if not _pid_alive(pid):
         return False
-    try:
-        lines = _MARKER_FILE.read_text().splitlines()
-        marker_pid = int(lines[0].strip())
-    except (OSError, ValueError, IndexError):
-        return False
-    if marker_pid != pid or not _pid_alive(pid):
-        return False
-    if len(lines) < 2:
-        # Incomplete markers (PID only) are not trusted for stop signaling.
-        return False
-    try:
-        marker_start = int(lines[1].strip())
-    except ValueError:
+    marker_start = _marker_starttime(pid)
+    if marker_start is None:
         return False
     live_start = _proc_starttime(pid)
     return live_start is not None and live_start == marker_start
@@ -785,6 +882,78 @@ async def _start_validator_service(name: str, address: str) -> object:
     return server
 
 
+async def _wait_for_shutdown(
+    engine_server: grpc.aio.Server,
+    proxy_task: asyncio.Task[None] | None,
+    proxy_server: _StoppableProxy | None = None,
+) -> None:
+    """Wait for a shutdown request, stopping the Engine gracefully first.
+
+    Signal handlers only record the request: the asyncio handler must stay
+    signal-safe, and the Galaxy Proxy's Uvicorn handler replaces it while
+    serving.  Polling the flag keeps task creation out of signal context while
+    still ending the wait when no proxy is running to trigger its own exit.
+
+    Args:
+        engine_server: Started Engine gRPC server.
+        proxy_task: Galaxy Proxy server task, when the proxy is enabled.
+        proxy_server: Galaxy Proxy Uvicorn server, when the proxy is enabled.
+            Used to request its shutdown explicitly when a stop signal arrives
+            before Uvicorn installed its own handler.
+
+    Raises:
+        RuntimeError: If the Galaxy Proxy terminates without a shutdown
+            request (required core service), or the Engine terminates first
+            while the proxy is still serving.
+    """
+    engine_wait = asyncio.create_task(engine_server.wait_for_termination(), name="engine-wait")
+    waiters: set[asyncio.Task[object]] = {engine_wait}
+    if proxy_task is not None:
+        waiters.add(proxy_task)
+    try:
+        while not _shutdown_requested:
+            done, _pending = await asyncio.wait(
+                waiters,
+                timeout=_SHUTDOWN_POLL_INTERVAL_S,
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            if _shutdown_requested:
+                break
+            if proxy_task is not None and proxy_task in done:
+                msg = "Galaxy Proxy terminated unexpectedly; failing daemon (required core service)"
+                sys.stderr.write(f"{msg}\n")
+                logger.error(msg)
+                # Stop the Engine before the sink drain: it must not keep
+                # accepting RPCs while its required Galaxy Proxy is down.
+                await engine_server.stop(grace=STOP_GRACE_S)
+                raise RuntimeError(msg)
+            if engine_wait in done:
+                if proxy_task is None:
+                    # Engine-only daemon: nothing else is being served.
+                    return
+                msg = "Engine terminated unexpectedly; failing daemon"
+                sys.stderr.write(f"{msg}\n")
+                logger.error(msg)
+                raise RuntimeError(msg)
+        # Requested shutdown: ask the proxy to stop as well.  It may still be
+        # starting, before Uvicorn installed its signal handler, so relying on
+        # the signal alone could leave it serving until the parent kills us.
+        _request_proxy_shutdown(proxy_server)
+        # Stop the Engine with grace so active session streams can finish
+        # before the sink drain in _run_daemon's finally.
+        await engine_server.stop(grace=STOP_GRACE_S)
+        logger.info("Daemon shutdown complete (Engine stopped after stop signal)")
+        # Gather (rather than suppressing CancelledError around each await):
+        # a cancelled task is tolerated, but cancellation of this waiter must
+        # still propagate to the caller.
+        await gather_stop_tasks(engine_wait, *([proxy_task] if proxy_task is not None else []))
+    finally:
+        for task in waiters:
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(*waiters, return_exceptions=True)
+
+
 async def _run_daemon(services: dict[str, str]) -> None:
     """Run all daemon services in a single event loop (blocks forever).
 
@@ -831,6 +1000,7 @@ async def _run_daemon(services: dict[str, str]) -> None:
     # Galaxy Proxy (uvicorn, not gRPC) — must start before Engine so
     # APME_GALAXY_PROXY_URL is set when the engine creates session venvs.
     proxy_task: asyncio.Task[None] | None = None
+    proxy_server: _StoppableProxy | None = None
     if "galaxy_proxy" in services:
         proxy_addr = services["galaxy_proxy"]
         proxy_host, _, proxy_port_s = proxy_addr.rpartition(":")
@@ -850,11 +1020,15 @@ async def _run_daemon(services: dict[str, str]) -> None:
             host=proxy_host or "127.0.0.1",
             port=int(proxy_port_s),
             log_level=logging.getLevelName(log_level).lower(),
+            # Bound the proxy's own graceful phase: active requests get the
+            # same grace as gRPC RPCs, then Uvicorn cancels what remains.
+            timeout_graceful_shutdown=PROXY_STOP_GRACE_S,
         )
-        proxy_server = uvicorn.Server(config)
-        _chain_uvicorn_shutdown(proxy_server)
-        proxy_task = asyncio.create_task(proxy_server.serve(), name="apme-galaxy-proxy")
+        uvicorn_server = uvicorn.Server(config)
+        _chain_uvicorn_shutdown(uvicorn_server)
+        proxy_task = asyncio.create_task(uvicorn_server.serve(), name="apme-galaxy-proxy")
         proxy_task.add_done_callback(_log_proxy_task_done)
+        proxy_server = uvicorn_server
         sys.stderr.write(f"  Galaxy Proxy on {proxy_url}\n")
 
     # Start Engine last (depends on validators being up)
@@ -874,35 +1048,12 @@ async def _run_daemon(services: dict[str, str]) -> None:
 
     # Wait until terminated — but fail the daemon if the proxy task ends
     # first, so a mid-life proxy crash cannot leave the daemon half-healthy.
-    if proxy_task is not None:
-        engine_wait = asyncio.create_task(engine_server.wait_for_termination())
-        done, pending = await asyncio.wait(
-            {engine_wait, proxy_task},
-            return_when=asyncio.FIRST_COMPLETED,
-        )
-        if proxy_task in done and not engine_wait.done():
-            engine_wait.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await engine_wait
-            if _shutdown_requested:
-                logger.info("Daemon shutdown complete (Galaxy Proxy stopped after stop signal)")
-                return
-            msg = "Galaxy Proxy terminated unexpectedly; failing daemon (required core service)"
-            sys.stderr.write(f"{msg}\n")
-            logger.error(msg)
-            raise RuntimeError(msg)
-        # Engine finished first: the daemon never exits cleanly on its own
-        # (it serves until terminated), so treat this as abnormal and fail
-        # loudly instead of returning exit code 0 to the supervisor.
-        for task in pending:
-            task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await task
-        msg = "Engine terminated unexpectedly; failing daemon"
-        sys.stderr.write(f"{msg}\n")
-        logger.error(msg)
-        raise RuntimeError(msg)
-    await engine_server.wait_for_termination()
+    try:
+        await _wait_for_shutdown(engine_server, proxy_task, proxy_server)
+    finally:
+        # Deliver already-scheduled best-effort reporting events (issue #537)
+        # before the process exits.
+        await stop_sinks()
 
 
 def start_daemon(
@@ -1027,7 +1178,10 @@ def _start_daemon_unlocked(
         required_ok = all(results[name].get("ok") for name in ("engine", "native", "opa", "ansible", "galaxy_proxy"))
         if required_ok:
             return state
-        if not _pid_alive(pid):
+        if not _pid_alive(pid) or _proc_is_zombie(pid):
+            # A crashed child stays a zombie until reaped; detect it as exited
+            # instead of waiting out the whole health timeout.
+            _reap_daemon_child(pid)
             DaemonState.remove()
             msg = "Daemon process exited before becoming healthy"
             raise RuntimeError(msg)
@@ -1065,19 +1219,67 @@ def _stop_daemon_unlocked() -> bool:
 
     if _pid_alive(state.pid):
         try:
+            # Record the identity before signaling: the PID may be recycled
+            # while we wait for the daemon's graceful shutdown.
+            starttime = _marker_starttime(state.pid)
             os.kill(state.pid, signal.SIGTERM)
-            # Wait briefly for clean shutdown
-            for _ in range(20):
-                time.sleep(0.1)
-                if not _pid_alive(state.pid):
-                    break
-            else:
+            # The daemon stops its servers with grace and then drains in-flight
+            # reporting emissions; SIGKILL only after that whole budget is
+            # spent, otherwise a pending best-effort report is lost.
+            if not _wait_for_daemon_exit(state.pid, starttime) and _verify_daemon_ownership(state.pid):
                 os.kill(state.pid, signal.SIGKILL)
         except OSError:
             pass
 
     DaemonState.remove()
     return True
+
+
+def _process_identity_alive(pid: int, starttime: int | None) -> bool:
+    """Return True while *pid* is alive with the recorded starttime.
+
+    Args:
+        pid: Process ID to check.
+        starttime: Starttime recorded before signaling, or None when the
+            marker could not be read (fall back to PID liveness).
+
+    Returns:
+        True when the process is still the one that was signaled.
+    """
+    if not _pid_alive(pid):
+        return False
+    if _proc_is_zombie(pid):
+        # An exited-but-unreaped child still answers kill(pid, 0) and keeps its
+        # /proc starttime. Count it as exited so stop does not wait out the
+        # whole shutdown budget for a process that is already gone, and reap
+        # it when it is this process's child.
+        _reap_daemon_child(pid)
+        return False
+    if starttime is None:
+        return True
+    return _proc_starttime(pid) == starttime
+
+
+def _wait_for_daemon_exit(pid: int, starttime: int | None = None) -> bool:
+    """Wait up to the graceful shutdown budget for *pid* to exit.
+
+    Stops early when the PID no longer belongs to the signaled process, so a
+    recycled PID is never mistaken for a still-running daemon.
+
+    Args:
+        pid: Daemon process ID that received SIGTERM.
+        starttime: Kernel starttime recorded for *pid* before signaling.
+
+    Returns:
+        True when the process exited (or its identity changed) within the
+        budget, False otherwise.
+    """
+    polls = max(1, int(SHUTDOWN_TIMEOUT_S / _STOP_POLL_INTERVAL_S))
+    for _ in range(polls):
+        if not _process_identity_alive(pid, starttime):
+            return True
+        time.sleep(_STOP_POLL_INTERVAL_S)
+    return not _process_identity_alive(pid, starttime)
 
 
 def _is_within_startup_window(state: DaemonState) -> bool:

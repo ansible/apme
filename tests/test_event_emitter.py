@@ -186,11 +186,22 @@ class FailingSink:
 
 @pytest.fixture(autouse=True)  # type: ignore[untyped-decorator]
 async def _clear_sinks() -> AsyncIterator[None]:
-    """Ensure sink list and retry state are reset before and after each test.
+    """Ensure sink list, retry state, and emit tasks are reset around each test.
 
     Yields:
         None: Test runs between setup and teardown.
     """
+
+    async def _drain_emit_tasks() -> None:
+        in_flight = [task for task in event_emitter._emit_tasks if not task.done()]
+        if in_flight:
+            _done, stuck = await asyncio.wait(in_flight, timeout=0.5)
+            for task in stuck:
+                task.cancel()
+            if stuck:
+                await asyncio.gather(*stuck, return_exceptions=True)
+
+    await _drain_emit_tasks()
     event_emitter._sinks.clear()
     event_emitter._rule_catalog_registered = False
     if event_emitter._rule_retry_task is not None:
@@ -199,6 +210,7 @@ async def _clear_sinks() -> AsyncIterator[None]:
             await event_emitter._rule_retry_task
     event_emitter._rule_retry_task = None
     yield
+    await _drain_emit_tasks()
     event_emitter._sinks.clear()
     event_emitter._rule_catalog_registered = False
     if event_emitter._rule_retry_task is not None:
@@ -223,6 +235,176 @@ async def test_emit_fix_completed_fans_out() -> None:
 async def test_emit_fix_completed_no_sinks() -> None:
     """Emitting with no sinks is a no-op."""
     await event_emitter.emit_fix_completed(_fix_event())
+
+
+async def test_schedule_fix_completed_returns_none_without_sinks() -> None:
+    """Scheduling with no sinks delivers nothing and returns no task."""
+    assert event_emitter.schedule_fix_completed(_fix_event()) is None
+
+
+async def test_schedule_fix_completed_delivers_in_background() -> None:
+    """Scheduling returns immediately and the sink receives the event."""
+    sink = FakeSink()
+    event_emitter._sinks.append(sink)
+
+    task = event_emitter.schedule_fix_completed(_fix_event())
+    assert task is not None
+    # The caller does not await delivery; the task completes on its own.
+    await asyncio.wait_for(task, 5)
+    assert len(sink.fix_events) == 1
+    assert sink.fix_events[0].scan_id == "test-scan-001"
+    # Tracked tasks are discarded once complete.
+    assert task not in event_emitter._emit_tasks
+
+
+async def test_schedule_fix_completed_does_not_block_on_slow_sink() -> None:
+    """The scheduling call returns while the sink is still delivering (issue #537)."""
+    release = asyncio.Event()
+
+    class SlowSink(FakeSink):
+        async def on_fix_completed(self, event: FixCompletedEvent) -> None:
+            """Block delivery until the test releases it.
+
+            Args:
+                event: Delivered event (ignored).
+            """
+            await release.wait()
+            await super().on_fix_completed(event)
+
+    event_emitter._sinks.append(SlowSink())
+
+    task = event_emitter.schedule_fix_completed(_fix_event())
+    assert task is not None
+    assert not task.done()  # delivery is pending, caller already returned
+
+    release.set()
+    await asyncio.wait_for(task, 5)
+
+
+async def test_stop_sinks_drains_in_flight_emissions() -> None:
+    """stop_sinks waits (bounded) for scheduled emissions before stopping sinks."""
+    release = asyncio.Event()
+    delivered = asyncio.Event()
+
+    class SlowSink(FakeSink):
+        async def on_fix_completed(self, event: FixCompletedEvent) -> None:
+            """Block delivery until released, then record it.
+
+            Args:
+                event: Delivered event.
+            """
+            await release.wait()
+            await super().on_fix_completed(event)
+            delivered.set()
+
+    sink = SlowSink()
+    event_emitter._sinks.append(sink)
+    task = event_emitter.schedule_fix_completed(_fix_event())
+    assert task is not None
+
+    async def release_soon() -> None:
+        await asyncio.sleep(0.05)
+        release.set()
+
+    asyncio.get_running_loop().create_task(release_soon())
+    await event_emitter.stop_sinks()
+    assert delivered.is_set()
+    assert len(sink.fix_events) == 1
+
+
+async def test_stop_sinks_cancels_stuck_emissions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A stuck emission is cancelled after the drain grace so shutdown cannot hang.
+
+    Args:
+        monkeypatch: pytest fixture for shrinking the drain grace.
+    """
+    monkeypatch.setattr(event_emitter, "EMIT_DRAIN_TIMEOUT_S", 0.05)
+    release = asyncio.Event()
+
+    class StuckSink(FakeSink):
+        async def on_fix_completed(self, event: FixCompletedEvent) -> None:
+            """Never deliver.
+
+            Args:
+                event: Delivered event (ignored).
+            """
+            await release.wait()
+
+    event_emitter._sinks.append(StuckSink())
+    task = event_emitter.schedule_fix_completed(_fix_event())
+    assert task is not None
+
+    await event_emitter.stop_sinks()
+    assert task.cancelled() or task.done()
+    release.set()
+
+
+def test_emit_drain_timeout_covers_streaming_deadline() -> None:
+    """The shutdown drain is not shorter than the streamed reporting deadline."""
+    from apme_engine.daemon.sinks.grpc_reporting import _STREAM_TIMEOUT_S
+
+    assert event_emitter.EMIT_DRAIN_TIMEOUT_S >= _STREAM_TIMEOUT_S
+
+
+async def test_stop_sinks_refuses_new_emissions_while_draining() -> None:
+    """An emission scheduled after the drain began is refused, not left undrained."""
+    release = asyncio.Event()
+
+    class SlowSink(FakeSink):
+        async def on_fix_completed(self, event: FixCompletedEvent) -> None:
+            """Block until the test releases the drain.
+
+            Args:
+                event: Delivered event.
+            """
+            await release.wait()
+            await super().on_fix_completed(event)
+
+    sink = SlowSink()
+    event_emitter._sinks.append(sink)
+    first = event_emitter.schedule_fix_completed(_fix_event())
+    assert first is not None
+
+    stop_task = asyncio.create_task(event_emitter.stop_sinks())
+    await asyncio.sleep(0)
+    assert event_emitter._shutting_down
+    assert event_emitter.schedule_fix_completed(_fix_event()) is None
+
+    release.set()
+    await asyncio.wait_for(stop_task, 5)
+    assert len(sink.fix_events) == 1
+    assert not event_emitter._emit_tasks
+
+
+async def test_stop_sinks_honours_drain_budget(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A delivery slower than a short budget still completes within the drain.
+
+    Args:
+        monkeypatch: pytest fixture for setting the drain budget.
+    """
+    monkeypatch.setattr(event_emitter, "EMIT_DRAIN_TIMEOUT_S", 0.5)
+    delivered = asyncio.Event()
+
+    class SlowSink(FakeSink):
+        async def on_fix_completed(self, event: FixCompletedEvent) -> None:
+            """Deliver after a delay shorter than the drain budget.
+
+            Args:
+                event: Delivered event.
+            """
+            await asyncio.sleep(0.1)
+            await super().on_fix_completed(event)
+            delivered.set()
+
+    event_emitter._sinks.append(SlowSink())
+    task = event_emitter.schedule_fix_completed(_fix_event())
+    assert task is not None
+
+    await event_emitter.stop_sinks()
+    assert delivered.is_set()
+    assert not task.cancelled()
 
 
 async def test_sink_failure_does_not_propagate() -> None:

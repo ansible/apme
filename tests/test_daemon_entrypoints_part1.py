@@ -172,6 +172,100 @@ class TestDaemonRun:
             asyncio.run(engine_main._run("127.0.0.1:50051"))
         mock_stop.assert_awaited_once()
 
+    async def test_sigterm_handler_stops_server(self) -> None:
+        """SIGTERM stops the gRPC server so the sink drain can run (issue #537)."""
+        import signal
+
+        loop = asyncio.get_running_loop()
+        installed: dict[int, Callable[[], None]] = {}
+
+        def _capture(sig: int, callback: Callable[[], None], *_args: object) -> None:
+            installed[sig] = callback
+
+        server: MagicMock = MagicMock()
+        server.stop = AsyncMock(return_value=None)
+        with patch.object(loop, "add_signal_handler", side_effect=_capture):
+            stop_tasks = engine_main._install_sigterm_handler(server, loop)
+
+        assert set(installed) == {signal.SIGTERM}
+        assert stop_tasks == []
+        installed[signal.SIGTERM]()
+        assert len(stop_tasks) == 1
+        await stop_tasks[0]
+        server.stop.assert_awaited_once_with(grace=engine_main.STOP_GRACE_S)
+
+        # A repeated SIGTERM does not spawn a second stop task.
+        installed[signal.SIGTERM]()
+        assert len(stop_tasks) == 1
+
+    async def test_engine_run_stops_sinks_when_shutdown_cancelled(self) -> None:
+        """Cancellation during shutdown still stops the sinks (issue #537)."""
+        started = asyncio.Event()
+        never = asyncio.Event()
+
+        async def _pending_stop() -> None:
+            started.set()
+            await never.wait()
+
+        stop_task = asyncio.create_task(_pending_stop())
+        server: MagicMock = MagicMock()
+        server.wait_for_termination = AsyncMock(return_value=None)
+        try:
+            with (
+                patch(
+                    "apme_engine.daemon.engine_main.serve",
+                    new=AsyncMock(return_value=server),
+                ),
+                patch(
+                    "apme_engine.daemon.engine_main._install_sigterm_handler",
+                    return_value=[stop_task],
+                ),
+                patch(
+                    "apme_engine.daemon.engine_main.stop_sinks",
+                    new=AsyncMock(return_value=None),
+                ) as mock_stop,
+            ):
+                run_task = asyncio.create_task(engine_main._run("127.0.0.1:50051"))
+                await started.wait()
+                # One tick lets _run reach the shielded await on the stop task.
+                await asyncio.sleep(0)
+                run_task.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await run_task
+            mock_stop.assert_awaited_once()
+        finally:
+            stop_task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await stop_task
+
+    async def test_engine_run_stops_sinks_when_stop_task_fails(self) -> None:
+        """A failing stop task still stops the sinks and surfaces (issue #537)."""
+
+        async def _failed_stop() -> None:
+            raise RuntimeError("stop boom")
+
+        stop_task = asyncio.create_task(_failed_stop())
+        await asyncio.sleep(0)
+        server: MagicMock = MagicMock()
+        server.wait_for_termination = AsyncMock(side_effect=RuntimeError("termination boom"))
+        with (
+            patch(
+                "apme_engine.daemon.engine_main.serve",
+                new=AsyncMock(return_value=server),
+            ),
+            patch(
+                "apme_engine.daemon.engine_main._install_sigterm_handler",
+                return_value=[stop_task],
+            ),
+            patch(
+                "apme_engine.daemon.engine_main.stop_sinks",
+                new=AsyncMock(return_value=None),
+            ) as mock_stop,
+            pytest.raises(RuntimeError, match="stop boom"),
+        ):
+            await engine_main._run("127.0.0.1:50051")
+        mock_stop.assert_awaited_once()
+
     def test_gitleaks_run_starts_server(self, capsys: CaptureFixture[str]) -> None:
         """Gitleaks _run serves the listen address and waits.
 

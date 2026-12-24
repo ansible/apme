@@ -65,14 +65,26 @@ INFRASTRUCTURE: Infrastructure | None = None
 
 
 def _free_port() -> int:
-    """Find a free TCP port on localhost.
+    """Find a free TCP port on localhost, avoiding the daemon's fixed ports.
+
+    The daemon binds fixed service ports (Engine 50051, validators, Galaxy
+    Proxy). If the kernel hands one of those to the proxy or gateway as an
+    ephemeral port, ``start_daemon`` correctly refuses to start with
+    "Port ... is in use". Excluding them here keeps the two port allocations
+    from colliding.
 
     Returns:
         Available port number.
     """
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return int(s.getsockname()[1])
+    from apme_engine.daemon.launcher import _DEFAULT_PORTS, _OPTIONAL_SERVICES
+
+    reserved = set(_DEFAULT_PORTS.values()) | set(_OPTIONAL_SERVICES.values())
+    while True:
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = int(s.getsockname()[1])
+        if port not in reserved:
+            return port
 
 
 def _wait_for_port(port: int, timeout: float = 15.0) -> bool:

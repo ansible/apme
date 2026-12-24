@@ -103,7 +103,12 @@ class EngineSessionResultMixin(EngineServicerState):
             await self._session_report_result(session, result)
 
     async def _session_report_result(self, session: SessionState, result: SessionResult) -> None:
-        """Emit completion reporting after delivering the client's result.
+        """Schedule completion reporting after delivering the client's result.
+
+        The emission is fire-and-forget (issue #537): session streams must
+        terminate without waiting on reporting-sink RPCs.  The tracked
+        background task is drained with a bounded grace at engine shutdown
+        (``event_emitter.stop_sinks``).
 
         Args:
             session: Completed session supplying reporting metadata.
@@ -112,7 +117,7 @@ class EngineSessionResultMixin(EngineServicerState):
         # The gateway derives scan_type from operation intent (ADR-039).
         from apme_engine.daemon import engine_server
 
-        await engine_server.emit_fix_completed(
+        engine_server.schedule_fix_completed(
             self._build_fix_event(
                 session,
                 list(result.remaining_violations),

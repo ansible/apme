@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from pathlib import Path
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -330,7 +330,7 @@ class TestSessionApprovalGatesPart3:
             current.file_violations = [{"rule_id": "L116", "path": "$.new", "message": "new"}]
 
         refresh = AsyncMock(side_effect=reassess)
-        emit = AsyncMock()
+        emit = MagicMock()
 
         async def enter_ai(_self: EngineServicer, _session: SessionState) -> AsyncIterator[SessionEvent]:
             yield SessionEvent(progress=ProgressUpdate(message="AI gate"))
@@ -339,7 +339,7 @@ class TestSessionApprovalGatesPart3:
         with (
             patch.object(SessionApproval, "apply", return_value=(1, None)),
             patch("apme_engine.daemon.engine_server._refresh_session_file_violations", refresh),
-            patch("apme_engine.daemon.engine_server.emit_fix_completed", emit),
+            patch("apme_engine.daemon.engine_server.schedule_fix_completed", emit),
             patch.object(EngineServicer, "_session_enter_ai_phase", enter_ai),
         ):
             with pytest.raises(RequiredValidatorDependencyError):
@@ -357,7 +357,7 @@ class TestSessionApprovalGatesPart3:
             assert events[-1].WhichOneof("event") == "result"
             assert session.status == 3
             assert [v.message for v in events[-1].result.remaining_violations] == ["new"]
-            emit.assert_awaited_once()
+            emit.assert_called_once()
 
     @pytest.mark.parametrize("run_ai", [False, True])  # type: ignore[untyped-decorator]
     async def test_approval_retries_disk_writes_before_reassessment(self, tmp_path: Path, run_ai: bool) -> None:
@@ -399,7 +399,7 @@ class TestSessionApprovalGatesPart3:
             patch.object(SessionApproval, "apply", return_value=(1, [patch_file])) as apply,
             patch("apme_engine.daemon.engine_server._write_patches_to_temp_dir", side_effect=write),
             patch("apme_engine.daemon.engine_server._refresh_session_file_violations", refresh),
-            patch("apme_engine.daemon.engine_server.emit_fix_completed", new_callable=AsyncMock),
+            patch("apme_engine.daemon.engine_server.schedule_fix_completed", new_callable=MagicMock),
             patch.object(EngineServicer, "_session_enter_ai_phase", enter_ai),
         ):
             with pytest.raises(OSError, match="temporary write failure"):

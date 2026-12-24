@@ -19,9 +19,11 @@ from unittest.mock import patch
 
 import pytest
 
+from apme.v1.reporting_pb2 import FixCompletedEvent
 from apme_engine import opa_client, rule_ids
 from apme_engine.config_env import get_env_float, get_env_int
 from apme_engine.daemon import deadline as deadline_module
+from apme_engine.daemon import event_emitter
 from apme_engine.daemon import launcher as launcher_mod
 from apme_engine.daemon.launcher import (
     _chain_uvicorn_shutdown,
@@ -29,6 +31,7 @@ from apme_engine.daemon.launcher import (
     _request_daemon_shutdown,
     _run_daemon,
 )
+from apme_engine.daemon.shutdown import EMIT_DRAIN_TIMEOUT_S, STOP_GRACE_S, gather_stop_tasks
 from apme_engine.graph.content_graph import (
     ContentGraph,
     ContentNode,
@@ -513,16 +516,31 @@ class _FakeEngineServer:
     """Stand-in for grpc.aio.Server with controllable termination."""
 
     def __init__(self, hang: bool) -> None:
-        """Record whether wait_for_termination blocks; track cancellation.
+        """Record whether wait_for_termination blocks; track stop/cancellation.
 
         Args:
-            hang: When True, wait_for_termination blocks until cancelled.
+            hang: When True, wait_for_termination blocks until stopped or
+                cancelled.
         """
         self._hang = hang
+        self.stopped_event = asyncio.Event()
         self.cancelled = False
+        self.stopped = False
+        self.stop_graces: list[float] = []
+
+    async def stop(self, grace: float | None = None) -> None:
+        """Record the grace and release wait_for_termination.
+
+        Args:
+            grace: Grace period requested by the caller.
+        """
+        self.stopped = True
+        if grace is not None:
+            self.stop_graces.append(grace)
+        self.stopped_event.set()
 
     async def wait_for_termination(self) -> None:
-        """Return at once, or block until cancelled like a live server.
+        """Return at once, or block until stopped/cancelled like a live server.
 
         Raises:
             asyncio.CancelledError: When the wait is cancelled (re-raised
@@ -531,7 +549,7 @@ class _FakeEngineServer:
         if not self._hang:
             return
         try:
-            await asyncio.Event().wait()
+            await self.stopped_event.wait()
         except asyncio.CancelledError:
             self.cancelled = True
             raise
@@ -546,15 +564,20 @@ class _FakeProxy:
         Args:
             mode: One of ``exit`` (return at once), ``delayed-exit`` (return
                 after a short delay), ``delayed-raise`` (raise after a short
-                delay), or ``hang`` (block until cancelled).
+                delay), ``should-exit`` (serve until the server is asked to
+                exit), or ``hang`` (block until cancelled).
             error: Exception raised in ``delayed-raise`` mode.
         """
         self._mode = mode
         self._error = error
         self.cancelled = False
 
-    async def serve(self) -> None:
+    async def serve(self, server: _FakeUvicornServer) -> None:
         """Mimic the proxy lifecycle per the configured mode.
+
+        Args:
+            server: Uvicorn stand-in whose ``should_exit`` flag drives the
+                ``should-exit`` mode.
 
         Raises:
             RuntimeError: The configured error in ``delayed-raise`` mode.
@@ -569,6 +592,10 @@ class _FakeProxy:
         if self._mode == "delayed-exit":
             await asyncio.sleep(0.1)
             return None
+        if self._mode == "should-exit":
+            while not server.should_exit:
+                await asyncio.sleep(0.01)
+            return None
         if self._mode == "hang":
             try:
                 await asyncio.Event().wait()
@@ -581,7 +608,15 @@ class _FakeProxy:
 class _FakeUvicornConfig:
     """Stand-in for uvicorn.Config (constructor arguments ignored)."""
 
-    def __init__(self, app: object, *, host: str = "", port: int = 0, log_level: str = "") -> None:
+    def __init__(
+        self,
+        app: object,
+        *,
+        host: str = "",
+        port: int = 0,
+        log_level: str = "",
+        timeout_graceful_shutdown: float | None = None,
+    ) -> None:
         """Accept and discard constructor arguments.
 
         Args:
@@ -589,6 +624,7 @@ class _FakeUvicornConfig:
             host: Bind host (ignored).
             port: Bind port (ignored).
             log_level: Log level name (ignored).
+            timeout_graceful_shutdown: Grace for active requests (ignored).
         """
 
 
@@ -604,6 +640,7 @@ class _FakeUvicornServer:
         """
         self._proxy = proxy
         self._config = config
+        self.should_exit = False
 
     def handle_exit(self, sig: int, frame: object) -> None:
         """No-op stand-in for Uvicorn's signal handler.
@@ -615,7 +652,7 @@ class _FakeUvicornServer:
 
     async def serve(self) -> None:
         """Delegate to the shared fake proxy."""
-        await self._proxy.serve()
+        await self._proxy.serve(self)
 
 
 def _install_daemon_stubs(
@@ -711,8 +748,8 @@ class TestLauncherSupervision:
         assert engine.cancelled is False
         assert proxy.cancelled is False
 
-    async def test_proxy_midlife_crash_cancels_engine_wait(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """A mid-life proxy crash cancels the engine wait and raises RuntimeError.
+    async def test_proxy_midlife_crash_stops_engine(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A mid-life proxy crash stops the Engine and raises RuntimeError.
 
         Args:
             monkeypatch: Pytest monkeypatch fixture.
@@ -722,7 +759,8 @@ class TestLauncherSupervision:
         _install_daemon_stubs(monkeypatch, engine, proxy)
         with pytest.raises(RuntimeError, match="terminated unexpectedly"):
             await _run_supervised({"engine": _ENGINE_ADDR, "galaxy_proxy": _PROXY_ADDR})
-        assert engine.cancelled is True
+        assert engine.stopped is True
+        assert engine.stop_graces == [STOP_GRACE_S]
 
     async def test_engine_exit_first_cancels_proxy(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """An abnormal engine-first exit cancels the proxy and raises RuntimeError.
@@ -739,6 +777,9 @@ class TestLauncherSupervision:
 
     async def test_proxy_clean_stop_after_shutdown_request(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """A proxy that stops after SIGTERM does not fail the daemon with exit code 1.
+
+        The Engine is stopped with grace (not cancelled) so active sessions can
+        finish before the sink drain runs.
 
         Args:
             monkeypatch: Pytest monkeypatch fixture.
@@ -760,7 +801,212 @@ class TestLauncherSupervision:
             os.environ.clear()
             os.environ.update(saved)
             launcher_mod._shutdown_requested = False
-        assert engine.cancelled is True
+        assert engine.stopped is True
+        assert engine.stop_graces == [STOP_GRACE_S]
+        assert engine.cancelled is False
+
+    async def test_shutdown_without_proxy_stops_engine(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A shutdown request ends the Engine wait even with no proxy running.
+
+        Args:
+            monkeypatch: Pytest monkeypatch fixture.
+        """
+        engine = _FakeEngineServer(hang=True)
+        _install_daemon_stubs(monkeypatch, engine, _FakeProxy(mode="hang"))
+
+        async def _run() -> None:
+            task = asyncio.create_task(_run_daemon({"engine": _ENGINE_ADDR}))
+            await asyncio.sleep(0.02)
+            _request_daemon_shutdown()
+            await asyncio.wait_for(task, timeout=2.0)
+
+        saved = dict(os.environ)
+        try:
+            await _run()
+        finally:
+            os.environ.clear()
+            os.environ.update(saved)
+            launcher_mod._shutdown_requested = False
+        assert engine.stopped is True
+        assert engine.stop_graces == [STOP_GRACE_S]
+
+    async def test_shutdown_requests_proxy_exit_before_uvicorn_handler(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A stop signal during proxy startup still stops the proxy.
+
+        The launcher's asyncio signal handler can run before Uvicorn installs
+        its own handler; the shutdown path must request the proxy exit itself
+        instead of waiting for a signal the proxy will never see.
+
+        Args:
+            monkeypatch: Pytest monkeypatch fixture.
+        """
+        engine = _FakeEngineServer(hang=True)
+        proxy = _FakeProxy(mode="should-exit")
+        _install_daemon_stubs(monkeypatch, engine, proxy)
+
+        async def _run() -> None:
+            task = asyncio.create_task(_run_daemon({"engine": _ENGINE_ADDR, "galaxy_proxy": _PROXY_ADDR}))
+            await asyncio.sleep(0.02)
+            _request_daemon_shutdown()
+            await asyncio.wait_for(task, timeout=2.0)
+
+        saved = dict(os.environ)
+        try:
+            await _run()
+        finally:
+            os.environ.clear()
+            os.environ.update(saved)
+            launcher_mod._shutdown_requested = False
+        assert engine.stopped is True
+
+    async def test_shutdown_wait_propagates_cancellation(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Cancelling the daemon wait is not swallowed as a clean shutdown.
+
+        Args:
+            monkeypatch: Pytest monkeypatch fixture.
+        """
+        engine = _FakeEngineServer(hang=True)
+        proxy = _FakeProxy(mode="hang")
+        _install_daemon_stubs(monkeypatch, engine, proxy)
+
+        async def _run() -> None:
+            task = asyncio.create_task(_run_daemon({"engine": _ENGINE_ADDR, "galaxy_proxy": _PROXY_ADDR}))
+            await asyncio.sleep(0.02)
+            _request_daemon_shutdown()
+            await asyncio.sleep(0.02)
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await asyncio.wait_for(task, timeout=1.0)
+
+        saved = dict(os.environ)
+        try:
+            await _run()
+        finally:
+            os.environ.clear()
+            os.environ.update(saved)
+            launcher_mod._shutdown_requested = False
+        assert proxy.cancelled is True
+
+    async def test_shutdown_stops_engine_then_drains_pending_emission(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The Engine stops before the pending reporting emission is drained.
+
+        Args:
+            monkeypatch: Pytest monkeypatch fixture.
+        """
+        engine = _FakeEngineServer(hang=True)
+        proxy = _FakeProxy(mode="delayed-exit")
+        _install_daemon_stubs(monkeypatch, engine, proxy)
+
+        delivered = asyncio.Event()
+
+        class _PendingSink:
+            """Sink whose delivery only completes after the Engine stopped."""
+
+            async def start(self) -> None:
+                """No-op sink startup."""
+
+            async def register_rules(self, request: object) -> None:
+                """No-op rule registration.
+
+                Args:
+                    request: Registration payload (ignored).
+                """
+
+            async def on_fix_completed(self, event: object) -> None:
+                """Wait for Engine shutdown, then record delivery.
+
+                Args:
+                    event: Delivered fix event (ignored).
+                """
+                await engine.stopped_event.wait()
+                delivered.set()
+
+            async def stop(self) -> None:
+                """No-op sink teardown."""
+
+        event_emitter._sinks.append(_PendingSink())
+        event_emitter.schedule_fix_completed(
+            FixCompletedEvent(scan_id="s", session_id="x", project_path="/p", source="cli")
+        )
+
+        async def _run() -> None:
+            task = asyncio.create_task(_run_daemon({"engine": _ENGINE_ADDR, "galaxy_proxy": _PROXY_ADDR}))
+            await asyncio.sleep(0.02)
+            _request_daemon_shutdown()
+            await asyncio.wait_for(task, timeout=2.0)
+
+        saved = dict(os.environ)
+        try:
+            await _run()
+        finally:
+            os.environ.clear()
+            os.environ.update(saved)
+            launcher_mod._shutdown_requested = False
+            engine.stopped_event.set()
+            await asyncio.sleep(0)
+            event_emitter._sinks.clear()
+        assert delivered.is_set()
+
+    def test_stop_timeout_covers_grace_and_drain(self) -> None:
+        """The parent's SIGKILL deadline covers server grace plus sink drain."""
+        assert launcher_mod.SHUTDOWN_TIMEOUT_S >= STOP_GRACE_S + EMIT_DRAIN_TIMEOUT_S
+
+    def test_wait_for_daemon_exit_stops_when_pid_reused(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A recycled PID ends the wait instead of being signaled.
+
+        Args:
+            monkeypatch: Pytest monkeypatch fixture.
+        """
+        monkeypatch.setattr(launcher_mod, "_pid_alive", lambda pid: True)
+        starttimes = iter([111, 222])
+        monkeypatch.setattr(launcher_mod, "_proc_starttime", lambda pid: next(starttimes))
+        monkeypatch.setattr(launcher_mod, "_STOP_POLL_INTERVAL_S", 0.0001)
+        assert launcher_mod._wait_for_daemon_exit(4242, 111) is True
+
+    def test_wait_for_daemon_exit_counts_zombie_as_exited(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """An exited but unreaped child ends the wait and is reaped.
+
+        A zombie keeps answering ``kill(pid, 0)`` and keeps its /proc
+        starttime, so the wait must detect its state instead of sleeping out
+        the whole shutdown budget.
+
+        Args:
+            monkeypatch: Pytest monkeypatch fixture.
+        """
+        reaped: list[int] = []
+        monkeypatch.setattr(launcher_mod, "_pid_alive", lambda pid: True)
+        monkeypatch.setattr(launcher_mod, "_proc_is_zombie", lambda pid: True)
+        monkeypatch.setattr(launcher_mod, "_proc_starttime", lambda pid: 111)
+        monkeypatch.setattr(launcher_mod, "_reap_daemon_child", reaped.append)
+        monkeypatch.setattr(launcher_mod, "_STOP_POLL_INTERVAL_S", 0.0001)
+        monkeypatch.setattr(launcher_mod, "SHUTDOWN_TIMEOUT_S", 0.01)
+        assert launcher_mod._wait_for_daemon_exit(4242, 111) is True
+        assert reaped == [4242]
+
+
+class TestGatherStopTasks:
+    """Shutdown task gathering: tolerate cancellation, surface failures."""
+
+    async def test_cancelled_task_is_tolerated(self) -> None:
+        """A task cancelled during shutdown does not fail the gather."""
+        task: asyncio.Task[None] = asyncio.create_task(asyncio.sleep(10))
+        task.cancel()
+        await gather_stop_tasks(task)
+
+    async def test_failure_is_reraised(self) -> None:
+        """A real stop failure still propagates to the daemon."""
+
+        async def _boom() -> None:
+            """Fail like a broken server stop.
+
+            Raises:
+                RuntimeError: Always.
+            """
+            raise RuntimeError("stop boom")
+
+        task = asyncio.create_task(_boom())
+        with pytest.raises(RuntimeError, match="stop boom"):
+            await gather_stop_tasks(task)
 
 
 class TestDaemonChildExitCode:

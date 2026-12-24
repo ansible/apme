@@ -663,6 +663,48 @@ def test_launcher_start_poll_pid_dies(tmp_path: Path, monkeypatch: pytest.Monkey
         launcher._start_daemon_unlocked()
 
 
+def test_launcher_start_poll_zombie_child(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Poll loop detects an exited-but-unreaped child as dead.
+
+    A zombie still satisfies ``kill(pid, 0)``, so the poll must also check the
+    /proc state or it waits out the full health timeout for a dead daemon.
+
+    Args:
+        tmp_path: Pytest temporary directory.
+        monkeypatch: Pytest monkeypatch fixture.
+    """
+    from apme_engine.daemon import launcher
+
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    monkeypatch.setattr(launcher, "_DATA_DIR", data_dir)
+    monkeypatch.setattr(launcher, "_STATE_FILE", data_dir / "daemon.json")
+    monkeypatch.setattr(launcher, "_MARKER_FILE", data_dir / "daemon.marker")
+    bad = {
+        "engine": {"ok": False},
+        "native": {"ok": True},
+        "opa": {"ok": True},
+        "ansible": {"ok": True},
+        "galaxy_proxy": {"ok": True},
+    }
+    with (
+        patch.object(launcher, "_require_proc_identity"),
+        patch.object(launcher, "_daemon_status_unlocked", return_value=None),
+        patch.object(launcher, "_assert_ports_free"),
+        patch("apme_engine.daemon.launcher.os.fork", return_value=4242),
+        patch.object(launcher, "_write_daemon_marker"),
+        patch.object(launcher.DaemonState, "save"),
+        patch("apme_engine.daemon.health_check.run_health_checks", return_value=bad),
+        patch.object(launcher, "_pid_alive", return_value=True),
+        patch.object(launcher, "_proc_is_zombie", return_value=True),
+        patch.object(launcher, "_reap_daemon_child") as reap_mock,
+        patch("apme_engine.daemon.launcher.time.sleep", return_value=None),
+        pytest.raises(RuntimeError, match="exited before becoming healthy"),
+    ):
+        launcher._start_daemon_unlocked()
+    reap_mock.assert_called_once_with(4242)
+
+
 def test_launcher_start_poll_timeout_kills_child(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Poll timeout stops the child and raises.
 

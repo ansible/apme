@@ -400,6 +400,78 @@ class TestSessionApprovalGatesPart1:
                 store.remove(session.session_id)
         assert not session.approval_tasks
 
+    async def test_build_result_does_not_wait_on_reporting_sink(self) -> None:
+        """Stream teardown after SessionResult does not wait on the sink (issue #537).
+
+        The direct result path schedules fix-completed reporting as a
+        tracked background task: consuming ``_session_build_result`` to
+        completion must not block on a slow or down reporting sink.
+        """
+        from apme.v1 import reporting_pb2
+        from apme_engine.daemon import engine_server as server
+        from apme_engine.daemon import event_emitter
+
+        servicer = server.EngineServicer()
+        store = servicer._get_session_store()
+        session = store.create()
+        session.status = 3
+        session.upload_sealed = True
+        session.original_files = {"tasks.yml": b"before"}
+        session.working_files = {"tasks.yml": b"after"}
+
+        release = asyncio.Event()
+        delivered = asyncio.Event()
+
+        class StuckSink:
+            async def start(self) -> None:
+                """No-op start."""
+
+            async def stop(self) -> None:
+                """No-op stop."""
+
+            async def on_fix_completed(self, event: reporting_pb2.FixCompletedEvent) -> None:
+                """Block delivery until released, then record it.
+
+                Args:
+                    event: Delivered event (ignored).
+                """
+                await release.wait()
+                delivered.set()
+
+            async def register_rules(
+                self, request: reporting_pb2.RegisterRulesRequest
+            ) -> reporting_pb2.RegisterRulesResponse | None:
+                """Never used by this test.
+
+                Args:
+                    request: Registration payload (ignored).
+
+                Returns:
+                    None: This sink never registers rules.
+                """
+                return None
+
+        async def collect() -> list[SessionEvent]:
+            """Consume the result generator to completion.
+
+            Returns:
+                All events yielded by ``_session_build_result``.
+            """
+            return [event async for event in servicer._session_build_result(session)]
+
+        event_emitter._sinks.append(StuckSink())
+        try:
+            events = await asyncio.wait_for(collect(), 5)
+            assert events[-1].HasField("result")
+            assert events[-1].result.patches[0].patched == b"after"
+            # The generator finished while sink delivery is still pending.
+            assert not delivered.is_set()
+            assert event_emitter._emit_tasks
+        finally:
+            release.set()
+            await event_emitter.stop_sinks()
+        assert delivered.is_set()
+
     @pytest.mark.parametrize("enable_ai", [False, True])  # type: ignore[untyped-decorator]
     @pytest.mark.parametrize("accept", [False, True])  # type: ignore[untyped-decorator]
     @pytest.mark.parametrize("retry_accept", [False, True])  # type: ignore[untyped-decorator]
