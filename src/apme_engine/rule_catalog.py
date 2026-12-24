@@ -35,6 +35,9 @@ _GRAPH_RULES_DIR = _APME_ENGINE_ROOT / "graph" / "rules"
 _FILE_RULES_DIR = _APME_ENGINE_ROOT / "validators" / "native" / "rules"
 _OPA_BUNDLE_DIR = _APME_ENGINE_ROOT / "validators" / "opa" / "bundle"
 _ANSIBLE_RULES_DIR = _APME_ENGINE_ROOT / "validators" / "ansible" / "rules"
+#: Native file rules documented in ``_FILE_RULES_DIR``. Molecule file rules
+#: are collected separately from their registered metadata.
+_FILE_RULE_IDS = frozenset({"M040", "L094"})
 
 _FRONTMATTER_RE = re.compile(r"^---\s*\n(.*?)\n---", re.DOTALL)
 _KV_RE = re.compile(r"^(\w+):\s*(.+)$", re.MULTILINE)
@@ -189,7 +192,9 @@ def _collect_native_rules() -> list[reporting_pb2.RuleDefinition]:
             )
             for rule in MOLECULE_RULES
         )
-        defs.extend(rule for rule in _collect_from_frontmatter(_FILE_RULES_DIR, "native") if rule.rule_id == "M040")
+        defs.extend(
+            rule for rule in _collect_from_frontmatter(_FILE_RULES_DIR, "native") if rule.rule_id in _FILE_RULE_IDS
+        )
         logger.info("Collected %d native rules", len(defs))
         return defs
     except Exception:

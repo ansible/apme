@@ -38,6 +38,7 @@ TEXT_EXTENSIONS = {
     ".yaml",
     ".json",
     ".j2",
+    ".jinja",
     ".jinja2",
     ".md",
     ".py",
@@ -156,6 +157,9 @@ def _should_include(path: Path, root: Path, ignore_patterns: list[str] | None = 
     # Include known text extensions; include files with no extension (e.g. playbook)
     suffix = path.suffix.lower()
     if suffix in TEXT_EXTENSIONS:
+        return True
+    # Ansible template sources below templates/ may carry any suffix (or none).
+    if "templates" in parts[:-1]:
         return True
     if path.name in ("playbook", "main", "meta", "handlers", "tasks", "vars", "defaults"):
         return True

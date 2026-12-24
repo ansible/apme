@@ -16,6 +16,8 @@ from apme_engine.graph.scanner import (
 from apme_engine.graph.scanner import scan as graph_scan
 from apme_engine.molecule import MOLECULE_RULES, validate_molecule
 from apme_engine.opa_client import opa_eval_unavailable_reason
+from apme_engine.validators.native.rules.L094 import RULE_ID as TEMPLATE_RULE_ID
+from apme_engine.validators.native.rules.L094 import validate_template_dates
 from apme_engine.validators.native.rules.M040 import RULE_ID as INVENTORY_RULE_ID
 from apme_engine.validators.native.rules.M040 import validate_inventory_plugins
 from apme_engine.validators.opa import OpaValidator
@@ -105,6 +107,8 @@ def _collect_native_file_violations(yaml_content: str, rule_id: str) -> list[dic
     snapshot = {path: content.encode("utf-8") for path, content in files.items()}
     if rule_id == INVENTORY_RULE_ID:
         return cast(list[dict[str, object]], validate_inventory_plugins(snapshot))
+    if rule_id == TEMPLATE_RULE_ID:
+        return cast(list[dict[str, object]], validate_template_dates(snapshot))
     assert any(Path(path).name in {"molecule.yml", "molecule.yaml"} for path in snapshot), (
         "Molecule examples must supply a scenario config"
     )
@@ -231,8 +235,8 @@ def _rule_doc_params() -> tuple[list[tuple[str, dict[str, object]]], list[str]]:
     """
     pairs = discover_rule_docs(_native_rules_dir(), _opa_bundle_dir())
     # File validators do not expose GraphRules. Use their registered metadata
-    # so every registered Molecule rule gets executable documentation coverage.
-    for rule_id in (*[rule.rule_id for rule in MOLECULE_RULES], INVENTORY_RULE_ID):
+    # so every native file rule gets executable documentation coverage.
+    for rule_id in (*[rule.rule_id for rule in MOLECULE_RULES], INVENTORY_RULE_ID, TEMPLATE_RULE_ID):
         path = _native_file_rules_dir() / f"{rule_id}.md"
         doc = parse_rule_doc(path)
         assert doc is not None, f"Missing or invalid native file-rule documentation: {path}"
@@ -305,4 +309,4 @@ def test_rule_doc_parser_smoke() -> None:
 def test_native_file_rule_docs_are_collected() -> None:
     """Every native file rule must enter the parametrized example test."""
     actual = {doc["rule_id"] for path, doc in _param_tuples if Path(path).parent == _native_file_rules_dir()}
-    assert actual == {INVENTORY_RULE_ID, *(rule.rule_id for rule in MOLECULE_RULES)}
+    assert actual == {INVENTORY_RULE_ID, TEMPLATE_RULE_ID, *(rule.rule_id for rule in MOLECULE_RULES)}

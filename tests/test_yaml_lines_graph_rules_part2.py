@@ -13,7 +13,6 @@ from apme_engine.graph.rules.L040_no_tabs_graph import NoTabsGraphRule
 from apme_engine.graph.rules.L041_key_order_graph import KeyOrderGraphRule
 from apme_engine.graph.rules.L043_deprecated_bare_vars_graph import DeprecatedBareVarsGraphRule
 from apme_engine.graph.rules.L051_jinja_graph import JinjaGraphRule
-from apme_engine.graph.rules.L094_dynamic_template_date_graph import DynamicTemplateDateGraphRule
 from apme_engine.graph.rules.L098_yaml_key_duplicates_graph import YamlKeyDuplicatesGraphRule
 from apme_engine.graph.rules.M014_top_level_fact_variables_graph import TopLevelFactVariablesGraphRule
 from apme_engine.graph.rules.M015_play_hosts_magic_variable_graph import PlayHostsMagicVariableGraphRule
@@ -74,73 +73,6 @@ def _make_task(
     g.add_edge(pb.node_id, play.node_id, EdgeType.CONTAINS)
     g.add_edge(play.node_id, task.node_id, EdgeType.CONTAINS)
     return g, task.node_id
-
-
-class TestL094DynamicTemplateDateGraphRule:
-    """Tests for L094 DynamicTemplateDateGraphRule."""
-
-    @pytest.fixture  # type: ignore[untyped-decorator]
-    def rule(self) -> DynamicTemplateDateGraphRule:
-        """Create rule instance.
-
-        Returns:
-            Rule instance under test.
-        """
-        return DynamicTemplateDateGraphRule()
-
-    def test_violation_dynamic_date_in_template_task(self, rule: DynamicTemplateDateGraphRule) -> None:
-        """Violation when template task content references dynamic date patterns.
-
-        Args:
-            rule: Rule instance under test.
-
-        Returns:
-            None
-        """
-        g, tid = _make_task(
-            module="ansible.builtin.template",
-            yaml_lines="src: report.j2\ndest: /tmp/out\nwhen: ansible_date_time is defined\n",
-        )
-        assert rule.match(g, tid) is True
-        result = rule.process(g, tid)
-        assert result is not None
-        assert result.verdict is True
-        assert result.detail is not None
-
-    def test_violation_unresolved_template_module(self, rule: DynamicTemplateDateGraphRule) -> None:
-        """Violation when resolved name is empty but declared module is ``template``.
-
-        Args:
-            rule: Rule instance under test.
-
-        Returns:
-            None
-        """
-        g, tid = _make_task(
-            module="template",
-            yaml_lines="src: report.j2\ndest: /tmp/out\nwhen: ansible_date_time is defined\n",
-        )
-        assert rule.match(g, tid) is True
-        result = rule.process(g, tid)
-        assert result is not None
-        assert result.verdict is True
-
-    def test_pass_template_without_dynamic_date(self, rule: DynamicTemplateDateGraphRule) -> None:
-        """Pass for template tasks without dynamic date expressions.
-
-        Args:
-            rule: Rule instance under test.
-
-        Returns:
-            None
-        """
-        g, tid = _make_task(
-            module="ansible.builtin.template",
-            yaml_lines="src: static.j2\n  dest: /tmp/out\n",
-        )
-        result = rule.process(g, tid)
-        assert result is not None
-        assert result.verdict is False
 
 
 class TestM014TopLevelFactVariablesGraphRule:
