@@ -165,10 +165,19 @@ from apme_gateway.db.queries.rules import (
     upsert_rule_override as upsert_rule_override,
 )
 from apme_gateway.db.queries.scans import (
+    SCM_CLAIM_TTL_SECONDS as SCM_CLAIM_TTL_SECONDS,
+)
+from apme_gateway.db.queries.scans import (
+    ScmPublishClaim as ScmPublishClaim,
+)
+from apme_gateway.db.queries.scans import (
     ScmPublishRecord as ScmPublishRecord,
 )
 from apme_gateway.db.queries.scans import (
     ai_acceptance as ai_acceptance,
+)
+from apme_gateway.db.queries.scans import (
+    claim_scan_for_scm_publish as claim_scan_for_scm_publish,
 )
 from apme_gateway.db.queries.scans import (
     delete_scan as delete_scan,
@@ -198,7 +207,13 @@ from apme_gateway.db.queries.scans import (
     record_scan_scm_publish as record_scan_scm_publish,
 )
 from apme_gateway.db.queries.scans import (
+    release_scan_scm_publish as release_scan_scm_publish,
+)
+from apme_gateway.db.queries.scans import (
     remediation_rates as remediation_rates,
+)
+from apme_gateway.db.queries.scans import (
+    renew_scan_scm_publish as renew_scan_scm_publish,
 )
 from apme_gateway.db.queries.scans import (
     scan_count as scan_count,
@@ -308,7 +323,12 @@ __all__ = [
     "project_violations",
     "python_cve_counts",
     "python_package_detail",
+    "SCM_CLAIM_TTL_SECONDS",
+    "ScmPublishClaim",
+    "claim_scan_for_scm_publish",
     "record_scan_scm_publish",
+    "release_scan_scm_publish",
+    "renew_scan_scm_publish",
     "remediation_rates",
     "resolve_project",
     "scan_count",

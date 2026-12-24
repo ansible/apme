@@ -690,6 +690,38 @@ async def cancel_operation(project_id: str) -> dict[str, str]:
     return {"status": "cancelled"}
 
 
+async def _renew_scm_publish_claim(scan_id: str, claim_token: str) -> None:
+    """Keep an SCM publish claim alive while its submit is still running.
+
+    The claim TTL only expires an abandoned publisher because this heartbeat
+    refreshes the timestamp every third of the TTL until cancelled. A
+    transient renewal error is logged and retried on the next interval;
+    renewal stops only when the claim was lost (renewed is False) or the
+    task is cancelled.
+
+    Args:
+        scan_id: Scan (activity) whose claim is held.
+        claim_token: Token identifying this submit's claim.
+
+    Raises:
+        asyncio.CancelledError: When the submit finishes and cancels the heartbeat.
+    """
+    interval = max(1, q.SCM_CLAIM_TTL_SECONDS // 3)
+    while True:
+        await asyncio.sleep(interval)
+        try:
+            async with get_session() as db:
+                renewed = await q.renew_scan_scm_publish(db, scan_id, claim_token=claim_token)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("Failed to renew SCM publish claim for scan %s; retrying", scan_id)
+            continue
+        if not renewed:
+            logger.warning("Lost SCM publish claim for scan %s; stopping renewal", scan_id)
+            return
+
+
 def _complete_live_operation_for_submit(
     state: OperationState | None,
     *,
@@ -704,6 +736,65 @@ def _complete_live_operation_for_submit(
     if state is None:
         return
     get_operation_registry().transition(state.operation_id, OperationStatus.COMPLETED, error=error)
+
+
+async def _finalize_live_operation_from_publish(
+    state: OperationState | None,
+    scan_id: str,
+    *,
+    claim_token: str,
+    fallback_error: str,
+) -> str | None:
+    """Finalize a live operation from the stored SCM publish state.
+
+    Used when a submit cannot finish normally (SCM error, persistence error,
+    or a claim reclaimed by a newer submit). A live operation must never
+    stay in ``SUBMITTING_PR``, and it must not report a failure when the
+    publish actually completed: a stored PR URL wins and moves the
+    operation to ``PR_SUBMITTED``. When a newer submit still owns an
+    in-flight claim, the operation returns to ``COMPLETED`` with an
+    in-progress error (the newer owner may have no live state to finalize
+    it), and only otherwise is *fallback_error* kept.
+
+    Args:
+        state: Live operation state, or None for a historical activity.
+        scan_id: Scan (activity) whose publish state is read.
+        claim_token: Claim token held by this submit.
+        fallback_error: Error to keep when no newer publish result exists.
+
+    Returns:
+        The stored PR URL when one exists, else None.
+    """
+    try:
+        async with get_session() as db:
+            scan = await q.get_scan(db, scan_id)
+    except Exception:
+        logger.exception("Failed to read SCM publish state for scan %s", scan_id)
+        if state is not None:
+            _complete_live_operation_for_submit(state, error=fallback_error)
+        return None
+
+    pr_url: str | None = scan.pr_url if scan is not None else None
+    if state is None:
+        return pr_url
+
+    registry = get_operation_registry()
+    if pr_url:
+        registry.set_pr_url(state.operation_id, pr_url)
+        return pr_url
+    if scan is None:
+        _complete_live_operation_for_submit(state, error="Activity not found")
+        return None
+    if scan.scm_publish_claim_token not in (None, claim_token):
+        registry.transition(
+            state.operation_id,
+            OperationStatus.COMPLETED,
+            error="SCM publish is in progress under a newer submit",
+            error_code="scm_publish_in_progress",
+        )
+        return None
+    _complete_live_operation_for_submit(state, error=fallback_error)
+    return None
 
 
 @operation_router.post("/submit")  # type: ignore[untyped-decorator]
@@ -785,12 +876,6 @@ async def submit_operation(
             _complete_live_operation_for_submit(state)
             raise HTTPException(status_code=404, detail="No patched files found")
 
-    if state:
-        get_operation_registry().transition(
-            state.operation_id,
-            OperationStatus.SUBMITTING_PR,
-        )
-
     inline_token = body.scm_token.strip() if body.scm_token else None
     token = select_usable_scm_token(inline_token, project.scm_token, cfg.scm_token)
     if not token:
@@ -830,94 +915,177 @@ async def submit_operation(
         _complete_live_operation_for_submit(state)
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-    short_id = scan_id[:8]
-    branch_name = body.branch_name or f"apme/remediate-{short_id}"
-    commit_title = body.title or f"fix: APME remediation — {scan.fixed_count} findings resolved"
-
-    try:
-        existing_head: str | None = None
-        branch_head_sha = getattr(provider, "branch_head_sha", None)
-        if callable(branch_head_sha):
-            head = await branch_head_sha(project.repo_url, branch_name, token)
-            if isinstance(head, str) and head:
-                existing_head = head
-
-        files = {pf.path: pf.content for pf in patched}
-        # Always push patched files when the branch already exists. Skipping
-        # push on create_pr=true caused empty PRs after a failed first attempt
-        # where create_branch succeeded but push_files did not.
-        if existing_head is None:
-            parent_sha = await provider.create_branch(project.repo_url, project.branch, branch_name, token)
-            commit_sha = await provider.push_files(
-                project.repo_url,
-                branch_name,
-                files,
-                commit_title,
-                token,
-                parent_commit_sha=parent_sha,
+    # Atomic claim before any SCM side effect so concurrent submits cannot
+    # both reach create_branch / push_files / create_pull_request (issue #617).
+    # All validation above this point can fail without leaving a claim behind.
+    async with get_session() as db:
+        claim = await q.claim_scan_for_scm_publish(db, scan_id)
+    if not claim.claimed:
+        if claim.reason == "pr_exists":
+            # Surface the stored URL in the error only: a losing submit must
+            # not mutate the shared operation (the winner owns its state).
+            raise HTTPException(
+                status_code=409,
+                detail=f"PR already created for this activity: {claim.pr_url}",
             )
-        else:
-            commit_sha = await provider.push_files(
-                project.repo_url,
-                branch_name,
-                files,
-                commit_title,
-                token,
-                parent_commit_sha=existing_head,
-            )
-
-        pr_url: str | None = None
-        if body.create_pr:
-            pr_body = body.body or _build_pr_body(scan, patched)
-            pr_result = await provider.create_pull_request(
-                project.repo_url,
-                project.branch,
-                branch_name,
-                commit_title,
-                pr_body,
-                token,
-            )
-            pr_url = pr_result.pr_url
-    except Exception as exc:
-        # Do not log raw httpx response bodies (may echo tokens / internal hosts).
-        logger.error(
-            "SCM provider error for project %s: %s: %s",
-            project_id,
-            type(exc).__name__,
-            _safe_scm_error(exc),
+        if claim.reason == "not_found":
+            _complete_live_operation_for_submit(state, error="Activity not found")
+            raise HTTPException(status_code=404, detail="Activity not found")
+        # A concurrent submit holds the claim; leave the live operation to
+        # the winner instead of completing it out from under them.
+        raise HTTPException(
+            status_code=409,
+            detail="SCM publish already in progress for this activity",
         )
-        _complete_live_operation_for_submit(state, error=_safe_scm_error(exc))
-        raise HTTPException(status_code=502, detail="SCM provider error") from exc
 
+    claim_token = claim.claim_token
+    if claim_token is None:  # pragma: no cover - a won claim always has a token
+        raise HTTPException(status_code=500, detail="Failed to acquire SCM publish claim")
+
+    if state:
+        get_operation_registry().transition(
+            state.operation_id,
+            OperationStatus.SUBMITTING_PR,
+        )
+
+    claim_heartbeat = asyncio.create_task(_renew_scm_publish_claim(scan_id, claim_token))
     try:
-        async with get_session() as db:
-            record = await q.record_scan_scm_publish(
-                db,
-                scan_id,
-                branch_name=branch_name,
-                commit_sha=commit_sha,
-                pr_url=pr_url,
-            )
-    except Exception:
-        logger.exception("Failed to persist SCM publish metadata for scan %s", scan_id)
-        _complete_live_operation_for_submit(state, error="Failed to persist SCM publish metadata")
-        raise HTTPException(status_code=500, detail="Failed to persist SCM publish metadata") from None
-    if not record.found:
-        _complete_live_operation_for_submit(state, error="Activity not found")
-        raise HTTPException(status_code=404, detail="Activity not found")
-    pr_url = record.pr_url
-    if pr_url:
-        if state:
-            get_operation_registry().set_pr_url(state.operation_id, pr_url)
-    else:
-        _complete_live_operation_for_submit(state)
+        short_id = scan_id[:8]
+        branch_name = body.branch_name or f"apme/remediate-{short_id}"
+        commit_title = body.title or f"fix: APME remediation — {scan.fixed_count} findings resolved"
 
-    return SubmitResponse(
-        branch_name=branch_name,
-        commit_sha=commit_sha,
-        pr_url=pr_url,
-        provider=provider_type,
-    )
+        try:
+            existing_head: str | None = None
+            branch_head_sha = getattr(provider, "branch_head_sha", None)
+            if callable(branch_head_sha):
+                head = await branch_head_sha(project.repo_url, branch_name, token)
+                if isinstance(head, str) and head:
+                    existing_head = head
+
+            files = {pf.path: pf.content for pf in patched}
+            # Always push patched files when the branch already exists. Skipping
+            # push on create_pr=true caused empty PRs after a failed first attempt
+            # where create_branch succeeded but push_files did not.
+            if existing_head is None:
+                parent_sha = await provider.create_branch(project.repo_url, project.branch, branch_name, token)
+                commit_sha = await provider.push_files(
+                    project.repo_url,
+                    branch_name,
+                    files,
+                    commit_title,
+                    token,
+                    parent_commit_sha=parent_sha,
+                )
+            else:
+                commit_sha = await provider.push_files(
+                    project.repo_url,
+                    branch_name,
+                    files,
+                    commit_title,
+                    token,
+                    parent_commit_sha=existing_head,
+                )
+
+            pr_url: str | None = None
+            if body.create_pr:
+                pr_body = body.body or _build_pr_body(scan, patched)
+                pr_result = await provider.create_pull_request(
+                    project.repo_url,
+                    project.branch,
+                    branch_name,
+                    commit_title,
+                    pr_body,
+                    token,
+                )
+                pr_url = pr_result.pr_url
+        except Exception as exc:
+            # Do not log raw httpx response bodies (may echo tokens / internal hosts).
+            logger.error(
+                "SCM provider error for project %s: %s: %s",
+                project_id,
+                type(exc).__name__,
+                _safe_scm_error(exc),
+            )
+            # Release this caller's claim so a retry can proceed (no PR was persisted).
+            try:
+                async with get_session() as db:
+                    await q.release_scan_scm_publish(db, scan_id, claim_token=claim_token)
+            except Exception:
+                logger.exception("Failed to release SCM publish claim for scan %s", scan_id)
+            stored_pr_url = await _finalize_live_operation_from_publish(
+                state,
+                scan_id,
+                claim_token=claim_token,
+                fallback_error=_safe_scm_error(exc),
+            )
+            if stored_pr_url:
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"PR already created for this activity: {stored_pr_url}",
+                ) from exc
+            raise HTTPException(status_code=502, detail="SCM provider error") from exc
+
+        try:
+            async with get_session() as db:
+                record = await q.record_scan_scm_publish(
+                    db,
+                    scan_id,
+                    branch_name=branch_name,
+                    commit_sha=commit_sha,
+                    pr_url=pr_url,
+                    claim_token=claim_token,
+                )
+        except Exception:
+            logger.exception("Failed to persist SCM publish metadata for scan %s", scan_id)
+            stored_pr_url = await _finalize_live_operation_from_publish(
+                state,
+                scan_id,
+                claim_token=claim_token,
+                fallback_error="Failed to persist SCM publish metadata",
+            )
+            if stored_pr_url:
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"PR already created for this activity: {stored_pr_url}",
+                ) from None
+            raise HTTPException(status_code=500, detail="Failed to persist SCM publish metadata") from None
+        if not record.found:
+            _complete_live_operation_for_submit(state, error="Activity not found")
+            raise HTTPException(status_code=404, detail="Activity not found")
+        if record.claim_lost:
+            # A newer submit reclaimed the claim while this one was in flight.
+            # Its provider-side work may already exist, but this submit must
+            # not report success or overwrite the new owner's state. Finalize
+            # the live operation from what is stored so it never stays in
+            # SUBMITTING_PR or reports failure for a completed publish.
+            logger.warning("Lost SCM publish claim while recording metadata for scan %s", scan_id)
+            stored_pr_url = await _finalize_live_operation_from_publish(
+                state,
+                scan_id,
+                claim_token=claim_token,
+                fallback_error="SCM publish claim was lost to a newer submit",
+            )
+            detail = "SCM publish claim was lost to a newer submit"
+            if stored_pr_url:
+                detail = f"{detail}; PR already created: {stored_pr_url}"
+            raise HTTPException(status_code=409, detail=detail)
+        pr_url = record.pr_url
+        if pr_url:
+            if state:
+                get_operation_registry().set_pr_url(state.operation_id, pr_url)
+        else:
+            _complete_live_operation_for_submit(state)
+
+        return SubmitResponse(
+            branch_name=branch_name,
+            commit_sha=commit_sha,
+            pr_url=pr_url,
+            provider=provider_type,
+        )
+    finally:
+        claim_heartbeat.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await claim_heartbeat
 
 
 def _resolve_live_operation(project_id: str) -> tuple[str, OperationState]:

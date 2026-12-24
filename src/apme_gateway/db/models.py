@@ -100,6 +100,11 @@ class Scan(Base):
         pr_url: URL of the pull request created from this activity (ADR-050).
         branch_name: Head branch pushed during SCM submit (ADR-050), if any.
         commit_sha: SHA of the commit pushed during SCM submit (ADR-050), if any.
+        scm_publish_claimed_at: ISO 8601 timestamp of the in-flight SCM
+            publish claim held before side effects begin (issue #617).
+        scm_publish_claim_token: Unique token identifying the holder of
+            ``scm_publish_claimed_at`` so only that holder can renew,
+            release, or clear the claim (issue #617).
         session: Back-reference to owning Session.
         project: Back-reference to owning Project (ADR-037).
         violations: Related violation rows.
@@ -135,6 +140,8 @@ class Scan(Base):
     pr_url: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
     branch_name: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
     commit_sha: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
+    scm_publish_claimed_at: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
+    scm_publish_claim_token: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
 
     session: Mapped[Session] = relationship(back_populates="scans")
     project: Mapped[Project | None] = relationship(back_populates="scans")

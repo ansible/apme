@@ -162,11 +162,33 @@ When `create_pr` is `false`, `pr_url` is `null`.
 
 Error responses:
 - `404` — operation/activity not found, project not found, or no patched files
-- `409` — PR already created (idempotency guard), operation not completed,
+- `409` — PR already created (idempotency guard), SCM publish already in
+  progress for the activity (concurrent submit), operation not completed,
   operation is not a remediate scan, or no patches available
 - `422` — no SCM token configured (project or global), or SCM provider
   cannot be detected
 - `502` — SCM provider API error (upstream failure)
+
+Concurrent submits for the same activity are serialized by an atomic claim on
+the scan row before any SCM side effect. A losing submit now receives `409`
+instead of the previous `200`. This is intentional hardening of the existing
+`409` conflict semantics, not a new API contract: the `/api/v1` response shape
+and fields are unchanged, and the endpoint already documented `409` for the
+"PR already created" idempotency guard. Preventing duplicate branches, commits,
+and pull requests on the forge outweighs the changed outcome for a concurrent
+caller, which should retry once the winner finishes. Invalid SCM configuration
+(`422`) is validated before the claim is taken, so correcting a setting is not
+blocked by a stale claim. A submit whose claim is reclaimed while its SCM calls
+run also receives `409`: recording the publish metadata, PR URL, and proposal
+flush is conditional on the caller's claim token in a single statement, so the
+stale submit writes nothing and cannot report success over the new owner's
+state. The claim heartbeat retries transient renewal errors and stops only when
+the claim is lost or the submit is cancelled. A submit that loses its claim
+also finalizes the live operation from the stored publish result instead of
+leaving it in `SUBMITTING_PR` or reporting a failure: a stored PR URL moves the
+operation to `PR_SUBMITTED`, a newer in-flight owner is surfaced as an
+in-progress error, and only otherwise does the provider or persistence error
+remain.
 
 #### Superseded endpoints
 
@@ -427,3 +449,6 @@ globally via `APME_GITHUB_API_URL`.
 | 2026-09-22 | Agent | Status clarified — `/operation/submit` with `create_pr` and GitHub/GitLab/Bitbucket providers shipped; `APME_SECRET_KEY` encryption deferred |
 | 2026-09-22 | Agent | Status → Partially Implemented — PR creation and multi-provider SCM shipped |
 | 2026-10-23 | Agent | Treat empty and whitespace-only inline, project, and global SCM tokens as unset during fallback selection |
+| 2026-12-22 | Agent | Atomic pre-claim: `claim_scan_for_scm_publish` compare-and-sets `scm_publish_claimed_at` plus an owner token before `create_branch`/`push_files`/`create_pull_request`; competing submits get 409; the owner renews its claim while the SCM operation runs (TTL only reclaims abandoned claims), and release/record clear only the owner's claim; claims self-heal after the TTL (issue #617) |
+| 2026-12-23 | Agent | Stale submits get a distinct lost-claim result: `record_scan_scm_publish` checks the owner token, metadata writes, PR URL compare-and-set, and proposal flush in one statement, and the router returns 409 instead of success; heartbeat renewal retries transient errors until the claim is lost or cancelled (issue #617) |
+| 2026-12-23 | Agent | A stale submit finalizes its live operation from the stored publish result: a stored PR URL wins over the lost claim (no failure reported), a newer in-flight owner is surfaced as in-progress, and the operation never stays in `SUBMITTING_PR` (issue #617) |

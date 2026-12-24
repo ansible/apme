@@ -520,6 +520,9 @@ class OperationRegistry:
     def set_pr_url(self, operation_id: str, pr_url: str) -> None:
         """Store the PR URL and transition to PR_SUBMITTED.
 
+        Clears any error retained from an earlier submit attempt so a
+        successful retry does not expose a stale failure next to the URL.
+
         Args:
             operation_id: The operation to update.
             pr_url: URL of the created pull request.
@@ -528,6 +531,8 @@ class OperationRegistry:
         if op is None:
             return
         op.pr_url = pr_url
+        op.error = None
+        op.error_code = None
         self.transition(operation_id, OperationStatus.PR_SUBMITTED)
         self._broadcast(op, SSEEventType.PR_CREATED, {"pr_url": pr_url})
 

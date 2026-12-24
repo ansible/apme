@@ -197,6 +197,10 @@ def _migrate_scans_table(conn: object) -> None:
         migrations.append("ALTER TABLE scans ADD COLUMN branch_name TEXT DEFAULT NULL")
     if "commit_sha" not in existing:
         migrations.append("ALTER TABLE scans ADD COLUMN commit_sha TEXT DEFAULT NULL")
+    if "scm_publish_claimed_at" not in existing:
+        migrations.append("ALTER TABLE scans ADD COLUMN scm_publish_claimed_at TEXT DEFAULT NULL")
+    if "scm_publish_claim_token" not in existing:
+        migrations.append("ALTER TABLE scans ADD COLUMN scm_publish_claim_token TEXT DEFAULT NULL")
 
     for stmt in migrations:
         conn.execute(text(stmt))
@@ -302,11 +306,32 @@ def _add_project_scm_columns(conn: Connection) -> None:
         conn.execute(text("ALTER TABLE projects ADD COLUMN last_scanned_commit TEXT NOT NULL DEFAULT ''"))
 
 
+def _add_scan_scm_publish_claim_columns(conn: Connection) -> None:
+    """Add the SCM publish claim columns to ledgers already at version 3.
+
+    ``_migrate_scans_table`` only runs for legacy bootstrap (version 1), so
+    databases that already applied versions 1-3 would otherwise miss the
+    columns added to the ``Scan`` model (issue #617).
+
+    Args:
+        conn: Database connection for this migration.
+    """
+    insp = inspect(conn)
+    if not insp.has_table("scans"):
+        return
+    existing = {column["name"] for column in insp.get_columns("scans")}
+    if "scm_publish_claimed_at" not in existing:
+        conn.execute(text("ALTER TABLE scans ADD COLUMN scm_publish_claimed_at TEXT DEFAULT NULL"))
+    if "scm_publish_claim_token" not in existing:
+        conn.execute(text("ALTER TABLE scans ADD COLUMN scm_publish_claim_token TEXT DEFAULT NULL"))
+
+
 # Append new entries in version order. Applied versions are immutable.
 _SCHEMA_MIGRATIONS: tuple[tuple[int, Callable[[Connection], None]], ...] = (
     (1, _upgrade_legacy_schema),
     (2, _add_collection_repository),
     (3, _add_project_scm_columns),
+    (4, _add_scan_scm_publish_claim_columns),
 )
 
 
