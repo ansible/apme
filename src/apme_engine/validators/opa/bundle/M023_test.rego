@@ -231,3 +231,108 @@ test_M023_fires_on_lookup_in_jinja_block if {
 	some v in rules.follow_redirects_string(tree, node)
 	v.rule_id == "M023"
 }
+
+# Delimiters inside quoted text or dict literals must not end a segment early.
+test_M023_fires_on_dict_literal_before_keyword if {
+	msg := `{{ lookup('url', 'https://lookup.invalid/a', headers={'a': {'b': 'c'}}, follow_redirects='yes') }}`
+	node := {"type": "taskcall", "module": "ansible.builtin.debug", "module_options": {"msg": msg}, "options": {}, "line": [1], "key": "k", "file": "f.yml"}
+	tree := {"nodes": [node]}
+	violations := rules.follow_redirects_string(tree, node)
+	count(violations) == 1
+	some v in violations
+	contains(v.message, "'yes'")
+}
+
+test_M023_fires_on_quoted_template_delimiter_before_keyword if {
+	msg := `{{ lookup('url', '{{ my_url }}', follow_redirects='yes') }}`
+	node := {"type": "taskcall", "module": "ansible.builtin.debug", "module_options": {"msg": msg}, "options": {}, "line": [1], "key": "k", "file": "f.yml"}
+	tree := {"nodes": [node]}
+	violations := rules.follow_redirects_string(tree, node)
+	count(violations) == 1
+	some v in violations
+	contains(v.message, "'yes'")
+}
+
+test_M023_fires_on_quoted_expression_close_delimiter_before_keyword if {
+	msg := `{{ lookup('url', 'https://lookup.invalid/a?x=}}', follow_redirects='yes') }}`
+	node := {"type": "taskcall", "module": "ansible.builtin.debug", "module_options": {"msg": msg}, "options": {}, "line": [1], "key": "k", "file": "f.yml"}
+	tree := {"nodes": [node]}
+	violations := rules.follow_redirects_string(tree, node)
+	count(violations) == 1
+	some v in violations
+	contains(v.message, "'yes'")
+}
+
+test_M023_fires_on_quoted_block_close_delimiter_before_keyword if {
+	msg := `{% set r = lookup('url', 'https://lookup.invalid/a?x=%}', follow_redirects='no') %}`
+	node := {"type": "taskcall", "module": "ansible.builtin.debug", "module_options": {"msg": msg}, "options": {}, "line": [1], "key": "k", "file": "f.yml"}
+	tree := {"nodes": [node]}
+	violations := rules.follow_redirects_string(tree, node)
+	count(violations) == 1
+	some v in violations
+	contains(v.message, "'no'")
+}
+
+# Backslash-escaped quotes and backslashes must not close a quoted URL early.
+test_M023_fires_on_escaped_quote_before_keyword if {
+	msg := `{{ lookup('url', 'https://lookup.invalid/it\'s', follow_redirects='yes') }}`
+	node := {"type": "taskcall", "module": "ansible.builtin.debug", "module_options": {"msg": msg}, "options": {}, "line": [1], "key": "k", "file": "f.yml"}
+	tree := {"nodes": [node]}
+	violations := rules.follow_redirects_string(tree, node)
+	count(violations) == 1
+	some v in violations
+	contains(v.message, "'yes'")
+}
+
+test_M023_fires_on_escaped_backslash_before_keyword if {
+	msg := `{{ lookup('url', 'https://lookup.invalid/path\\', follow_redirects='no') }}`
+	node := {"type": "taskcall", "module": "ansible.builtin.debug", "module_options": {"msg": msg}, "options": {}, "line": [1], "key": "k", "file": "f.yml"}
+	tree := {"nodes": [node]}
+	violations := rules.follow_redirects_string(tree, node)
+	count(violations) == 1
+	some v in violations
+	contains(v.message, "'no'")
+}
+
+test_M023_fires_on_escaped_double_quote_before_keyword if {
+	msg := `{{ lookup('url', "https://lookup.invalid/a\"b", follow_redirects='yes') }}`
+	node := {"type": "taskcall", "module": "ansible.builtin.debug", "module_options": {"msg": msg}, "options": {}, "line": [1], "key": "k", "file": "f.yml"}
+	tree := {"nodes": [node]}
+	violations := rules.follow_redirects_string(tree, node)
+	count(violations) == 1
+	some v in violations
+	contains(v.message, "'yes'")
+}
+
+# A lookup method on an object is not the Ansible lookup function.
+test_M023_no_fire_on_qualified_method_lookup if {
+	msg := `{{ api.lookup('url', endpoint, follow_redirects='yes') }}`
+	node := {"type": "taskcall", "module": "ansible.builtin.debug", "module_options": {"msg": msg}, "options": {}, "line": [1], "key": "k", "file": "f.yml"}
+	tree := {"nodes": [node]}
+	count(rules.follow_redirects_string(tree, node)) == 0
+}
+
+# Jinja comments and raw blocks do not execute lookups.
+test_M023_no_fire_on_lookup_in_jinja_comment if {
+	msg := `{# {{ lookup('url', endpoint, follow_redirects='yes') }} #}`
+	node := {"type": "taskcall", "module": "ansible.builtin.debug", "module_options": {"msg": msg}, "options": {}, "line": [1], "key": "k", "file": "f.yml"}
+	tree := {"nodes": [node]}
+	count(rules.follow_redirects_string(tree, node)) == 0
+}
+
+test_M023_no_fire_on_lookup_in_jinja_raw_block if {
+	msg := `{% raw %}{{ lookup('url', endpoint, follow_redirects='yes') }}{% endraw %}`
+	node := {"type": "taskcall", "module": "ansible.builtin.debug", "module_options": {"msg": msg}, "options": {}, "line": [1], "key": "k", "file": "f.yml"}
+	tree := {"nodes": [node]}
+	count(rules.follow_redirects_string(tree, node)) == 0
+}
+
+test_M023_fires_on_lookup_after_jinja_comment if {
+	msg := `{# comment #}{{ lookup('url', endpoint, follow_redirects='no') }}`
+	node := {"type": "taskcall", "module": "ansible.builtin.debug", "module_options": {"msg": msg}, "options": {}, "line": [1], "key": "k", "file": "f.yml"}
+	tree := {"nodes": [node]}
+	violations := rules.follow_redirects_string(tree, node)
+	count(violations) == 1
+	some v in violations
+	contains(v.message, "'no'")
+}
