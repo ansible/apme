@@ -1,6 +1,6 @@
 repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.17.5
+    rev: v0.17.6
     hooks:
       - id: ruff
         args: [--fix]
@@ -14,8 +14,8 @@ repos:
         pass_filenames: false
         additional_dependencies:
           - grpc-stubs
-          - packaging>=26.3
-          - cryptography>=50.0.0
+          - packaging>=26.4
+          - cryptography>=50.0.2
           - types-jsonschema
           - types-protobuf
           # Keep in sync with pyproject.toml/uv.lock: unpinned stub releases
@@ -23,7 +23,7 @@ repos:
           # (6.0.12.20261223 is the release matching the cast-free bounded
           # loaders in molecule/analysis.py and L057_syntax.py).
           - types-PyYAML==6.0.12.20261223
-          - cryptography>=50.0.0
+          - cryptography>=50.0.2
   - repo: https://github.com/astral-sh/uv-pre-commit
     rev: 0.13.9
     hooks:
