@@ -5,8 +5,8 @@ from typing import cast
 
 from apme_engine.graph.content_graph import ContentGraph, NodeType
 from apme_engine.graph.rule_base import GraphRule, GraphRuleResult
+from apme_engine.graph.types import RuleScope, Severity, YAMLDict
 from apme_engine.graph.types import RuleTag as Tag
-from apme_engine.graph.types import Severity, YAMLDict
 
 _GALAXY_STRING_FIELDS = frozenset(
     {
@@ -61,6 +61,7 @@ class MetaIncorrectGraphRule(GraphRule):
         version: Rule version.
         severity: Severity level.
         tags: Rule tags.
+        scope: Structural scope.
         precedence: Evaluation order (lower = earlier).
     """
 
@@ -71,6 +72,7 @@ class MetaIncorrectGraphRule(GraphRule):
     version: str = "v0.0.1"
     severity: Severity = Severity.LOW
     tags: tuple[str, ...] = (Tag.DEPENDENCY,)
+    scope: str = RuleScope.ROLE
     precedence: int = 10
 
     def match(self, graph: ContentGraph, node_id: str) -> bool:

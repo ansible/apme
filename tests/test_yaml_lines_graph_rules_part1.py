@@ -237,6 +237,15 @@ class TestL060LineLengthGraphRule:
         assert result.verdict is True
         assert result.detail is not None
         assert result.detail.get("long_lines")
+        violations = cast(list[dict[str, object]], result.detail.get("violations"))
+        assert violations == [
+            {
+                "file": "site.yml",
+                "line": 10,
+                "length": 161,
+                "message": "line 10 too long (161>160 characters)",
+            }
+        ]
 
     def test_pass_short_lines(self, rule: LineLengthGraphRule) -> None:
         """Pass when all lines are within the limit.
