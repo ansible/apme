@@ -55,7 +55,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   task even when the new assignment does not read the earlier value; the first
   definition and distinct variable names stay clean
   ([#1100](https://github.com/ansible/apme/issues/1100)).
-
+- **M015** reports `play_hosts` only when it is read as a variable from a Jinja
+  expression, statement, or implicitly-Jinja field, not when literal text merely
+  spells it ([#1118](https://github.com/ansible/apme/issues/1118)).
+- String-form module arguments (`debug: var='play_hosts'`) unquote matching outer
+  quotes like Ansible's `parse_kv`, so quoted values are analyzed as their
+  runtime content.
 - Pin the ten bootc Quadlet application images to immutable APME 2026.10.4
   manifest digests and document authentication for separately provisioned Abbenay.
 

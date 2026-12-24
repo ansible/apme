@@ -263,6 +263,20 @@ class TestModelLoaderExtra:
             yaml_lines="- name: u\n  ansible.builtin.ufw: port=80 proto=tcp\n",
         )
         assert isinstance(t.module_options, dict)
+        t_quoted = load_task(
+            path="t.yml",
+            index=0,
+            task_block_dict={"name": "q", "ansible.builtin.debug": "var='play_hosts'"},
+            yaml_lines="- name: q\n  ansible.builtin.debug: var='play_hosts'\n",
+        )
+        assert t_quoted.module_options == {"var": "play_hosts"}
+        t_mapping = load_task(
+            path="t.yml",
+            index=0,
+            task_block_dict={"name": "q", "ansible.builtin.debug": {"var": "'play_hosts'"}},
+            yaml_lines="- name: q\n  ansible.builtin.debug:\n    var: \"'play_hosts'\"\n",
+        )
+        assert t_mapping.module_options == {"var": "'play_hosts'"}
         t2 = load_task(
             path="t.yml",
             index=0,
@@ -306,6 +320,92 @@ class TestModelLoaderExtra:
                 task_block_dict=["x"],  # type: ignore[arg-type]
                 yaml_lines="- name: x\n  ansible.builtin.debug:\n    msg: hi\n",
             )
+
+    def test_load_task_string_opts_quoted_spaces(self) -> None:
+        """String module options keep quoted values containing spaces whole."""
+        from apme_engine.engine.model_loader import load_task
+
+        t = load_task(
+            path="t.yml",
+            index=0,
+            task_block_dict={
+                "name": "a",
+                "ansible.builtin.assert": "that='inventory_hostname in play_hosts'",
+            },
+            yaml_lines="- name: a\n  ansible.builtin.assert: that='inventory_hostname in play_hosts'\n",
+        )
+        assert t.module_options == {"that": "inventory_hostname in play_hosts"}
+        t_debug = load_task(
+            path="t.yml",
+            index=0,
+            task_block_dict={
+                "name": "d",
+                "ansible.builtin.debug": "var='inventory_hostname in play_hosts'",
+            },
+            yaml_lines="- name: d\n  ansible.builtin.debug: var='inventory_hostname in play_hosts'\n",
+        )
+        assert t_debug.module_options == {"var": "inventory_hostname in play_hosts"}
+        t_unspaced = load_task(
+            path="t.yml",
+            index=0,
+            task_block_dict={"name": "u", "ansible.builtin.debug": "var='play_hosts'"},
+            yaml_lines="- name: u\n  ansible.builtin.debug: var='play_hosts'\n",
+        )
+        assert t_unspaced.module_options == {"var": "play_hosts"}
+
+    def test_load_task_string_opts_nested_jinja_and_trailing_text(self) -> None:
+        """String options keep nested-brace Jinja and trailing free-form text.
+
+        Returns:
+            None
+        """
+        from apme_engine.engine.model_loader import load_task
+
+        expr = "{{ {'outer': {}} | combine({'hosts': play_hosts}) }}"
+        t_braces = load_task(
+            path="t.yml",
+            index=0,
+            task_block_dict={"name": "b", "ansible.builtin.debug": f"msg={expr} verbosity=1"},
+            yaml_lines=f"- name: b\n  ansible.builtin.debug: 'msg={expr} verbosity=1'\n",
+        )
+        assert t_braces.module_options == {"msg": expr, "verbosity": "1"}
+
+        statement = "{% set m = {'outer': {}} %}{{ play_hosts }}"
+        t_statement = load_task(
+            path="t.yml",
+            index=0,
+            task_block_dict={"name": "s", "ansible.builtin.debug": f"msg={statement} verbosity=1"},
+            yaml_lines=f"- name: s\n  ansible.builtin.debug: 'msg={statement} verbosity=1'\n",
+        )
+        assert t_statement.module_options == {"msg": statement, "verbosity": "1"}
+
+        t_trailing = load_task(
+            path="t.yml",
+            index=0,
+            task_block_dict={
+                "name": "c",
+                "ansible.builtin.command": "chdir=/tmp echo {{ play_hosts }}",
+            },
+            yaml_lines="- name: c\n  ansible.builtin.command: chdir=/tmp echo {{ play_hosts }}\n",
+        )
+        assert t_trailing.module_options == {
+            "chdir": "/tmp",
+            "_raw_params": "echo {{ play_hosts }}",
+        }
+
+        t_script = load_task(
+            path="t.yml",
+            index=0,
+            task_block_dict={
+                "name": "sh",
+                "ansible.builtin.shell": "count=0\necho {{ play_hosts }}\n",
+            },
+            yaml_lines="- name: sh\n  ansible.builtin.shell: |\n    count=0\n    echo {{ play_hosts }}\n",
+        )
+        assert t_script.module_options == {
+            "count": "0",
+            "_raw_params": "echo {{ play_hosts }}",
+        }
 
     def test_load_taskfile_errors(self, tmp_path: Path) -> None:
         """Taskfile missing/ext and TaskFormat skip/raise.

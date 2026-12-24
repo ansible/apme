@@ -16,7 +16,12 @@ Use ansible_play_batch instead of deprecated play_hosts variable (removed in 2.2
 
 ### Detection
 
-Scan Jinja2 expressions for play_hosts variable
+Scan Jinja2 expressions and statements for play_hosts variable references.
+Implicitly-Jinja fields such as `when`, `changed_when`, `failed_when`, `until`,
+`assert: that`, `debug: var`, and bare scalar `with_*` loop sources are treated
+as expressions, including values supplied through task-level `args`. Literal
+text that merely spells `play_hosts` is not a variable read, including literal
+items nested in a `with_*` list or mapping.
 
 ### Example: violation
 
@@ -32,6 +37,9 @@ Scan Jinja2 expressions for play_hosts variable
 - name: Show play hosts
   ansible.builtin.debug:
     msg: "Hosts: {{ ansible_play_batch }}"
+- name: Literal label is not a variable read
+  ansible.builtin.debug:
+    msg: "play_hosts"
 ```
 
 ### Remediation
