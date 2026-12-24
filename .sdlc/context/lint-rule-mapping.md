@@ -114,7 +114,7 @@ These rules require an Ansible runtime (pre-built venv with ansible-core). They 
 | Rule | Method | Characteristics |
 |------|--------|-----------------|
 | L058 | Parses the module's `DOCUMENTATION` string | Safe (no code execution), fast, but may drift from actual argument_spec |
-| L059 | Patches `AnsibleModule.__init__` and calls `module.main()` to capture the real argument_spec | Checks `mutually_exclusive` and `required_together`; it does not enforce `required_if` or `required_one_of`, and imports module code |
+| L059 | Patches `AnsibleModule.__init__` and calls `module.main()` to capture the real argument_spec | Checks `mutually_exclusive`, `required_together`, `required_one_of`, `required_if`, and list element types; it does not enforce general scalar argument types, and imports module code |
 
 Both can run simultaneously; each has a unique rule ID so users can enable/disable independently.
 

@@ -140,6 +140,354 @@ class TestL059HostSideChecking:
         violations = _check_tasks_against_specs(specs, tasks)
         assert any("must be used together" in str(v["message"]) for v in violations)
 
+    def test_list_element_type(self) -> None:
+        """Detects list values whose elements cannot be converted."""
+        from apme_engine.validators.ansible.rules.L059_argspec_mock import _check_tasks_against_specs
+
+        specs: dict[str, object] = {
+            "my.mod.x": {
+                "argument_spec": {"codes": {"type": "list", "elements": "int", "default": [200]}},
+            },
+        }
+        tasks: list[dict[str, object]] = [
+            {"module": "my.mod.x", "module_options": {"codes": ["not-an-integer"]}, "key": "t1"},
+        ]
+
+        violations = _check_tasks_against_specs(specs, tasks)
+        assert len(violations) == 1
+        assert "Elements value for option 'codes'" in str(violations[0]["message"])
+
+    def test_list_element_type_control(self) -> None:
+        """Accepts convertible list elements."""
+        from apme_engine.validators.ansible.rules.L059_argspec_mock import _check_tasks_against_specs
+
+        specs: dict[str, object] = {
+            "my.mod.x": {
+                "argument_spec": {"codes": {"type": "list", "elements": "int", "default": [200]}},
+            },
+        }
+        tasks: list[dict[str, object]] = [
+            {"module": "my.mod.x", "module_options": {"codes": ["200", 204]}, "key": "t1"},
+        ]
+
+        assert _check_tasks_against_specs(specs, tasks) == []
+
+    def test_list_element_type_dynamic(self) -> None:
+        """Skips list element checks for templated values."""
+        from apme_engine.validators.ansible.rules.L059_argspec_mock import _check_tasks_against_specs
+
+        specs: dict[str, object] = {
+            "my.mod.x": {
+                "argument_spec": {"codes": {"type": "list", "elements": "int"}},
+            },
+        }
+        tasks: list[dict[str, object]] = [
+            {"module": "my.mod.x", "module_options": {"codes": "{{ codes }}"}, "key": "t1"},
+        ]
+
+        assert _check_tasks_against_specs(specs, tasks) == []
+
+    def test_required_if(self) -> None:
+        """Detects requirements triggered by a matching condition value."""
+        from apme_engine.validators.ansible.rules.L059_argspec_mock import _check_tasks_against_specs
+
+        specs: dict[str, object] = {
+            "my.mod.x": {
+                "argument_spec": {"state": {"type": "str"}, "src": {"type": "str"}},
+                "required_if": [["state", "link", ["src"]]],
+            },
+        }
+        tasks: list[dict[str, object]] = [
+            {"module": "my.mod.x", "module_options": {"state": "link"}, "key": "t1"},
+        ]
+
+        violations = _check_tasks_against_specs(specs, tasks)
+        assert len(violations) == 1
+        assert "Missing required parameter 'src'" in str(violations[0]["message"])
+
+    def test_required_if_control(self) -> None:
+        """Accepts matching conditions whose requirements are present or untriggered."""
+        from apme_engine.validators.ansible.rules.L059_argspec_mock import _check_tasks_against_specs
+
+        specs: dict[str, object] = {
+            "my.mod.x": {
+                "argument_spec": {"state": {"type": "str"}, "src": {"type": "str"}},
+                "required_if": [["state", "link", ["src"]]],
+            },
+        }
+        tasks: list[dict[str, object]] = [
+            {"module": "my.mod.x", "module_options": {"state": "link", "src": "/a"}, "key": "t1"},
+            {"module": "my.mod.x", "module_options": {"state": "absent"}, "key": "t2"},
+        ]
+
+        assert _check_tasks_against_specs(specs, tasks) == []
+
+    def test_required_if_one_of(self) -> None:
+        """Only flags an any-of requirement when every alternative is missing."""
+        from apme_engine.validators.ansible.rules.L059_argspec_mock import _check_tasks_against_specs
+
+        specs: dict[str, object] = {
+            "my.mod.x": {
+                "argument_spec": {"state": {"type": "str"}, "src": {"type": "str"}, "content": {"type": "str"}},
+                "required_if": [["state", "link", ["src", "content"], True]],
+            },
+        }
+        tasks: list[dict[str, object]] = [
+            {"module": "my.mod.x", "module_options": {"state": "link"}, "key": "t1"},
+            {"module": "my.mod.x", "module_options": {"state": "link", "content": "b"}, "key": "t2"},
+        ]
+
+        violations = _check_tasks_against_specs(specs, tasks)
+        assert len(violations) == 1
+        assert violations[0]["task_key"] == "t1"
+
+    def test_required_one_of(self) -> None:
+        """Detects groups where no member is supplied."""
+        from apme_engine.validators.ansible.rules.L059_argspec_mock import _check_tasks_against_specs
+
+        specs: dict[str, object] = {
+            "my.mod.x": {
+                "argument_spec": {"src": {"type": "str"}, "content": {"type": "str"}},
+                "required_one_of": [["src", "content"]],
+            },
+        }
+        tasks: list[dict[str, object]] = [
+            {"module": "my.mod.x", "module_options": {"src": "a"}, "key": "t1"},
+            {"module": "my.mod.x", "module_options": {}, "key": "t2"},
+        ]
+
+        violations = _check_tasks_against_specs(specs, tasks)
+        assert len(violations) == 1
+        assert violations[0]["task_key"] == "t2"
+
+    def test_required_one_of_default_satisfies(self) -> None:
+        """Does not flag a group whose member has an argument default."""
+        from apme_engine.validators.ansible.rules.L059_argspec_mock import _check_tasks_against_specs
+
+        specs: dict[str, object] = {
+            "my.mod.x": {
+                "argument_spec": {"src": {"type": "str"}, "content": {"type": "str", "default": "x"}},
+                "required_one_of": [["src", "content"]],
+            },
+        }
+        tasks: list[dict[str, object]] = [
+            {"module": "my.mod.x", "module_options": {}, "key": "t1"},
+        ]
+
+        assert _check_tasks_against_specs(specs, tasks) == []
+
+    def test_required_one_of_free_form_raw_params(self) -> None:
+        """Free-form input satisfies a group member stored as _raw_params."""
+        from apme_engine.validators.ansible.rules.L059_argspec_mock import _check_tasks_against_specs
+
+        specs: dict[str, object] = {
+            "ansible.builtin.command": {
+                "argument_spec": {
+                    "_raw_params": {"type": "str"},
+                    "cmd": {"type": "str"},
+                    "argv": {"type": "list"},
+                },
+                "required_one_of": [["_raw_params", "cmd", "argv"]],
+            },
+        }
+        tasks: list[dict[str, object]] = [
+            {"module": "ansible.builtin.command", "module_options": {"_raw": "ls"}, "key": "t1"},
+        ]
+
+        assert _check_tasks_against_specs(specs, tasks) == []
+
+    def test_required_one_of_free_form_kv(self) -> None:
+        """Free-form key=value input satisfies the named group member."""
+        from apme_engine.validators.ansible.rules.L059_argspec_mock import _check_tasks_against_specs
+
+        specs: dict[str, object] = {
+            "ansible.builtin.pip": {
+                "argument_spec": {"name": {"type": "str"}, "requirements": {"type": "str"}},
+                "required_one_of": [["name", "requirements"]],
+            },
+        }
+        tasks: list[dict[str, object]] = [
+            {"module": "ansible.builtin.pip", "module_options": {"_raw": "name=requests"}, "key": "t1"},
+            {"module": "ansible.builtin.pip", "module_options": {}, "key": "t2"},
+        ]
+
+        violations = _check_tasks_against_specs(specs, tasks)
+        assert [violation["task_key"] for violation in violations] == ["t2"]
+
+    def test_required_one_of_free_form_template_skipped(self) -> None:
+        """A templated whole-argument free-form value may supply any group member."""
+        from apme_engine.validators.ansible.rules.L059_argspec_mock import _check_tasks_against_specs
+
+        specs: dict[str, object] = {
+            "ansible.builtin.pip": {
+                "argument_spec": {"name": {"type": "str"}, "requirements": {"type": "str"}},
+                "required_one_of": [["name", "requirements"]],
+            },
+        }
+        tasks: list[dict[str, object]] = [
+            {"module": "ansible.builtin.pip", "module_options": {"_raw": "{{ pip_args }}"}, "key": "t1"},
+            {"module": "ansible.builtin.pip", "module_options": {"_raw": "mode=0644"}, "key": "t2"},
+        ]
+
+        violations = _check_tasks_against_specs(specs, tasks)
+        assert [violation["task_key"] for violation in violations] == ["t2"]
+
+    def test_required_if_free_form_kv_satisfies(self) -> None:
+        """Free-form key=value input satisfies a required_if requirement."""
+        from apme_engine.validators.ansible.rules.L059_argspec_mock import _check_tasks_against_specs
+
+        specs: dict[str, object] = {
+            "my.mod.x": {
+                "argument_spec": {"state": {"type": "str"}, "src": {"type": "str"}},
+                "required_if": [["state", "link", ["src"]]],
+            },
+        }
+        tasks: list[dict[str, object]] = [
+            {"module": "my.mod.x", "module_options": {"state": "link", "_raw": "src=/a"}, "key": "t1"},
+        ]
+
+        assert _check_tasks_against_specs(specs, tasks) == []
+
+    def test_required_if_free_form_kv_still_reports_missing(self) -> None:
+        """A static free-form value that supplies no requirement keeps the finding."""
+        from apme_engine.validators.ansible.rules.L059_argspec_mock import _check_tasks_against_specs
+
+        specs: dict[str, object] = {
+            "my.mod.x": {
+                "argument_spec": {"state": {"type": "str"}, "src": {"type": "str"}},
+                "required_if": [["state", "link", ["src"]]],
+            },
+        }
+        tasks: list[dict[str, object]] = [
+            {"module": "my.mod.x", "module_options": {"state": "link", "_raw": "mode=0644"}, "key": "t1"},
+        ]
+
+        violations = _check_tasks_against_specs(specs, tasks)
+        assert len(violations) == 1
+        assert "Missing required parameter 'src'" in str(violations[0]["message"])
+
+    def test_required_if_free_form_condition(self) -> None:
+        """A condition supplied as free-form key=value still triggers required_if."""
+        from apme_engine.validators.ansible.rules.L059_argspec_mock import _check_tasks_against_specs
+
+        specs: dict[str, object] = {
+            "my.mod.x": {
+                "argument_spec": {"state": {"type": "str"}, "src": {"type": "str"}},
+                "required_if": [["state", "link", ["src"]]],
+            },
+        }
+        tasks: list[dict[str, object]] = [
+            {"module": "my.mod.x", "module_options": {"_raw": "state=link"}, "key": "t1"},
+            {"module": "my.mod.x", "module_options": {"_raw": "state=link src=/a"}, "key": "t2"},
+            {"module": "my.mod.x", "module_options": {"_raw": "state={{ state }}"}, "key": "t3"},
+        ]
+
+        violations = _check_tasks_against_specs(specs, tasks)
+        assert [violation["task_key"] for violation in violations] == ["t1"]
+        assert "Missing required parameter 'src'" in str(violations[0]["message"])
+
+    def test_required_if_free_form_condition_overrides_inherited_default(self) -> None:
+        """An explicit free-form condition wins over a merged module default."""
+        from apme_engine.validators.ansible.rules.L059_argspec_mock import _check_tasks_against_specs
+
+        specs: dict[str, object] = {
+            "my.mod.x": {
+                "argument_spec": {"state": {"type": "str"}, "src": {"type": "str"}},
+                "required_if": [["state", "link", ["src"]]],
+            },
+        }
+        tasks: list[dict[str, object]] = [
+            # A module default supplies state=link while the task explicitly
+            # overrides it via free-form input, so src is not required.
+            {"module": "my.mod.x", "module_options": {"state": "link", "_raw": "state=absent"}, "key": "t1"},
+            # Free-form state=link still triggers the requirement.
+            {"module": "my.mod.x", "module_options": {"state": "link", "_raw": "state=link"}, "key": "t2"},
+        ]
+
+        violations = _check_tasks_against_specs(specs, tasks)
+        assert [violation["task_key"] for violation in violations] == ["t2"]
+        assert "Missing required parameter 'src'" in str(violations[0]["message"])
+
+    def test_required_if_free_form_template_skipped(self) -> None:
+        """A templated whole-argument free-form value may supply a requirement."""
+        from apme_engine.validators.ansible.rules.L059_argspec_mock import _check_tasks_against_specs
+
+        specs: dict[str, object] = {
+            "my.mod.x": {
+                "argument_spec": {"state": {"type": "str"}, "src": {"type": "str"}},
+                "required_if": [["state", "link", ["src"]]],
+            },
+        }
+        tasks: list[dict[str, object]] = [
+            {"module": "my.mod.x", "module_options": {"state": "link", "_raw": "{{ file_args }}"}, "key": "t1"},
+            {"module": "my.mod.x", "module_options": {"state": "link", "_raw": "mode=0644"}, "key": "t2"},
+        ]
+
+        violations = _check_tasks_against_specs(specs, tasks)
+        assert [violation["task_key"] for violation in violations] == ["t2"]
+
+    def test_list_element_type_non_finite(self) -> None:
+        """A non-finite element is reported instead of aborting the pass."""
+        from apme_engine.validators.ansible.rules.L059_argspec_mock import _check_tasks_against_specs
+
+        specs: dict[str, object] = {
+            "my.mod.x": {
+                "argument_spec": {"codes": {"type": "list", "elements": "int"}},
+            },
+        }
+        tasks: list[dict[str, object]] = [
+            {"module": "my.mod.x", "module_options": {"codes": [float("inf")]}, "key": "t1"},
+        ]
+
+        violations = _check_tasks_against_specs(specs, tasks)
+        assert len(violations) == 1
+        assert "Elements value for option 'codes'" in str(violations[0]["message"])
+
+    def test_required_if_non_finite_condition(self) -> None:
+        """A non-finite condition value is skipped instead of aborting the pass."""
+        from apme_engine.validators.ansible.rules.L059_argspec_mock import _check_tasks_against_specs
+
+        specs: dict[str, object] = {
+            "my.mod.x": {
+                "argument_spec": {"state": {"type": "int"}, "src": {"type": "str"}},
+                "required_if": [["state", 1, ["src"]]],
+            },
+        }
+        tasks: list[dict[str, object]] = [
+            {"module": "my.mod.x", "module_options": {"state": float("inf")}, "key": "t1"},
+        ]
+
+        assert _check_tasks_against_specs(specs, tasks) == []
+
+    def test_run_reports_l059_with_source_location(self) -> None:
+        """Required-group findings carry the L059 rule ID and task location."""
+        from apme_engine.validators.ansible.rules import L059_argspec_mock
+
+        specs: dict[str, object] = {
+            "my.mod.x": {
+                "argument_spec": {"state": {"type": "str"}, "src": {"type": "str"}},
+                "required_if": [["state", "link", ["src"]]],
+            },
+        }
+        task: dict[str, object] = {
+            "key": "task#1",
+            "file": "playbooks/site.yml",
+            "line": [7, 9],
+            "module": "my.mod.x",
+            "module_options": {"state": "link"},
+        }
+        with (
+            patch.object(L059_argspec_mock, "_fetch_specs", return_value=specs),
+            patch.object(L059_argspec_mock, "plugin_cache", PluginCache()),
+        ):
+            findings = L059_argspec_mock.run([task], Path("/nonexistent"), defaults_resolved=True)
+
+        assert len(findings) == 1
+        assert findings[0]["rule_id"] == "L059"
+        assert findings[0]["file"] == "playbooks/site.yml"
+        assert findings[0]["line"] == 7
+        assert findings[0]["path"] == "task#1"
+
     def test_aliases_accepted(self) -> None:
         """Parameter aliases are recognized as valid."""
         from apme_engine.validators.ansible.rules.L059_argspec_mock import _check_tasks_against_specs

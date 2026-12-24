@@ -128,7 +128,7 @@ def test_argspec_identity_ignores_severity_overrides_without_merging_coverage(ru
 @pytest.mark.parametrize(  # type: ignore[untyped-decorator]
     ("rule_id", "kind"),
     [(rule, kind) for rule in ("L058", "L059") for kind in ("unsupported", "required", "choice")]
-    + [("L059", "exclusive"), ("L059", "together")],
+    + [("L059", "exclusive"), ("L059", "together"), ("L059", "element"), ("L059", "required_if"), ("L059", "one_of")],
 )
 def test_fqcn_rewrite_does_not_resolve_unchanged_argument_errors(tmp_path: Path, rule_id: str, kind: str) -> None:
     """Real argspec messages may change module spelling without indicating a fix.
@@ -155,10 +155,20 @@ def test_fqcn_rewrite_does_not_resolve_unchanged_argument_errors(tmp_path: Path,
         parameters.update({"src": {}, "content": {}})
         arguments.update({"src": "source", "content": "contents"})
         constraints["mutually_exclusive"] = [["src", "content"]]
-    else:
+    elif kind == "together":
         parameters.update({"username": {}, "password": {}})
         arguments["username"] = "known"
         constraints["required_together"] = [["username", "password"]]
+    elif kind == "element":
+        parameters["status_code"] = {"type": "list", "elements": "int"}
+        arguments["status_code"] = ["not-an-integer"]
+    elif kind == "required_if":
+        parameters.update({"state": {"type": "str"}, "src": {"type": "str"}})
+        arguments["state"] = "link"
+        constraints["required_if"] = [["state", "link", ["src"]]]
+    else:
+        parameters.update({"src": {}, "content": {}})
+        constraints["required_one_of"] = [["src", "content"]]
     field = "options" if rule_id == "L058" else "argument_spec"
     spec = {field: parameters, **constraints}
     task: dict[str, object] = {

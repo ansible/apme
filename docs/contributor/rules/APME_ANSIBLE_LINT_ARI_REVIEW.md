@@ -111,7 +111,7 @@ Status terms:
 
 | ansible-lint rule or family | APME coverage | Status and notes |
 |---|---|---|
-| `args` | `L058`, `L059` | Partial. Both check unknown keys, required arguments, and choices, including inherited `module_defaults` and action groups; L059 also enforces mutually-exclusive and required-together groups. Unknown defaults context produces an explicit coverage notice. Dynamic values skip choice checks; templated task-level argument mappings and short names without defaults in custom collection contexts remain skipped. Neither checks argument types, `required_if`, or `required_one_of`. |
+| `args` | `L058`, `L059` | Partial. Both check unknown keys, required arguments, and choices, including inherited `module_defaults` and action groups; L059 also enforces mutually-exclusive, required-together, `required_one_of`, and `required_if` groups plus list element types. Unknown defaults context produces an explicit coverage notice. Dynamic values skip choice checks; templated task-level argument mappings and short names without defaults in custom collection contexts remain skipped. Neither checks general scalar argument types. |
 | `galaxy` | `L027`, `L052`–`L055`, `L087`–`L088`, `L095`, `L103`–`L105`, `L114` | Partial collection/role metadata coverage, not the upstream rule as a whole. See the corrections below. |
 | `galaxy-version-incorrect` | `L052`, `L114` | Partial: L114 checks collection `galaxy.yml` semantic versions and requires at least 1.0.0. L052 separately checks a role's `meta/main.yml` `galaxy_info.version` format. |
 | `meta-incorrect` | `L053` | Different but related metadata check: APME validates selected field types and shape. Upstream flags placeholder defaults such as `your name`, `your description`, and `your company`; APME does not check those placeholders. |
@@ -164,7 +164,7 @@ semantics, and cross-task data flow.
 |---|---|---|
 | `P001` module-name validation | `L037`, `M001` | Partial. L037 now reports names the Ansible plugin loader cannot resolve; M001 reports resolvable names whose canonical FQCN differs. Task collection order, project-level plugin paths, and installed runtime affect resolution; role-specific plugin paths are not inferred per task. |
 | `P002` argument-key validation | `L058`, `L059` | Partial. Unknown/required keys and choices are checked when a module spec is found, including when all arguments are omitted; templated tasks are skipped, and module defaults/action groups are not merged. |
-| `P003` argument-value validation | `L058`, `L059` | Partial. Choice values and selected groups are checked, but types, `required_if`, and `required_one_of` are not enforced. |
+| `P003` argument-value validation | `L058`, `L059` | Partial. Choice values, list element types, and selected groups (including `required_if` and `required_one_of`) are checked, but general scalar argument types are not enforced. |
 | `P004` variable validation | `L039` | Partial. APME has a broad undefined-variable heuristic using provenance and magic-variable exemptions; it is not equivalent to ARI's argument-context resolution and annotation behavior. |
 
 The `P001`–`P004` Markdown files are delegated policy descriptions rather than
