@@ -62,6 +62,7 @@ from apme.v1.engine_pb2 import (
 )
 from apme_engine.daemon.chunked_fs import yield_scan_chunks
 from apme_engine.daemon.engine_upload import session_max_upload_bytes, session_max_upload_files
+from apme_engine.daemon.grpc_tls import aio_engine_channel
 from apme_engine.graph.severity import severity_from_proto, severity_to_label
 from apme_engine.rule_ids import normalize_rule_id
 from apme_gateway.db import get_session
@@ -710,7 +711,7 @@ async def handle_session(
         command_queue: asyncio.Queue[SessionCommand | None] = asyncio.Queue()
         done = asyncio.Event()
 
-        channel = grpc.aio.insecure_channel(
+        channel = await aio_engine_channel(
             engine_address,
             options=[
                 ("grpc.max_send_message_length", _GRPC_MAX_MSG),

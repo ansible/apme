@@ -280,7 +280,7 @@ async def test_run_project_operation_check_flow(tmp_path: Path, monkeypatch: pyt
         patch("apme_gateway.scan.driver.clone_repo", new_callable=AsyncMock, side_effect=clone) as mock_clone,
         patch("apme_gateway.scan.driver.get_clone_head", return_value="abc123def456" * 4),
         patch("apme_gateway.scan.driver.yield_scan_chunks", return_value=mock_chunks),
-        patch("apme_gateway.scan.driver.grpc.aio.insecure_channel") as mock_channel_cls,
+        patch("apme_gateway.scan.driver.aio_engine_channel", new_callable=AsyncMock) as mock_channel_cls,
     ):
         mock_report = MagicMock()
         mock_report.fixed = 0
@@ -379,7 +379,7 @@ async def test_run_project_operation_empty_repository_returns_result(
             new_callable=AsyncMock,
             return_value={},
         ),
-        patch("apme_gateway.scan.driver.grpc.aio.insecure_channel") as mock_channel_cls,
+        patch("apme_gateway.scan.driver.aio_engine_channel", new_callable=AsyncMock) as mock_channel_cls,
         patch("apme_gateway.scan.driver.engine_pb2_grpc.EngineStub", return_value=_Stub()),
     ):
         mock_channel = MagicMock()

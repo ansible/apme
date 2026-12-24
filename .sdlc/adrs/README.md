@@ -65,6 +65,7 @@ Decisions that are fully reflected in the codebase.
 | [ADR-078](ADR-078-git-requirements.md) | Gateway resolution of Git requirements | 2026-11-13 |
 | [ADR-079](ADR-079-version-gateway-schema-migrations.md) | Version Gateway schema migrations | 2026-12-01 |
 | [ADR-080](ADR-080-docs-site-gh-pages.md) | Documentation Site on `gh-pages` Alongside the Helm Chart | 2026-12-21 |
+| [ADR-081](ADR-081-tls-credential-grpc-hops.md) | TLS for credential-bearing gRPC hops | 2026-12-22 |
 
 ## Partially Implemented
 
@@ -122,7 +123,7 @@ Decisions replaced by newer ADRs.
 ## Creating New ADRs
 
 1. Copy the template from `../templates/adr.md`
-2. Use the next available number (currently ADR-081)
+2. Use the next available number (currently ADR-082)
 3. Include:
    - Status (Proposed → Accepted → Partially Implemented → Implemented)
    - Date

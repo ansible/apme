@@ -166,6 +166,12 @@ Proxy, Gateway HTTP, Gateway Reporting gRPC) plus optional validators
 | `APME_ABBENAY_TOKEN` | — | Consumer token for Abbenay authentication. Must match a token in Abbenay's `config.yaml`. |
 | `APME_AI_MODEL` | — | Default AI model ID (e.g., `anthropic/claude-sonnet-4`). Overridden by UI Settings or CLI `--model`. |
 | `APME_RULE_AUTHORITY` | `true` | Set to `true` on exactly one Engine in multi-pod deployments. Only the authority registers the rule catalog to the Gateway (ADR-041). |
+| `APME_ENGINE_TLS_CERT_FILE` | — | Server TLS certificate (PEM) for the Engine gRPC server (issue #509, ADR-081). Must be set together with `APME_ENGINE_TLS_KEY_FILE`; switches the bind to a secure port. |
+| `APME_ENGINE_TLS_KEY_FILE` | — | Server TLS private key (PEM); must be set together with `APME_ENGINE_TLS_CERT_FILE`. |
+| `APME_ENGINE_TLS_CLIENT_CA_FILE` | — | CA bundle (PEM) whose client certificates may connect. Setting it enables mutual TLS (clients must present a certificate). |
+| `APME_ENGINE_CLIENT_TLS_CA_FILE` | — | Client-side trust anchor (PEM) for connections **to** the Engine (Gateway, CLI, health probes). When unset, grpc uses its bundled default roots, which do not include private CAs — set this explicitly in production. |
+| `APME_ENGINE_CLIENT_TLS_CERT_FILE` | — | Client certificate (PEM) for mutual TLS to the Engine; must be set together with `APME_ENGINE_CLIENT_TLS_KEY_FILE`. |
+| `APME_ENGINE_CLIENT_TLS_KEY_FILE` | — | Client private key (PEM) for mutual TLS to the Engine. |
 
 If a validator address is unset, that validator is skipped during fan-out. If Abbenay is unreachable, AI remediation is skipped (Tier 1 deterministic fixes still run).
 

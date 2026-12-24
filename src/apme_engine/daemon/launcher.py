@@ -134,6 +134,8 @@ class DaemonState:
         version: APME engine version at start time.
         started_at: ISO-format timestamp of daemon start.
         services: Map of service name to gRPC address.
+        tls: Whether the daemon serves TLS. Persisted so a later CLI process
+            without TLS settings does not mistake a TLS daemon for a dead one.
     """
 
     pid: int
@@ -141,6 +143,7 @@ class DaemonState:
     version: str
     started_at: str
     services: dict[str, str] = field(default_factory=dict)
+    tls: bool = False
 
     def save(self) -> None:
         """Persist daemon state to disk."""
@@ -172,6 +175,7 @@ class DaemonState:
                 version=str(data.get("version", "0.0.0-dev")),
                 started_at=str(data["started_at"]),
                 services=dict(data.get("services") or {}),
+                tls=bool(data.get("tls", False)),
             )
         except (KeyError, TypeError, ValueError):
             return None
@@ -305,18 +309,27 @@ def _health_check(address: str, timeout: float = 3.0) -> bool:
     Returns:
         True if the service responds with a healthy status (see
         :func:`apme_engine.daemon.health_status.status_is_ok`).
-    """
-    import grpc
 
+    Raises:
+        EngineTlsConfigError: When the Engine client TLS configuration is
+            invalid; propagated so callers do not mistake it for a dead
+            daemon (which would kill a healthy process).
+    """
     from apme.v1 import engine_pb2_grpc
     from apme.v1.common_pb2 import HealthRequest
+    from apme_engine.daemon.grpc_tls import EngineTlsConfigError, sync_engine_channel
 
     channel = None
     try:
-        channel = grpc.insecure_channel(address)
+        channel = sync_engine_channel(address)
         stub = engine_pb2_grpc.EngineStub(channel)  # type: ignore[no-untyped-call]
         resp = stub.Health(HealthRequest(), timeout=timeout)
         return status_is_ok(resp.status)
+    except EngineTlsConfigError:
+        # A misconfigured TLS client must not be conflated with a dead
+        # daemon: callers would otherwise kill a healthy process (or poll
+        # until timeout) instead of reporting the configuration error.
+        raise
     except Exception:  # noqa: BLE001 - health probe must degrade to False
         return False
     finally:
@@ -929,6 +942,8 @@ def _start_daemon_unlocked(
             checks are unavailable.
         OSError: If daemon state cannot be persisted after the child is forked;
             the child is terminated and the ownership marker is removed first.
+        EngineTlsConfigError: If the Engine client TLS configuration is invalid
+            during the startup health poll; the forked child is stopped first.
     """
     _require_proc_identity()
 
@@ -975,12 +990,15 @@ def _start_daemon_unlocked(
             os.waitpid(pid, 0)
         raise
 
+    from apme_engine.daemon.grpc_tls import engine_server_tls_configured
+
     state = DaemonState(
         pid=pid,
         engine=services["engine"],
         version=_current_version(),
         started_at=datetime.now(UTC).isoformat(),
         services=services,
+        tls=engine_server_tls_configured(),
     )
     try:
         state.save()
@@ -993,11 +1011,19 @@ def _start_daemon_unlocked(
         raise
 
     # Poll until Engine, required validators, and Galaxy Proxy are healthy
+    from apme_engine.daemon.grpc_tls import EngineTlsConfigError
     from apme_engine.daemon.health_check import run_health_checks
 
     deadline = time.monotonic() + _HEALTH_TIMEOUT
     while time.monotonic() < deadline:
-        results = run_health_checks(state.engine, timeout=1.0)
+        try:
+            results = run_health_checks(state.engine, timeout=1.0)
+        except EngineTlsConfigError:
+            # The forked daemon is running but cannot be probed with this
+            # client TLS configuration; stop it before surfacing the error so
+            # a failed start leaves neither an orphan child nor daemon.json.
+            _stop_daemon_unlocked()
+            raise
         required_ok = all(results[name].get("ok") for name in ("engine", "native", "opa", "ansible", "galaxy_proxy"))
         if required_ok:
             return state
@@ -1108,6 +1134,23 @@ def _daemon_status_unlocked() -> DaemonState | None:
                 msg = (
                     f"Daemon (pid {state.pid}) is still starting. "
                     f"Wait for required health checks to complete, then retry."
+                )
+                raise RuntimeError(msg)
+            from apme_engine.daemon.grpc_tls import engine_tls_env_configured
+
+            if engine_tls_env_configured() or state.tls:
+                # A running owned daemon that fails only the TLS-aware probe is
+                # more likely a client/server policy mismatch than a dead
+                # process; killing it would destroy a healthy daemon and the
+                # restart cannot pass the same probe. The persisted policy
+                # covers a caller that has no TLS settings while the daemon
+                # serves TLS.
+                msg = (
+                    f"Daemon (pid {state.pid}) is running but did not answer the health "
+                    f"probe with the configured Engine TLS settings (daemon TLS: "
+                    f"{'on' if state.tls else 'off'}). Verify APME_ENGINE_CLIENT_TLS_* "
+                    f"matches the daemon's APME_ENGINE_TLS_* configuration (or unset "
+                    f"both for the loopback default) before stopping it."
                 )
                 raise RuntimeError(msg)
             _stop_daemon_unlocked()

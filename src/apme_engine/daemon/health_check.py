@@ -12,6 +12,7 @@ import grpc
 import httpx
 
 from apme.v1 import common_pb2, engine_pb2_grpc, validate_pb2_grpc
+from apme_engine.daemon.grpc_tls import EngineTlsConfigError, sync_engine_channel
 from apme_engine.daemon.health_status import status_is_ok
 
 
@@ -77,7 +78,11 @@ def _derive_addresses(engine_addr: str) -> dict[str, str]:
 
 
 def check_grpc_health(
-    addr: str, stub_factory: Callable[[grpc.Channel], _HealthStub], timeout: float = 5.0
+    addr: str,
+    stub_factory: Callable[[grpc.Channel], _HealthStub],
+    timeout: float = 5.0,
+    *,
+    use_engine_tls: bool = False,
 ) -> dict[str, str | float | bool | None]:
     """Call Health RPC on a gRPC service; return {ok, status, error, latency_ms}.
 
@@ -85,14 +90,21 @@ def check_grpc_health(
         addr: gRPC address (host:port).
         stub_factory: Callable that creates a Health stub from a channel.
         timeout: RPC timeout in seconds.
+        use_engine_tls: Open the channel with the Engine client TLS policy
+            (issue #509); validator probes keep plain connections.
 
     Returns:
         Dict with ok, status, error, latency_ms keys.
+
+    Raises:
+        EngineTlsConfigError: When ``use_engine_tls`` is set and the
+            client TLS environment configuration is invalid — a config
+            error, not a health signal.
     """
     start = time.perf_counter()
     channel = None
     try:
-        channel = grpc.insecure_channel(addr)
+        channel = sync_engine_channel(addr) if use_engine_tls else grpc.insecure_channel(addr)
         stub = stub_factory(channel)
         req = common_pb2.HealthRequest()
         resp = stub.Health(req, timeout=timeout)
@@ -104,6 +116,10 @@ def check_grpc_health(
             "error": e.details() or str(e.code()),
             "latency_ms": round(elapsed_ms, 2),
         }
+    except EngineTlsConfigError:
+        # TLS misconfiguration is not a health signal; propagate so callers
+        # report the configuration error instead of killing a healthy daemon.
+        raise
     except Exception as e:  # noqa: BLE001 - health checks must degrade gracefully
         elapsed_ms = (time.perf_counter() - start) * 1000
         return {
@@ -197,7 +213,7 @@ def run_health_checks(
     galaxy_proxy_url = galaxy_proxy_url or os.environ.get("APME_GALAXY_PROXY_URL") or defaults["galaxy_proxy"]
 
     results: dict[str, dict[str, str | float | bool | None]] = {}
-    results["engine"] = check_grpc_health(engine_addr, engine_pb2_grpc.EngineStub, timeout)
+    results["engine"] = check_grpc_health(engine_addr, engine_pb2_grpc.EngineStub, timeout, use_engine_tls=True)
     results["native"] = check_grpc_health(native_addr, validate_pb2_grpc.ValidatorStub, timeout)
     results["opa"] = check_grpc_health(opa_addr, validate_pb2_grpc.ValidatorStub, timeout)
     results["ansible"] = check_grpc_health(ansible_addr, validate_pb2_grpc.ValidatorStub, timeout)
