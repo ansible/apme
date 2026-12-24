@@ -8,7 +8,7 @@ from typing import cast
 import pytest
 
 from apme_engine.engine.graph_builder import GraphBuilder
-from apme_engine.engine.models import YAMLDict
+from apme_engine.engine.models import ObjectList, YAMLDict
 from apme_engine.graph.content_graph import (
     ContentGraph,
     ContentNode,
@@ -542,6 +542,603 @@ def test_role_dependencies_execute_before_body_without_shifting_inventory(
         execution = current.to_dict()["execution_edges"]
         assert isinstance(execution, list)
         assert {(edge["source"], edge["target"]) for edge in execution} == set(expected_edges)
+
+
+def _build_same_named_subtree_graph(tmp_path: Path, *, dependency: bool) -> tuple[ContentGraph, list[str]]:
+    """Build a graph where two subtrees each define a same-named role.
+
+    Args:
+        tmp_path: Temporary project root.
+        dependency: If True, each subtree's ``parent`` role depends on
+            ``shared_role``; otherwise each playbook lists ``shared_role``.
+
+    Returns:
+        Graph and the subtree names in build order.
+    """
+    from apme_engine.engine.model_loader import load_playbook, load_role
+    from apme_engine.engine.models import ObjectList, Playbook, Role
+
+    subtrees = ["one", "two"]
+    roles: list[Role] = []
+    playbooks: list[Playbook] = []
+    for subtree in subtrees:
+        shared_dir = tmp_path / subtree / "roles" / "shared_role"
+        (shared_dir / "tasks").mkdir(parents=True)
+        (shared_dir / "tasks" / "main.yml").write_text(f"- debug: {{msg: {subtree}-shared}}\n")
+        roles.append(load_role(str(shared_dir), basedir=str(tmp_path), use_ansible_doc=False))
+
+        if dependency:
+            parent_dir = tmp_path / subtree / "roles" / "parent"
+            (parent_dir / "tasks").mkdir(parents=True)
+            (parent_dir / "tasks" / "main.yml").write_text("- debug: {}\n")
+            (parent_dir / "meta").mkdir()
+            (parent_dir / "meta" / "main.yml").write_text("dependencies:\n  - role: shared_role\n")
+            roles.append(load_role(str(parent_dir), basedir=str(tmp_path), use_ansible_doc=False))
+
+        playbook_path = tmp_path / subtree / "playbook.yml"
+        role_entry = "parent" if dependency else "shared_role"
+        playbook_path.write_text(f"- hosts: all\n  roles: [{role_entry}]\n")
+        playbooks.append(load_playbook(str(playbook_path), basedir=str(tmp_path)))
+
+    role_objects = ObjectList()
+    for role in roles:
+        role_objects.add(role)
+    playbook_objects = ObjectList()
+    for playbook in playbooks:
+        playbook_objects.add(playbook)
+    graph = GraphBuilder(
+        {
+            "definitions": {"roles": role_objects, "playbooks": playbook_objects},
+            "mappings": None,
+        },
+        {},
+    ).build()
+    return graph, subtrees
+
+
+def test_play_role_reference_resolves_to_adjacent_subtree_role(tmp_path: Path) -> None:
+    """Same-named roles resolve next to the playbook that references them.
+
+    Regression test for combined scans of fixtures whose subtrees each define
+    a role with the same name: every play used to attach to the first matching
+    role node, so later subtrees lost their role edges.
+
+    Args:
+        tmp_path: Temporary project with two subtrees defining shared_role.
+    """
+    graph, subtrees = _build_same_named_subtree_graph(tmp_path, dependency=False)
+
+    for subtree in subtrees:
+        play = next(node for node in graph.nodes(NodeType.PLAY) if node.file_path == f"{subtree}/playbook.yml")
+        dependencies = [target for target, _attrs in graph.edges_from(play.node_id, EdgeType.DEPENDENCY)]
+        assert dependencies == [f"{subtree}/roles/shared_role"]
+
+
+def test_role_dependency_resolves_to_sibling_in_own_subtree(tmp_path: Path) -> None:
+    """Role dependencies resolve against the dependency's own roles dir.
+
+    Args:
+        tmp_path: Temporary project with two subtrees defining shared_role.
+    """
+    graph, subtrees = _build_same_named_subtree_graph(tmp_path, dependency=True)
+
+    for subtree in subtrees:
+        parent = next(node for node in graph.nodes(NodeType.ROLE) if node.node_id == f"{subtree}/roles/parent")
+        dependencies = [target for target, _attrs in graph.edges_from(parent.node_id, EdgeType.DEPENDENCY)]
+        assert dependencies == [f"{subtree}/roles/shared_role"]
+
+
+@pytest.mark.parametrize(
+    ("module", "edge_type"),
+    [
+        ("ansible.builtin.import_role", EdgeType.IMPORT),
+        ("ansible.builtin.include_role", EdgeType.INCLUDE),
+    ],
+)  # type: ignore[untyped-decorator]
+def test_task_role_reference_resolves_to_own_subtree_role(tmp_path: Path, module: str, edge_type: EdgeType) -> None:
+    """import_role/include_role bind to the caller's subtree role.
+
+    The caller role is built before the same-named role of its own subtree,
+    so resolving while building used to bind the edge to the first subtree's
+    role and never correct it.
+
+    Args:
+        tmp_path: Temporary project root.
+        module: Role task module to exercise.
+        edge_type: Expected edge type for the module.
+    """
+    from apme_engine.engine.model_loader import load_role
+    from apme_engine.engine.models import ObjectList, Role
+
+    def build_role(subtree: str, name: str, tasks: str) -> Role:
+        role_dir = tmp_path / subtree / "roles" / name
+        (role_dir / "tasks").mkdir(parents=True)
+        (role_dir / "tasks" / "main.yml").write_text(tasks)
+        return load_role(str(role_dir), basedir=str(tmp_path), use_ansible_doc=False)
+
+    roles = [
+        build_role("one", "shared_role", "- debug: {msg: one}\n"),
+        build_role("two", "caller", f"- name: call shared\n  {module}:\n    name: shared_role\n"),
+        build_role("two", "shared_role", "- debug: {msg: two}\n"),
+    ]
+    role_objects = ObjectList()
+    for role in roles:
+        role_objects.add(role)
+    graph = GraphBuilder({"definitions": {"roles": role_objects}, "mappings": None}, {}).build()
+
+    task = next(node for node in graph.nodes(NodeType.TASK) if node.file_path == "two/roles/caller/tasks/main.yml")
+    targets = [target for target, _attrs in graph.edges_from(task.node_id, edge_type)]
+    assert targets == ["two/roles/shared_role"]
+
+
+def test_task_file_role_reference_resolves_from_playbook_subtree(tmp_path: Path) -> None:
+    """A task file included by a play searches its playbook subtree's roles.
+
+    Args:
+        tmp_path: Temporary project root.
+    """
+    from apme_engine.engine.model_loader import load_role, load_taskfile
+    from apme_engine.engine.models import ObjectList, Role
+
+    for subtree in ("one", "two"):
+        role_dir = tmp_path / subtree / "roles" / "shared_role"
+        (role_dir / "tasks").mkdir(parents=True)
+        (role_dir / "tasks" / "main.yml").write_text(f"- debug: {{msg: {subtree}}}\n")
+
+    tasks_dir = tmp_path / "one" / "tasks"
+    tasks_dir.mkdir(parents=True)
+    taskfile_path = tasks_dir / "outer.yml"
+    taskfile_path.write_text("- name: call shared\n  ansible.builtin.import_role:\n    name: shared_role\n")
+
+    # Load the unrelated subtree first so a global lookup would pick it.
+    roles: list[Role] = [
+        load_role(str(tmp_path / subtree / "roles" / "shared_role"), basedir=str(tmp_path), use_ansible_doc=False)
+        for subtree in ("two", "one")
+    ]
+    role_objects = ObjectList()
+    for role in roles:
+        role_objects.add(role)
+    taskfile_objects = ObjectList()
+    taskfile_objects.add(load_taskfile(str(taskfile_path), basedir=str(tmp_path)))
+
+    graph = GraphBuilder(
+        {"definitions": {"roles": role_objects, "taskfiles": taskfile_objects}, "mappings": None},
+        {},
+    ).build()
+
+    task = next(node for node in graph.nodes(NodeType.TASK) if node.file_path == "one/tasks/outer.yml")
+    targets = [target for target, _attrs in graph.edges_from(task.node_id, EdgeType.IMPORT)]
+    assert targets == ["one/roles/shared_role"]
+
+
+def test_task_file_prefers_playbook_roles_over_its_own_roles_dir(tmp_path: Path) -> None:
+    """A task file resolves roles against its playbook's roles/ directory first.
+
+    Ansible 2.21.2 searches ``<playbook_dir>/roles`` before any other path;
+    the task file's own directory and ancestor roles dirs must not win.
+
+    Args:
+        tmp_path: Temporary project root.
+    """
+    from apme_engine.engine.model_loader import load_playbook, load_role, load_taskfile
+    from apme_engine.engine.models import ObjectList, Role
+
+    for role_dir in (
+        tmp_path / "one" / "roles" / "shared_role",
+        tmp_path / "shared" / "roles" / "shared_role",
+    ):
+        (role_dir / "tasks").mkdir(parents=True)
+        (role_dir / "tasks" / "main.yml").write_text("- debug: {msg: hi}\n")
+
+    tasks_dir = tmp_path / "shared" / "tasks"
+    tasks_dir.mkdir(parents=True)
+    taskfile_path = tasks_dir / "main.yml"
+    taskfile_path.write_text("- name: call shared\n  ansible.builtin.import_role:\n    name: shared_role\n")
+
+    playbook_path = tmp_path / "one" / "site.yml"
+    playbook_path.write_text(
+        "- hosts: all\n"
+        "  tasks:\n"
+        "    - name: include shared tasks\n"
+        "      ansible.builtin.import_tasks: ../shared/tasks/main.yml\n"
+    )
+
+    # Load the task-file-adjacent role first so a file-relative lookup would
+    # pick it; the playbook-adjacent role must still win.
+    roles: list[Role] = [
+        load_role(str(path), basedir=str(tmp_path), use_ansible_doc=False)
+        for path in (
+            tmp_path / "shared" / "roles" / "shared_role",
+            tmp_path / "one" / "roles" / "shared_role",
+        )
+    ]
+    role_objects = ObjectList()
+    for role in roles:
+        role_objects.add(role)
+    playbook_objects = ObjectList()
+    playbook_objects.add(load_playbook(str(playbook_path), basedir=str(tmp_path)))
+    taskfile_objects = ObjectList()
+    taskfile_objects.add(load_taskfile(str(taskfile_path), basedir=str(tmp_path)))
+
+    graph = GraphBuilder(
+        {
+            "definitions": {
+                "roles": role_objects,
+                "playbooks": playbook_objects,
+                "taskfiles": taskfile_objects,
+            },
+            "mappings": None,
+        },
+        {},
+    ).build()
+
+    task = next(node for node in graph.nodes(NodeType.TASK) if node.file_path == "shared/tasks/main.yml")
+    targets = [target for target, _attrs in graph.edges_from(task.node_id, EdgeType.IMPORT)]
+    assert targets == ["one/roles/shared_role"]
+
+
+def test_shared_task_file_resolves_role_per_importing_playbook(tmp_path: Path) -> None:
+    """Each playbook importing a shared task file keeps its own role context.
+
+    Args:
+        tmp_path: Temporary project root.
+    """
+    from apme_engine.engine.model_loader import load_playbook, load_role, load_taskfile
+    from apme_engine.engine.models import ObjectList, Role
+
+    for subtree in ("one", "two"):
+        role_dir = tmp_path / subtree / "roles" / "helper"
+        (role_dir / "tasks").mkdir(parents=True)
+        (role_dir / "tasks" / "main.yml").write_text(f"- debug: {{msg: {subtree}}}\n")
+
+    shared_tasks = tmp_path / "shared" / "tasks"
+    shared_tasks.mkdir(parents=True)
+    taskfile_path = shared_tasks / "main.yml"
+    taskfile_path.write_text("- name: call helper\n  ansible.builtin.import_role:\n    name: helper\n")
+
+    playbooks = ObjectList()
+    for subtree in ("one", "two"):
+        playbook_path = tmp_path / subtree / "site.yml"
+        playbook_path.write_text(
+            "- hosts: all\n"
+            "  tasks:\n"
+            "    - name: include shared tasks\n"
+            "      ansible.builtin.import_tasks: ../shared/tasks/main.yml\n"
+        )
+        playbooks.add(load_playbook(str(playbook_path), basedir=str(tmp_path)))
+
+    roles = ObjectList()
+    for subtree in ("one", "two"):
+        role: Role = load_role(
+            str(tmp_path / subtree / "roles" / "helper"),
+            basedir=str(tmp_path),
+            use_ansible_doc=False,
+        )
+        roles.add(role)
+    taskfiles = ObjectList()
+    taskfiles.add(load_taskfile(str(taskfile_path), basedir=str(tmp_path)))
+
+    graph = GraphBuilder(
+        {
+            "definitions": {
+                "roles": roles,
+                "playbooks": playbooks,
+                "taskfiles": taskfiles,
+            },
+            "mappings": None,
+        },
+        {},
+    ).build()
+
+    for subtree in ("one", "two"):
+        playbook = next(node for node in graph.nodes(NodeType.PLAYBOOK) if node.file_path == f"{subtree}/site.yml")
+        sub = graph.subgraph(playbook.node_id)
+        role_task = next(node for node in sub.nodes(NodeType.TASK) if node.module == "ansible.builtin.import_role")
+        targets = [target for target, _attrs in sub.edges_from(role_task.node_id, EdgeType.IMPORT)]
+        assert targets == [f"{subtree}/roles/helper"]
+
+
+def test_role_internal_reference_binds_per_playbook_context(tmp_path: Path) -> None:
+    """Each playbook reaching a role gets its own role-internal binding.
+
+    A shared caller role imports ``helper``. Inside that role the calling
+    playbook's ``roles/`` directory must win over the enclosing roles tree,
+    so each playbook's subgraph binds ``helper`` to its own subtree role.
+
+    Args:
+        tmp_path: Temporary project root.
+    """
+    from apme_engine.engine.model_loader import load_playbook, load_role
+
+    for role_path in (
+        tmp_path / "shared" / "roles" / "helper",
+        tmp_path / "shared" / "roles" / "caller",
+        tmp_path / "one" / "roles" / "helper",
+        tmp_path / "two" / "roles" / "helper",
+    ):
+        (role_path / "tasks").mkdir(parents=True)
+        if role_path.name == "helper":
+            (role_path / "tasks" / "main.yml").write_text("- debug: {msg: helper}\n")
+        else:
+            (role_path / "tasks" / "main.yml").write_text(
+                "- name: call helper\n  ansible.builtin.import_role:\n    name: helper\n"
+            )
+
+    playbooks = ObjectList()
+    for subtree in ("one", "two"):
+        playbook_path = tmp_path / subtree / "site.yml"
+        playbook_path.write_text("- hosts: all\n  roles:\n    - caller\n")
+        playbooks.add(load_playbook(str(playbook_path), basedir=str(tmp_path)))
+
+    roles = ObjectList()
+    for role_path in (
+        tmp_path / "shared" / "roles" / "helper",
+        tmp_path / "shared" / "roles" / "caller",
+        tmp_path / "one" / "roles" / "helper",
+        tmp_path / "two" / "roles" / "helper",
+    ):
+        roles.add(load_role(str(role_path), basedir=str(tmp_path), use_ansible_doc=False))
+
+    graph = GraphBuilder(
+        {
+            "definitions": {"roles": roles, "playbooks": playbooks},
+            "mappings": None,
+        },
+        {},
+    ).build()
+
+    for subtree in ("one", "two"):
+        playbook = next(node for node in graph.nodes(NodeType.PLAYBOOK) if node.file_path == f"{subtree}/site.yml")
+        sub = graph.subgraph(playbook.node_id)
+        role_task = next(
+            node
+            for node in sub.nodes(NodeType.TASK)
+            if node.file_path == "shared/roles/caller/tasks/main.yml" and node.module == "ansible.builtin.import_role"
+        )
+        targets = [target for target, _attrs in sub.edges_from(role_task.node_id, EdgeType.IMPORT)]
+        assert targets == [f"{subtree}/roles/helper"]
+
+
+def test_shared_taskfile_clones_have_independent_mutable_state(tmp_path: Path) -> None:
+    """Cloned taskfile nodes do not share mutable state or ledger records.
+
+    Args:
+        tmp_path: Temporary project root.
+    """
+    from apme_engine.engine.model_loader import load_playbook, load_role, load_taskfile
+    from apme_engine.engine.models import Role
+    from apme_engine.graph.content_graph import NodeState, ViolationRecord
+
+    for subtree in ("one", "two"):
+        role_dir = tmp_path / subtree / "roles" / "helper"
+        (role_dir / "tasks").mkdir(parents=True)
+        (role_dir / "tasks" / "main.yml").write_text(f"- debug: {{msg: {subtree}}}\n")
+
+    shared_tasks = tmp_path / "shared" / "tasks"
+    shared_tasks.mkdir(parents=True)
+    taskfile_path = shared_tasks / "main.yml"
+    taskfile_path.write_text("- name: call helper\n  ansible.builtin.import_role:\n    name: helper\n")
+
+    playbooks = ObjectList()
+    for subtree in ("one", "two"):
+        playbook_path = tmp_path / subtree / "site.yml"
+        playbook_path.write_text(
+            "- hosts: all\n"
+            "  tasks:\n"
+            "    - name: include shared tasks\n"
+            "      ansible.builtin.import_tasks: ../shared/tasks/main.yml\n"
+        )
+        playbooks.add(load_playbook(str(playbook_path), basedir=str(tmp_path)))
+
+    roles = ObjectList()
+    for subtree in ("one", "two"):
+        role: Role = load_role(
+            str(tmp_path / subtree / "roles" / "helper"),
+            basedir=str(tmp_path),
+            use_ansible_doc=False,
+        )
+        roles.add(role)
+    taskfiles = ObjectList()
+    taskfiles.add(load_taskfile(str(taskfile_path), basedir=str(tmp_path)))
+
+    class SeededBuilder(GraphBuilder):
+        def _build_from_loaded(self, loaded: dict[str, ObjectList], scope: NodeScope) -> None:
+            super()._build_from_loaded(loaded, scope)
+            for node in self._graph.nodes(NodeType.TASKFILE):
+                if node.file_path != "shared/tasks/main.yml" or node.annotations:
+                    continue
+                key = ("shared/tasks/main.yml", "L001")
+                node.annotations.append({"source": "seed"})
+                node.progression.append(
+                    NodeState(
+                        id="shared/tasks/main.yml@0",
+                        pass_number=0,
+                        phase="scanned",
+                        yaml_lines="- debug: {msg: seed}\n",
+                        content_hash="seed",
+                        timestamp="2026-01-01T00:00:00Z",
+                    )
+                )
+                node.violation_ledger[key] = ViolationRecord(
+                    key=key,
+                    violation={"path": "shared/tasks/main.yml", "rule_id": "L001", "message": "seed"},
+                    status="open",
+                )
+
+    graph = SeededBuilder(
+        {
+            "definitions": {
+                "roles": roles,
+                "playbooks": playbooks,
+                "taskfiles": taskfiles,
+            },
+            "mappings": None,
+        },
+        {},
+    ).build()
+
+    taskfile_nodes = sorted(
+        (node for node in graph.nodes(NodeType.TASKFILE) if node.file_path == "shared/tasks/main.yml"),
+        key=lambda node: node.node_id,
+    )
+    assert len(taskfile_nodes) == 2
+    original, clone = taskfile_nodes
+    key = ("shared/tasks/main.yml", "L001")
+    assert original.annotations is not clone.annotations
+    assert original.progression is not clone.progression
+    assert original.violation_ledger is not clone.violation_ledger
+    assert clone.annotations == original.annotations
+    assert clone.progression == original.progression
+    assert clone.violation_ledger[key] is not original.violation_ledger[key]
+    assert clone.violation_ledger[key] == original.violation_ledger[key]
+
+    original.annotations.append({"source": "changed"})
+    original.progression.clear()
+    original.violation_ledger[key].status = "fixed"
+    assert clone.annotations == [{"source": "seed"}]
+    assert len(clone.progression) == 1
+    assert clone.violation_ledger[key].status == "open"
+
+
+def test_role_split_taskfile_keeps_external_playbook_owner_context(tmp_path: Path) -> None:
+    """A taskfile split for a variant role also binds later callers correctly.
+
+    Playbooks ``one`` and ``two`` invoke a shared caller role whose imported
+    task file imports ``helper``. That makes the caller role variant and
+    splits the task file per role owner. Playbook ``three`` imports the same
+    task file directly, so it must get its own instance bound to
+    ``three/roles/helper`` instead of falling back to ``one``'s instance.
+
+    Args:
+        tmp_path: Temporary project root.
+    """
+    from apme_engine.engine.model_loader import load_playbook, load_role, load_taskfile
+    from apme_engine.engine.models import ObjectList
+
+    for subtree in ("one", "two", "three"):
+        role_dir = tmp_path / subtree / "roles" / "helper"
+        (role_dir / "tasks").mkdir(parents=True)
+        (role_dir / "tasks" / "main.yml").write_text(f"- debug: {{msg: {subtree}}}\n")
+
+    caller_tasks = tmp_path / "shared" / "roles" / "caller" / "tasks"
+    caller_tasks.mkdir(parents=True)
+    (caller_tasks / "main.yml").write_text(
+        "- name: include common tasks\n  ansible.builtin.import_tasks: ../../../../common/tasks.yml\n"
+    )
+
+    common_tasks = tmp_path / "common"
+    common_tasks.mkdir(parents=True)
+    common_taskfile_path = common_tasks / "tasks.yml"
+    common_taskfile_path.write_text("- name: call helper\n  ansible.builtin.import_role:\n    name: helper\n")
+
+    playbooks = ObjectList()
+    for subtree in ("one", "two"):
+        playbook_path = tmp_path / subtree / "site.yml"
+        playbook_path.write_text("- hosts: all\n  roles:\n    - caller\n")
+        playbooks.add(load_playbook(str(playbook_path), basedir=str(tmp_path)))
+    three_playbook_path = tmp_path / "three" / "site.yml"
+    three_playbook_path.write_text(
+        "- hosts: all\n"
+        "  tasks:\n"
+        "    - name: include common tasks\n"
+        "      ansible.builtin.import_tasks: ../common/tasks.yml\n"
+    )
+    playbooks.add(load_playbook(str(three_playbook_path), basedir=str(tmp_path)))
+
+    roles = ObjectList()
+    for subtree in ("one", "two", "three"):
+        roles.add(load_role(str(tmp_path / subtree / "roles" / "helper"), basedir=str(tmp_path), use_ansible_doc=False))
+    roles.add(load_role(str(tmp_path / "shared" / "roles" / "caller"), basedir=str(tmp_path), use_ansible_doc=False))
+
+    taskfiles = ObjectList()
+    taskfiles.add(load_taskfile(str(common_taskfile_path), basedir=str(tmp_path)))
+
+    graph = GraphBuilder(
+        {
+            "definitions": {
+                "roles": roles,
+                "playbooks": playbooks,
+                "taskfiles": taskfiles,
+            },
+            "mappings": None,
+        },
+        {},
+    ).build()
+
+    for subtree in ("one", "two", "three"):
+        playbook = next(node for node in graph.nodes(NodeType.PLAYBOOK) if node.file_path == f"{subtree}/site.yml")
+        sub = graph.subgraph(playbook.node_id)
+        role_task = next(
+            node
+            for node in sub.nodes(NodeType.TASK)
+            if node.file_path == "common/tasks.yml" and node.module == "ansible.builtin.import_role"
+        )
+        targets = [target for target, _attrs in sub.edges_from(role_task.node_id, EdgeType.IMPORT)]
+        assert targets == [f"{subtree}/roles/helper"]
+
+
+def test_same_named_subtree_roles_keep_rule_hit_locations(tmp_path: Path) -> None:
+    """L080/L083/L093 hits stay attributed to the defining subtree role.
+
+    Each subtree defines a same-named role whose first task violates all
+    three rules at line 2, followed by a clean control task at line 5.
+    Assertions cover the rule id and source line of every hit and the
+    absence of hits on the control lines.
+
+    Args:
+        tmp_path: Temporary project root.
+    """
+    from apme_engine.engine.model_loader import load_roles
+    from apme_engine.engine.models import ObjectList, Role
+    from apme_engine.graph.rules.L080_internal_var_prefix_graph import InternalVarPrefixGraphRule
+    from apme_engine.graph.rules.L083_hardcoded_group_graph import HardcodedGroupGraphRule
+    from apme_engine.graph.rules.L093_set_fact_override_graph import SetFactOverrideGraphRule
+    from apme_engine.graph.scanner import scan as graph_scan
+
+    task_body = (
+        "---\n"
+        "- name: hit\n"
+        "  ansible.builtin.set_fact:\n"
+        "    fixture_default: \"{{ groups['db_servers'] }}\"\n"
+        "- name: clean control\n"
+        "  ansible.builtin.set_fact:\n"
+        '    _private_fact: "{{ supplied_group }}"\n'
+    )
+    for subtree in ("one", "two"):
+        role_dir = tmp_path / subtree / "roles" / "fixture_role"
+        (role_dir / "tasks").mkdir(parents=True)
+        (role_dir / "defaults").mkdir()
+        (role_dir / "defaults" / "main.yml").write_text("fixture_default: 1\n")
+        (role_dir / "tasks" / "main.yml").write_text(task_body)
+
+    # Use real role discovery so a regression that loads only one subtree's
+    # roles dir also drops that subtree's rule hits.
+    role_objects = ObjectList()
+    for loaded in load_roles(str(tmp_path), basedir=str(tmp_path), use_ansible_doc=False):
+        if isinstance(loaded, Role):
+            role_objects.add(loaded)
+
+    graph = GraphBuilder({"definitions": {"roles": role_objects}, "mappings": None}, {}).build()
+    report = graph_scan(
+        graph,
+        [InternalVarPrefixGraphRule(), HardcodedGroupGraphRule(), SetFactOverrideGraphRule()],
+        owned_only=False,
+    )
+
+    hits: set[tuple[str, str, int]] = set()
+    for node_result in report.node_results:
+        for rule_result in node_result.rule_results:
+            if not rule_result.verdict or rule_result.rule is None or rule_result.file is None:
+                continue
+            line = int(rule_result.file[1]) if len(rule_result.file) > 1 else 0
+            hits.add((rule_result.rule.rule_id, str(rule_result.file[0]), line))
+
+    expected = {
+        (rule_id, f"{subtree}/roles/fixture_role/tasks/main.yml", 2)
+        for subtree in ("one", "two")
+        for rule_id in ("L080", "L083", "L093")
+    }
+    assert hits == expected
 
 
 def test_standalone_parsed_role_defaults_start_at_main_tasks_and_handlers(tmp_path: Path) -> None:
