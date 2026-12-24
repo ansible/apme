@@ -25,7 +25,6 @@ from tests.rule_doc_harness import run_scan_playbook_yaml
 from tests.rule_doc_parser import discover_rule_docs, parse_rule_doc
 
 _GRAPH_RULE_KNOWN_FAILURES: dict[str, str] = {
-    "L034": "requires multi-scope variable precedence context; single-file harness lacks inventory/role scopes",
     "L037": "requires module resolution from Ansible validator convergence loop",
     "L053": "role metadata rule; requires ROLE graph node from directory structure",
     "L054": "role metadata rule; requires ROLE graph node from directory structure",
