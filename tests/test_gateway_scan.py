@@ -237,6 +237,64 @@ async def test_session_streams_progress_and_result() -> None:
 
 
 @pytest.mark.asyncio  # type: ignore[untyped-decorator]
+async def test_session_result_forwards_violation_location() -> None:
+    """Live result keeps path and line for findings that have no file.
+
+    Gitleaks reports off-graph secrets with an empty ``file`` and the
+    location in ``path``/``line``; dropping those fields leaves clients
+    unable to place the finding.
+    """
+    from apme.v1 import common_pb2
+
+    secret = common_pb2.Violation(
+        rule_id="SEC:generic-api-key",
+        message="Generic API Key",
+        file="",
+        path="group_vars/all/fixture.yml",
+    )
+    secret.line = 2
+    result = _make_result_event()
+    result.result.remaining_violations = [secret]
+    closed = _make_closed_event()
+    mock_stream = _mock_fix_stream(result, closed)
+
+    file_content = base64.b64encode(b"---\n").decode()
+    ws = MockWebSocket(
+        [
+            {"type": "start", "options": {}},
+            {"type": "file", "path": "playbook.yml", "content": file_content},
+            {"type": "files_done"},
+        ]
+    )
+
+    with (
+        patch("apme_gateway.session_client.grpc.aio.insecure_channel") as mock_ch_fn,
+        patch("apme_gateway.session_client.engine_pb2_grpc.EngineStub") as mock_stub_cls,
+    ):
+        mock_ch = AsyncMock()
+        mock_ch_fn.return_value = mock_ch
+        mock_stub = MagicMock()
+        mock_stub.FixSession.return_value = mock_stream
+        mock_stub_cls.return_value = mock_stub
+
+        from apme_gateway.session_client import handle_session
+
+        await handle_session(ws, "localhost:50051")
+
+    results = [m for m in ws.sent if m["type"] == "result"]
+    assert len(results) == 1
+    violations = results[0]["remaining_violations"]
+    assert isinstance(violations, list)
+    assert len(violations) == 1
+    violation = violations[0]
+    assert violation["rule_id"] == "SEC:generic-api-key"
+    assert violation["message"] == "Generic API Key"
+    assert violation["file"] == ""
+    assert violation["path"] == "group_vars/all/fixture.yml"
+    assert violation["line"] == 2
+
+
+@pytest.mark.asyncio  # type: ignore[untyped-decorator]
 async def test_session_grpc_error_yields_error_event() -> None:
     """When gRPC FixSession raises, the WS receives an error event."""
     import grpc.aio

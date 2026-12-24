@@ -607,6 +607,15 @@ async def _forward_events(
                             "severity": severity_to_label(severity_from_proto(v.severity)),
                             "message": v.message,
                             "file": v.file,
+                            # Off-graph findings (e.g. Gitleaks secrets in vars
+                            # files) carry their location in path/line with an
+                            # empty file, so the live result must forward both.
+                            "path": v.path,
+                            "line": (
+                                v.line
+                                if v.HasField("line")
+                                else (v.line_range.start if v.HasField("line_range") else None)
+                            ),
                         }
                         for v in r.remaining_violations
                     ],

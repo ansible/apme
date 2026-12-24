@@ -182,9 +182,10 @@ class SessionState:
             final reporting.
         file_violations: Findings without graph nodes retained across approval
             gates until the next full file assessment.
-        unattached_violations: Findings that locate neither a source position
-            nor a graph node, describing the run itself (e.g. skipped checks).
-            No rescan can re-derive them, so they are retained verbatim.
+        unattached_violations: Findings the graph ledger cannot hold: no path
+            at all, or a path that is not a graph node (e.g. skipped checks,
+            secrets in files outside the playbook graph). No rescan can
+            re-derive them, so they are retained verbatim.
         infrastructure_violations: Run-level R901/R902 failures from validator
             scans and rescans that must survive approval gates and final
             reporting until the failed validator is reassessed successfully.

@@ -56,6 +56,10 @@ export interface RemainingViolation {
   level: string;
   message: string;
   file: string;
+  /** File or graph-node path; Gitleaks findings carry their location here. */
+  path?: string;
+  /** 1-based line (start of a range) when the finding has one. */
+  line?: number | null;
 }
 
 export interface SessionResult {

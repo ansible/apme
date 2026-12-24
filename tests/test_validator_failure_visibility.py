@@ -948,3 +948,139 @@ async def test_initial_infra_failure_is_reconciled_on_recovery(tmp_path: Path) -
 
     assert not any(v.get("rule_id") == RULE_VALIDATOR_FAILURE for v in remaining)
     assert [v.get("rule_id") for v in remaining] == ["L001"]
+
+
+async def test_off_graph_finding_is_retained_in_report(tmp_path: Path) -> None:
+    """Findings on paths outside the graph survive to the final report.
+
+    Gitleaks scans files the playbook graph has no node for (vars files,
+    play headers) and attributes those findings to the file path. The graph
+    ledger cannot hold them, so they must be retained instead of silently
+    dropped, while findings on graph nodes still go through remediation.
+
+    Two distinct off-graph hits share rule, message, source and line and
+    differ only in path, the shape Gitleaks produces for different vars
+    files, so the retention merge must keep both. The clean control lines
+    of the issue fixture (``group_vars/all/fixture.yml`` lines 3-4) are
+    represented by the absence of findings there: the report must not
+    invent SEC findings the scan did not produce. The retention path runs
+    no Ansible code, so the target ansible-core version (>= 2.20.7) does
+    not affect this test.
+
+    Args:
+        tmp_path: Pytest temporary directory fixture.
+    """
+    play_file = tmp_path / "play.yml"
+    play_file.write_text("- name: OK\n  ansible.builtin.debug:\n    msg: hi\n")
+    task_id = "play.yml/plays[0]/tasks[0]"
+    graph = ContentGraph()
+    graph.add_node(
+        ContentNode(
+            identity=NodeIdentity(path=task_id, node_type=NodeType.TASK),
+            file_path=str(play_file),
+            yaml_lines="- debug:\n    msg: hi\n",
+        )
+    )
+
+    session = SessionState(session_id="off-graph-retention")
+    session.working_files = {"play.yml": play_file.read_bytes()}
+    session.original_files = dict(session.working_files)
+
+    off_graph: ViolationDict = {
+        "rule_id": "SEC:generic-api-key",
+        "message": "Generic API Key",
+        "file": "",
+        "line": 2,
+        "path": "group_vars/all/fixture.yml",
+        "source": "gitleaks",
+    }
+    off_graph_sibling: ViolationDict = {
+        "rule_id": "SEC:generic-api-key",
+        "message": "Generic API Key",
+        "file": "",
+        "line": 2,
+        "path": "group_vars/all/other_vars.yml",
+        "source": "gitleaks",
+    }
+    on_graph: ViolationDict = {
+        "rule_id": "SEC:generic-api-key",
+        "message": "Generic API Key",
+        "file": "",
+        "line": 1,
+        "path": task_id,
+        "source": "gitleaks",
+    }
+    progress_queue: asyncio.Queue[ProgressUpdate | None] = asyncio.Queue()
+
+    async def scan_fn(_paths: list[str]) -> list[ViolationDict]:
+        """Return two off-graph and one on-graph finding.
+
+        Args:
+            _paths: YAML file paths.
+
+        Returns:
+            Initial findings.
+        """
+        return [off_graph, off_graph_sibling, on_graph]
+
+    async def noop_heartbeat() -> None:
+        """Do nothing for the periodic heartbeat."""
+        return None
+
+    def noop_format(content: bytes, **_kwargs: object) -> bytes:
+        """Pass file content through unchanged.
+
+        Args:
+            content: File content.
+            **_kwargs: Formatter options.
+
+        Returns:
+            Unchanged content.
+        """
+        return content
+
+    servicer = EngineServicer()
+    with (
+        patch("apme_engine.graph.scanner.load_graph_rules", return_value=([], [])),
+        patch("apme_engine.remediation.graph_engine.GraphRemediationEngine") as mock_engine_cls,
+        patch("apme_engine.remediation.graph_engine.splice_modifications", return_value=[]),
+        patch("apme_engine.remediation.partition.add_classification_to_violations"),
+    ):
+        mock_engine_cls.return_value.remediate = AsyncMock(return_value=GraphFixReport())
+        async for _event in servicer._session_graph_remediate(
+            session=session,
+            scan_id="off-graph-retention",
+            registry=MagicMock(),
+            scan_fn=scan_fn,
+            captured_graph=[graph],
+            yaml_paths=[str(play_file)],
+            temp_dir=tmp_path,
+            max_passes=5,
+            progress_queue=progress_queue,
+            progress_callback=lambda *a, **kwargs: None,
+            _heartbeat=noop_heartbeat,
+            format_content=noop_format,
+            format_diffs=[],
+        ):
+            pass
+
+    # Both off-graph findings are retained verbatim instead of entering the
+    # ledger, even though they agree on every field except their path.
+    assert [(v.get("path"), v.get("line")) for v in session.unattached_violations] == [
+        ("group_vars/all/fixture.yml", 2),
+        ("group_vars/all/other_vars.yml", 2),
+    ]
+    # The on-graph finding is still handed to the remediation engine.
+    passed = mock_engine_cls.return_value.remediate.await_args.args[0]
+    assert [v.get("path") for v in passed] == [task_id]
+    # And both retained findings reach the persisted report.
+    assert session.report is not None
+    reported = [
+        (p.rule_id, p.path, p.line if p.HasField("line") else None) for p in session.report.remaining_violations
+    ]
+    assert reported == [
+        ("SEC:generic-api-key", "group_vars/all/fixture.yml", 2),
+        ("SEC:generic-api-key", "group_vars/all/other_vars.yml", 2),
+    ]
+    # The fixture's clean control lines (3-4) never become SEC findings.
+    assert not [entry for entry in reported if entry[1] == "group_vars/all/fixture.yml" and entry[2] in (3, 4)]
