@@ -1000,6 +1000,83 @@ def test_shared_taskfile_clones_have_independent_mutable_state(tmp_path: Path) -
     assert clone.violation_ledger[key].status == "open"
 
 
+def test_role_split_taskfile_keeps_external_playbook_owner_context(tmp_path: Path) -> None:
+    """A taskfile split for a variant role also binds later callers correctly.
+
+    Playbooks ``one`` and ``two`` invoke a shared caller role whose imported
+    task file imports ``helper``. That makes the caller role variant and
+    splits the task file per role owner. Playbook ``three`` imports the same
+    task file directly, so it must get its own instance bound to
+    ``three/roles/helper`` instead of falling back to ``one``'s instance.
+
+    Args:
+        tmp_path: Temporary project root.
+    """
+    from apme_engine.engine.model_loader import load_playbook, load_role, load_taskfile
+    from apme_engine.engine.models import ObjectList
+
+    for subtree in ("one", "two", "three"):
+        role_dir = tmp_path / subtree / "roles" / "helper"
+        (role_dir / "tasks").mkdir(parents=True)
+        (role_dir / "tasks" / "main.yml").write_text(f"- debug: {{msg: {subtree}}}\n")
+
+    caller_tasks = tmp_path / "shared" / "roles" / "caller" / "tasks"
+    caller_tasks.mkdir(parents=True)
+    (caller_tasks / "main.yml").write_text(
+        "- name: include common tasks\n  ansible.builtin.import_tasks: ../../../../common/tasks.yml\n"
+    )
+
+    common_tasks = tmp_path / "common"
+    common_tasks.mkdir(parents=True)
+    common_taskfile_path = common_tasks / "tasks.yml"
+    common_taskfile_path.write_text("- name: call helper\n  ansible.builtin.import_role:\n    name: helper\n")
+
+    playbooks = ObjectList()
+    for subtree in ("one", "two"):
+        playbook_path = tmp_path / subtree / "site.yml"
+        playbook_path.write_text("- hosts: all\n  roles:\n    - caller\n")
+        playbooks.add(load_playbook(str(playbook_path), basedir=str(tmp_path)))
+    three_playbook_path = tmp_path / "three" / "site.yml"
+    three_playbook_path.write_text(
+        "- hosts: all\n"
+        "  tasks:\n"
+        "    - name: include common tasks\n"
+        "      ansible.builtin.import_tasks: ../common/tasks.yml\n"
+    )
+    playbooks.add(load_playbook(str(three_playbook_path), basedir=str(tmp_path)))
+
+    roles = ObjectList()
+    for subtree in ("one", "two", "three"):
+        roles.add(load_role(str(tmp_path / subtree / "roles" / "helper"), basedir=str(tmp_path), use_ansible_doc=False))
+    roles.add(load_role(str(tmp_path / "shared" / "roles" / "caller"), basedir=str(tmp_path), use_ansible_doc=False))
+
+    taskfiles = ObjectList()
+    taskfiles.add(load_taskfile(str(common_taskfile_path), basedir=str(tmp_path)))
+
+    graph = GraphBuilder(
+        {
+            "definitions": {
+                "roles": roles,
+                "playbooks": playbooks,
+                "taskfiles": taskfiles,
+            },
+            "mappings": None,
+        },
+        {},
+    ).build()
+
+    for subtree in ("one", "two", "three"):
+        playbook = next(node for node in graph.nodes(NodeType.PLAYBOOK) if node.file_path == f"{subtree}/site.yml")
+        sub = graph.subgraph(playbook.node_id)
+        role_task = next(
+            node
+            for node in sub.nodes(NodeType.TASK)
+            if node.file_path == "common/tasks.yml" and node.module == "ansible.builtin.import_role"
+        )
+        targets = [target for target, _attrs in sub.edges_from(role_task.node_id, EdgeType.IMPORT)]
+        assert targets == [f"{subtree}/roles/helper"]
+
+
 def test_same_named_subtree_roles_keep_rule_hit_locations(tmp_path: Path) -> None:
     """L080/L083/L093 hits stay attributed to the defining subtree role.
 

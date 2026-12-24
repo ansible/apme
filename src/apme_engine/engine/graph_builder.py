@@ -1617,13 +1617,19 @@ class GraphBuilder:
 
         # A shared taskfile needs per-caller instances only if a role
         # reference inside it resolves differently across its owner roots.
-        # Taskfiles already split as part of a role subtree are done.
+        # A taskfile already split as part of a role subtree still needs
+        # completion when callers outside that role also reach it; clone its
+        # subtree for those missing owners without disturbing the role's
+        # existing per-owner bindings.
         conflict_taskfiles: set[str] = set()
         for tf_id, refs in refs_by_tf.items():
-            if tf_id in instances:
-                continue
             tf_owners = sorted(owners.get(tf_id, set()))
             if len(tf_owners) <= 1:
+                continue
+            existing_owners = instances.get(tf_id)
+            if existing_owners is not None:
+                if any(owner not in existing_owners for owner in tf_owners):
+                    conflict_taskfiles.add(tf_id)
                 continue
             for _ref_nid, executable, from_file in refs:
                 targets = {
