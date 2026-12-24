@@ -34,8 +34,8 @@ def diagnostic_discriminator(violation: Mapping[str, object]) -> str:
     changes during FQCN remediation do not change the diagnostic's identity.
     L095 distinguishes multiple structural diagnostics reported from one play
     node. Molecule L115-L119 findings distinguish YAML paths and diagnostic
-    messages, including separate keys in one flow mapping. M040 distinguishes
-    multiple keyword positions on a single source line. L038 distinguishes
+    messages, including separate keys in one flow mapping. M040 and L094
+    distinguish multiple matches on a single source line. L038 distinguishes
     separate play-level role references, including entries from different
     plays that share a line, while task-level findings keep the legacy
     identity. L111 distinguishes inventory findings that share one playbook
@@ -60,7 +60,7 @@ def diagnostic_discriminator(violation: Mapping[str, object]) -> str:
         version = str(violation.get("dep_installed_version") or "")
         advisory = str(violation.get("cve_id") or violation.get("message") or "")
         return json.dumps([package, version, advisory], ensure_ascii=False)
-    if rule_id == "M040":
+    if rule_id in {"M040", "L094"}:
         return str(violation.get("path") or "")
     if rule_id == "L038":
         role = str(violation.get("role") or "")

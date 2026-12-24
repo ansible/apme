@@ -30,6 +30,7 @@ from apme_engine.graph.scanner import (
 from apme_engine.graph.scanner import scan as graph_scan
 from apme_engine.log_bridge import attach_collector
 from apme_engine.molecule import validate_molecule
+from apme_engine.validators.native.rules.L094 import validate_template_dates
 from apme_engine.validators.native.rules.M040 import validate_inventory_plugins
 
 logger = logging.getLogger("apme.native")
@@ -148,9 +149,11 @@ def _run_native(request: validate_pb2.ValidateRequest) -> _GraphRunResult:
         if dirty is None:
             result.violations.extend(validate_molecule(files))
             result.violations.extend(validate_inventory_plugins(files))
+            result.violations.extend(validate_template_dates(files))
         return result
     file_findings = validate_molecule(files)
     file_findings.extend(validate_inventory_plugins(files))
+    file_findings.extend(validate_template_dates(files))
     return _GraphRunResult(violations=file_findings)
 
 
