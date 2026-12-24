@@ -718,6 +718,74 @@ def _remediation_section(meta: list[RuleMetadata]) -> list[str]:
     ]
 
 
+def _locked_ansible_core_version() -> str:
+    """Return the ansible-core version pinned in ``uv.lock``, or ``""``."""
+    try:
+        text = (REPO_ROOT / "uv.lock").read_text(encoding="utf-8")
+    except OSError:
+        return ""
+    m = re.search(r'\[\[package\]\]\nname = "ansible-core"\nversion = "([^"]+)"', text)
+    return m.group(1) if m else ""
+
+
+def _version_tuple(spec: str) -> tuple[int, int] | None:
+    """Return the minimum ``(major, minor)`` of a ``>=X.Y`` specifier, if any."""
+    m = re.match(r">=\s*(\d+)\.(\d+)", spec.strip())
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+
+def _ansible_core_matrix_section(meta: list[RuleMetadata]) -> list[str]:
+    """Return markdown lines for the ansible-core target matrix (ADR-057)."""
+    versioned = [m for m in meta if m.ansible_core_version]
+    if not versioned:
+        return []
+
+    locked = _locked_ansible_core_version()
+    locked_tuple = _version_tuple(f">={locked}") if locked else None
+
+    def sort_key(m: RuleMetadata) -> tuple[int, int, str]:
+        target = _version_tuple(m.ansible_core_version)
+        if not target:
+            return (0, 0, m.rule_id)
+        return (-target[0], -target[1], m.rule_id)
+
+    lines = [
+        "## ansible-core Target Matrix",
+        "",
+        "Modernization rules declare the ansible-core versions they apply to (ADR-057);",
+        "rules without an entry are version-agnostic. The scan does not filter rules by",
+        "these targets; this matrix lists the declared targets only.",
+        "",
+    ]
+    if locked:
+        lines.extend(
+            [
+                f"The locked development runtime is ansible-core **{locked}** (`uv.lock`).",
+                "An **Applicable** value of **No** explicitly records a declared target above",
+                "that runtime, which remains unsupported for validation until the runtime advances.",
+                "",
+            ]
+        )
+
+    header = "| Rule | Validator | Target ansible-core |"
+    divider = "|------|-----------|---------------------|"
+    if locked:
+        header += f" Applicable at {locked} |"
+        divider += "-----------------------|"
+    lines.extend([header, divider])
+
+    for m in sorted(versioned, key=sort_key):
+        row = f"| {m.rule_id} | {m.validator} | {m.ansible_core_version} |"
+        if locked:
+            target = _version_tuple(m.ansible_core_version)
+            reachable = "Yes" if target and locked_tuple and locked_tuple >= target else "No"
+            row += f" {reachable} |"
+        lines.append(row)
+
+    lines.append("")
+    return lines
+
+
 def _coverage_gaps_section(all_rules: list[Rule], meta: list[RuleMetadata]) -> list[str]:
     """Build the coverage-gaps section of the rule catalog.
 
@@ -868,6 +936,7 @@ def generate() -> str:
     lines.extend(_prefix_section())
     lines.extend(_severity_section())
     lines.extend(_remediation_section(meta))
+    lines.extend(_ansible_core_matrix_section(meta))
     lines.extend(
         [
             "## All Rules",

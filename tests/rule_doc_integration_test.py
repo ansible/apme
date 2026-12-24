@@ -49,7 +49,6 @@ _GRAPH_RULE_KNOWN_FAILURES: dict[str, str] = {
     "M019": "example uses !!omap/!!pairs YAML tags that ruamel normalizes away before graph",
     "M017": "example uses action: mapping form that ARI engine normalizes into module key",
     "M021": "example uses empty args: that ARI engine strips before graph",
-    "M023": "example uses lookup plugin syntax not evaluated by graph rules",
     "R402": "disabled-by-default audit rule; not in default load_graph_rules() set",
     "R404": "disabled-by-default debug rule; not in default load_graph_rules() set",
 }
