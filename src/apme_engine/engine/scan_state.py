@@ -446,6 +446,70 @@ class SingleScan:
             "mappings": mappings,  # type: ignore[dict-item]
         }
 
+        self._load_nested_collections(target_path)
+
+    def _load_nested_collections(self, target_path: str = "") -> None:
+        """Add project-vendored collections to the root definitions.
+
+        Collections installed under ``<project>/collections/ansible_collections``
+        are part of the scanned tree.  Without this they never become
+        COLLECTION nodes, so every collection-scoped rule silently skips them.
+
+        Args:
+            target_path: Path of the scan target; defaults to the resolved
+                target path recorded on the scan.
+        """
+        if self.type != LoadType.PROJECT:
+            return
+        root = target_path or self.target_path or self.name
+        if not root or not os.path.isdir(root):
+            return
+
+        from .finder import find_nested_collection_roots
+        from .model_loader import load_collection
+
+        collection_roots = find_nested_collection_roots(root)
+        if not collection_roots:
+            return
+
+        definitions = self.root_definitions.get("definitions")
+        if not isinstance(definitions, dict):
+            return
+        collections = definitions.get("collections")
+        if not isinstance(collections, list):
+            collections = []
+            definitions["collections"] = collections
+        # Root definitions hold model objects at runtime even though the dict is
+        # typed as YAML data, so widen the list before appending a Collection.
+        collection_items = cast(list[object], collections)
+
+        for collection_root in collection_roots:
+            try:
+                coll = load_collection(
+                    collection_dir=collection_root,
+                    basedir=root,
+                    use_ansible_doc=False,
+                    load_children=True,
+                )
+            except Exception:
+                logger.exception(f"error while loading the nested collection at {collection_root}")
+                continue
+            collection_items.append(coll)
+            # Merge the collection's parsed children into the project's
+            # definitions so modules, roles, playbooks, and taskfiles inside a
+            # vendored collection are scanned like the rest of the project.
+            # Graph construction de-duplicates shared paths by node identity.
+            for key in ("modules", "roles", "playbooks", "taskfiles"):
+                children = getattr(coll, key, []) or []
+                if not children:
+                    continue
+                target = definitions.get(key)
+                if not isinstance(target, list):
+                    target = []
+                    definitions[key] = target
+                cast(list[object], target).extend(children)
+            logger.debug(f"loaded nested collection at {collection_root}")
+
     def set_target_object(self) -> None:
         """Set target_object from root definitions based on type and name."""
         type_name = self.type + "s"
@@ -477,6 +541,7 @@ class SingleScan:
         builder = GraphBuilder(
             cast(dict[str, object], self.root_definitions),
             cast(dict[str, object], self.ext_definitions),
+            scan_root=self.target_path or "",
         )
         self.content_graph = builder.build()
         self.extra_requirements = cast(YAMLList, builder.extra_requirements)

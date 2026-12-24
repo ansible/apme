@@ -634,7 +634,8 @@ class Collection(Object, Resolvable):
     Attributes:
         type: Always "collection".
         name: Collection name (namespace.name).
-        path: Path to the collection root.
+        path: Path to the collection root, relative to the loading basedir.
+        abs_path: Absolute path to the collection root on disk.
         key: Unique key for lookup.
         local_key: Local key.
         metadata: Collection metadata dict.
@@ -654,6 +655,7 @@ class Collection(Object, Resolvable):
     type: str = "collection"
     name: str = ""
     path: str = ""
+    abs_path: str = ""
     key: str = ""
     local_key: str = ""
     metadata: YAMLDict = field(default_factory=dict)

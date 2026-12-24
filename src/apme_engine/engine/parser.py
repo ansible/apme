@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import cast
 
 from . import logger
+from .finder import find_collection_name_of_path
 from .metadata_models import Repository
 from .model_loader import (
     load_collection,
@@ -191,6 +192,11 @@ class Parser:
             except Exception:
                 logger.exception(f"failed to load the collection {collection_name}")
                 return None
+            # ld.target_name is a local path when a collection root is scanned
+            # directly. Use the FQCN the loader derived for the collection so
+            # role and module names are not prefixed with that path.
+            if isinstance(obj, Collection) and obj.name:
+                collection_name = obj.name
         elif ld.target_type == LoadType.ROLE:
             role_name = ld.target_name
             try:
@@ -361,9 +367,16 @@ class Parser:
         roles = []
         for role_path in ld.roles:
             try:
+                # Roles vendored inside a collection are re-loaded from paths
+                # here; qualify them with the nearest collection's declared
+                # name so they keep the same FQCN as the collection loader
+                # assigned. Role paths are relative to basedir, so resolve
+                # before looking for collection metadata.
+                role_full_path = role_path if os.path.isabs(role_path) else os.path.join(basedir, role_path)
+                role_collection_name = find_collection_name_of_path(role_full_path, root=basedir) or collection_name
                 r = load_role(
                     path=role_path,
-                    collection_name=collection_name,
+                    collection_name=role_collection_name,
                     basedir=basedir,
                     use_ansible_doc=self.use_ansible_doc,
                     skip_playbook_format_error=self.skip_playbook_format_error,

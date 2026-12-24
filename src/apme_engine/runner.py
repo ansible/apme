@@ -11,6 +11,22 @@ from apme_engine.validators.base import EngineDiagnostics, ScanContext
 logger = logging.getLogger("apme.engine")
 
 
+def _is_collection_root(path: Path) -> bool:
+    """Return True when ``path`` is an Ansible collection root directory.
+
+    A collection root is identified by the canonical metadata files that
+    Ansible itself uses: ``galaxy.yml`` for source collections and
+    ``MANIFEST.json`` for installed collections.
+
+    Args:
+        path: Directory to inspect.
+
+    Returns:
+        True when the directory contains ``galaxy.yml`` or ``MANIFEST.json``.
+    """
+    return path.is_dir() and ((path / "galaxy.yml").is_file() or (path / "MANIFEST.json").is_file())
+
+
 def run_scan(
     target_path: str,
     project_root: str,
@@ -54,7 +70,9 @@ def run_scan(
     else:
         name = str(path)
         base_dir = str(path)
-        scan_type = "project"
+        # A collection root is its own scan type: treating it as a project
+        # hides the COLLECTION node (and every collection-scoped rule).
+        scan_type = "collection" if _is_collection_root(path) else "project"
 
     logger.info("Engine: loader start (%s, type=%s)", Path(name).name, scan_type)
     t0 = time.monotonic()

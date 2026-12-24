@@ -59,6 +59,17 @@ Collections are discovered from three sources, merged with precedence:
 `merge_collection_specs()` deduplicates by bare name, with versioned specs
 from earlier sources taking priority.
 
+### Project-Vendored Collections
+
+Collections already installed inside the uploaded tree under
+`<project>/collections/ansible_collections/<namespace>/<name>` are part of the
+scan, not external dependencies. The loader adds each one to the root
+definitions as an owned collection, so they become `COLLECTION` nodes and
+collection-scoped rules run on them just like collections from the session
+venv. A scanned directory that is itself a collection root (contains
+`galaxy.yml` or `MANIFEST.json`) is treated as a collection target rather than
+a project.
+
 ## Galaxy Proxy
 
 The Galaxy Proxy (`src/galaxy_proxy/`) is a PEP 503 simple index that bridges

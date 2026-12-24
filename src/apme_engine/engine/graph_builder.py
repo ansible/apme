@@ -23,6 +23,8 @@ from apme_engine.graph.content_graph import (
 )
 from apme_engine.graph.types import YAMLDict
 
+from . import logger
+
 if TYPE_CHECKING:
     from .models import (
         Collection,
@@ -259,6 +261,7 @@ class GraphBuilder:
 
         from .models import Module
 
+        collection_root = self._collection_root(coll)
         for mod_or_key in getattr(coll, "modules", []) or []:
             mod: Module | None = None
             if isinstance(mod_or_key, Module):
@@ -267,12 +270,93 @@ class GraphBuilder:
                 resolved = self._resolve_key(mod_or_key, Module)
                 mod = cast("Module", resolved) if resolved else None
             if mod is not None:
-                mod_nid = self._build_module(mod, scope)
+                mod_nid = self._build_module(mod, scope, search_root=collection_root)
                 self._graph.add_edge(nid, mod_nid, EdgeType.CONTAINS)
+
+        for rel_path in collection_files:
+            plugin_type = _plugin_node_type(rel_path)
+            if plugin_type is None:
+                continue
+            plugin_path = _resolve_collection_file(collection_root, rel_path)
+            if plugin_path is None:
+                logger.warning(f"skipping collection file outside the collection root: {rel_path}")
+                continue
+            plugin_nid = self._build_plugin_file(rel_path, plugin_path, scope, plugin_type)
+            self._graph.add_edge(nid, plugin_nid, EdgeType.CONTAINS)
 
         return nid
 
-    def _build_module(self, mod: Module, scope: NodeScope) -> str:
+    def _collection_root(self, coll: Collection) -> str:
+        """Resolve the filesystem root of a parsed collection.
+
+        Prefers the absolute source directory recorded by the loader. Falls
+        back to ``Collection.path``, which is relative to the scan root (or
+        empty when the collection itself is the scan target).
+
+        Args:
+            coll: Parsed collection object.
+
+        Returns:
+            Absolute (or best-known) collection root directory.
+        """
+        abs_path = getattr(coll, "abs_path", "") or ""
+        if abs_path:
+            return abs_path
+        coll_path = getattr(coll, "path", "") or ""
+        if not coll_path:
+            return self._scan_root
+        if os.path.isabs(coll_path):
+            return coll_path
+        if self._scan_root:
+            return os.path.join(self._scan_root, coll_path)
+        return coll_path
+
+    def _build_plugin_file(
+        self,
+        rel_path: str,
+        plugin_path: str,
+        scope: NodeScope,
+        node_type: NodeType,
+    ) -> str:
+        """Build a Python plugin node (filter, lookup, action, module_utils).
+
+        Args:
+            rel_path: Path of the plugin file relative to the collection root.
+            plugin_path: Resolved filesystem path of the plugin file, which
+                the caller has verified is inside the collection root.
+            scope: Ownership scope for the created node.
+            node_type: Plugin node type derived from the plugin directory.
+
+        Returns:
+            Plugin node id.
+        """
+        abs_path = plugin_path
+        display_path = rel_path
+        if self._scan_root:
+            try:
+                display_path = os.path.relpath(abs_path, self._scan_root)
+            except ValueError:
+                display_path = rel_path
+
+        identity = NodeIdentity(path=display_path, node_type=node_type)
+        nid = identity.path
+        if nid in self._visited:
+            return nid
+        self._visited.add(nid)
+
+        line_count, funcs_missing_return = _analyze_python_file(abs_path)
+        node = ContentNode(
+            identity=identity,
+            file_path=display_path,
+            name=os.path.basename(rel_path) or None,
+            module_line_count=line_count,
+            module_functions_without_return_type=funcs_missing_return,
+            scope=scope,
+        )
+        self._graph.add_node(node)
+        return nid
+
+    def _build_module(self, mod: Module, scope: NodeScope, search_root: str = "") -> str:
         """Build a MODULE graph node from a parsed Module object.
 
         Reads the plugin ``.py`` file (if accessible) to populate
@@ -282,6 +366,8 @@ class GraphBuilder:
         Args:
             mod: Parsed module object.
             scope: Ownership scope for the created node.
+            search_root: Directory that relative ``defined_in`` paths are
+                resolved against (usually the collection root).
 
         Returns:
             Module node id.
@@ -296,10 +382,17 @@ class GraphBuilder:
         self._visited.add(nid)
 
         resolved_path = defined_in
-        if defined_in and not os.path.isabs(defined_in) and not os.path.isfile(defined_in) and self._scan_root:
-            candidate = os.path.join(self._scan_root, defined_in)
-            if os.path.isfile(candidate):
-                resolved_path = candidate
+        if defined_in and not os.path.isabs(defined_in) and not os.path.isfile(defined_in):
+            # A collection loaded on its own keeps paths relative to the
+            # collection root, while the same collection vendored in a project
+            # keeps project-relative paths. Try both roots.
+            for base in (search_root, self._scan_root):
+                if not base:
+                    continue
+                candidate = os.path.join(base, defined_in)
+                if os.path.isfile(candidate):
+                    resolved_path = candidate
+                    break
 
         line_count, funcs_missing_return = _analyze_python_file(resolved_path)
 
@@ -1407,6 +1500,67 @@ def _analyze_python_file(path: str) -> tuple[int, list[str]]:
             missing.append(node.name)
 
     return line_count, missing
+
+
+_PLUGIN_DIR_NODE_TYPES: tuple[tuple[str, NodeType], ...] = (
+    ("plugins/filter/", NodeType.FILTER_PLUGIN),
+    ("plugins/lookup/", NodeType.LOOKUP_PLUGIN),
+    ("plugins/action/", NodeType.ACTION_PLUGIN),
+    ("plugins/module_utils/", NodeType.MODULE_UTILS),
+)
+
+
+def _plugin_node_type(rel_path: str) -> NodeType | None:
+    """Classify a collection-relative Python file as a plugin node type.
+
+    Only plugin directories that are not already covered by the module loader
+    are classified here; ``plugins/modules`` and ``library`` stay MODULE nodes.
+
+    Args:
+        rel_path: Path relative to the collection root.
+
+    Returns:
+        Plugin ``NodeType``, or None when the file is not a plugin entry.
+    """
+    norm = rel_path.replace("\\", "/").lstrip("./")
+    if not norm.endswith(".py"):
+        return None
+    if os.path.basename(norm).startswith("__"):
+        return None
+    for prefix, node_type in _PLUGIN_DIR_NODE_TYPES:
+        if norm.startswith(prefix):
+            return node_type
+    return None
+
+
+def _resolve_collection_file(collection_root: str, rel_path: str) -> str | None:
+    """Resolve a collection-relative file, rejecting escapes from the root.
+
+    ``FILES.json`` is collection-controlled input, so ``rel_path`` may be
+    absolute, contain ``..`` segments, or point through a symlink outside the
+    collection. Resolve the candidate and require it to stay under the
+    resolved collection root before it is read.
+
+    Args:
+        collection_root: Filesystem root of the collection.
+        rel_path: Path of the file relative to the collection root.
+
+    Returns:
+        Resolved absolute file path, or None when it escapes the root or is
+        not a regular file.
+    """
+    if not collection_root or not rel_path or os.path.isabs(rel_path):
+        return None
+    try:
+        root = os.path.realpath(collection_root)
+        candidate = os.path.realpath(os.path.join(root, rel_path))
+        if os.path.commonpath([root, candidate]) != root:
+            return None
+    except (OSError, ValueError):
+        return None
+    if not os.path.isfile(candidate):
+        return None
+    return candidate
 
 
 def _normalize_collection_files(files_raw: object) -> list[str]:

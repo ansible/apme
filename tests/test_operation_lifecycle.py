@@ -15,7 +15,7 @@ from starlette.requests import Request
 from apme.v1.common_pb2 import SEVERITY_MEDIUM, LineRange, Violation
 from apme_gateway.api.operation_router import _operation_finding, operation_events
 from apme_gateway.app import create_app
-from apme_gateway.operation_registry import get_operation_registry
+from apme_gateway.operation_registry import OperationRegistry, get_operation_registry
 from apme_gateway.operation_types import (
     ApprovalGate,
     OperationState,
@@ -384,6 +384,34 @@ async def test_approval_bridge_forwards_resolved_gate_after_supersede() -> None:
         expected_generation=gate1.prompt_generation,
     )
     assert answer == ["t1-aaa"]
+
+
+@pytest.mark.asyncio  # type: ignore[untyped-decorator]
+async def test_registry_shutdown_awaits_cancelled_operation_task() -> None:
+    """Registry shutdown awaits cancelled operation tasks before returning."""
+    registry = OperationRegistry()
+    state = registry.create(
+        operation_id="op-shutdown-await",
+        project_id="proj-shutdown-await",
+        scan_id="scan-shutdown-await",
+        scan_type="check",
+    )
+    cleanup_finished = asyncio.Event()
+
+    async def _driver() -> None:
+        try:
+            await asyncio.sleep(60)
+        finally:
+            await asyncio.sleep(0)
+            cleanup_finished.set()
+
+    state.grpc_task = asyncio.create_task(_driver())
+    await asyncio.sleep(0)
+
+    await registry.shutdown()
+
+    assert state.grpc_task.cancelled()
+    assert cleanup_finished.is_set()
 
 
 async def test_cancel_active_operation(client: AsyncClient) -> None:

@@ -6,7 +6,13 @@ from pathlib import Path
 
 import pytest
 
-from apme_engine.engine.finder import find_module_name, flatten_block_tasks, identify_lines_with_jsonpath
+from apme_engine.engine.finder import (
+    find_collection_name_of_path,
+    find_module_name,
+    find_nested_collection_roots,
+    flatten_block_tasks,
+    identify_lines_with_jsonpath,
+)
 from apme_engine.engine.models import YAMLDict
 
 
@@ -380,3 +386,132 @@ class TestTaskfileClassification:
             assert could_be_taskfile(body=content, fpath="tasks/requirements.yml")
         assert could_be_taskfile(body="- name: missing action\n", fpath="roles/web/tasks/main.yml")
         assert could_be_taskfile(body="- name: missing action\n", fpath="roles/web/handlers/main.yml")
+
+
+class TestFindCollectionNameOfPath:
+    """Collection metadata lookup respects the scanned root boundary."""
+
+    def test_nearest_metadata_is_returned(self, tmp_path: Path) -> None:
+        """The closest collection metadata wins when no root is given.
+
+        Args:
+            tmp_path: Temporary directory for the generated tree.
+        """
+        collection = tmp_path / "collections" / "ansible_collections" / "sample" / "demo"
+        role = collection / "roles" / "myrole"
+        role.mkdir(parents=True)
+        (collection / "galaxy.yml").write_text("namespace: sample\nname: demo\nversion: '1.0.0'\n")
+
+        assert find_collection_name_of_path(str(role)) == "sample.demo"
+
+    def test_root_stops_walk_at_scanned_project(self, tmp_path: Path) -> None:
+        """An ancestor collection does not qualify a standalone project role.
+
+        Args:
+            tmp_path: Temporary directory for the generated tree.
+        """
+        (tmp_path / "galaxy.yml").write_text("namespace: outer\nname: ancestor\nversion: '1.0.0'\n")
+        project = tmp_path / "project"
+        role = project / "roles" / "myrole"
+        role.mkdir(parents=True)
+
+        assert find_collection_name_of_path(str(role)) == "outer.ancestor"
+        assert find_collection_name_of_path(str(role), root=str(project)) == ""
+
+    def test_root_metadata_is_still_honored(self, tmp_path: Path) -> None:
+        """A collection root passed as the boundary still names its content.
+
+        Args:
+            tmp_path: Temporary directory for the generated tree.
+        """
+        collection = tmp_path / "checkout"
+        role = collection / "roles" / "myrole"
+        role.mkdir(parents=True)
+        (collection / "galaxy.yml").write_text("namespace: sample\nname: trigger\nversion: '1.0.0'\n")
+
+        assert find_collection_name_of_path(str(role), root=str(collection)) == "sample.trigger"
+
+    def test_nested_collection_wins_inside_project(self, tmp_path: Path) -> None:
+        """Vendored collection metadata is preferred over the project's own.
+
+        Args:
+            tmp_path: Temporary directory for the generated tree.
+        """
+        project = tmp_path / "project"
+        project.mkdir()
+        (project / "galaxy.yml").write_text("namespace: outer\nname: project\nversion: '1.0.0'\n")
+        vendored = project / "collections" / "ansible_collections" / "sample" / "demo"
+        role = vendored / "roles" / "myrole"
+        role.mkdir(parents=True)
+        (vendored / "galaxy.yml").write_text("namespace: sample\nname: demo\nversion: '1.0.0'\n")
+
+        assert find_collection_name_of_path(str(role), root=str(project)) == "sample.demo"
+
+    def test_root_outside_path_is_ignored(self, tmp_path: Path) -> None:
+        """A boundary that is not an ancestor leaves the walk unbounded.
+
+        Args:
+            tmp_path: Temporary directory for the generated tree.
+        """
+        dependency = tmp_path / "dependencies" / "ansible_collections" / "sample" / "demo"
+        role = dependency / "roles" / "myrole"
+        role.mkdir(parents=True)
+        (dependency / "galaxy.yml").write_text("namespace: sample\nname: demo\nversion: '1.0.0'\n")
+        project = tmp_path / "project"
+        project.mkdir()
+
+        assert find_collection_name_of_path(str(role), root=str(project)) == "sample.demo"
+
+    def test_malformed_metadata_warns_with_file_path(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A malformed galaxy.yml is reported with its path and scanning continues.
+
+        Args:
+            tmp_path: Temporary directory for the generated tree.
+            monkeypatch: Pytest fixture used to capture logger calls.
+        """
+        from apme_engine import logger as engine_logger
+
+        messages: list[str] = []
+        monkeypatch.setattr(engine_logger, "warning", messages.append)
+        collection = tmp_path / "checkout"
+        role = collection / "roles" / "myrole"
+        role.mkdir(parents=True)
+        metadata = collection / "galaxy.yml"
+        metadata.write_text("namespace: [unclosed\n")
+
+        assert find_collection_name_of_path(str(role)) == ""
+
+        assert any(str(metadata) in message for message in messages)
+
+    def test_unreadable_metadata_does_not_raise(self, tmp_path: Path) -> None:
+        """A metadata path that cannot be opened is treated as unavailable.
+
+        Args:
+            tmp_path: Temporary directory for the generated tree.
+        """
+        collection = tmp_path / "checkout"
+        role = collection / "roles" / "myrole"
+        role.mkdir(parents=True)
+        (collection / "galaxy.yml").mkdir()
+
+        assert find_collection_name_of_path(str(role)) == ""
+
+
+class TestFindNestedCollectionRoots:
+    """Nested collection discovery returns normalized collection roots."""
+
+    def test_relative_project_root_returns_absolute_roots(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A relative project path still yields absolute collection roots.
+
+        Args:
+            tmp_path: Temporary directory for the generated tree.
+            monkeypatch: Pytest fixture used to change the working directory.
+        """
+        collection = tmp_path / "project" / "collections" / "ansible_collections" / "sample" / "demo"
+        collection.mkdir(parents=True)
+        (collection / "galaxy.yml").write_text("namespace: sample\nname: demo\nversion: '1.0.0'\n")
+        monkeypatch.chdir(tmp_path)
+
+        assert find_nested_collection_roots("project") == [str(collection.resolve())]

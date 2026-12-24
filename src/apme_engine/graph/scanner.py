@@ -455,6 +455,10 @@ _SCANNABLE_TYPES = frozenset(
         NodeType.PLAYBOOK,
         NodeType.COLLECTION,
         NodeType.MODULE,
+        NodeType.MODULE_UTILS,
+        NodeType.FILTER_PLUGIN,
+        NodeType.ACTION_PLUGIN,
+        NodeType.LOOKUP_PLUGIN,
         NodeType.RULEBOOK,
         NodeType.RULESET,
     }
