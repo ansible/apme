@@ -181,7 +181,7 @@ describes lineage and broad intent, not identical results:
 |---|---|---|
 | Parameterized command execution (`R101`) | `R101` | APME flags a command field containing Jinja. ARI asks whether its annotation marks the command mutable. The predicates can produce different findings. |
 | Command instead of shell (`R102`) | `L007` | Related best-practice finding, but linting preference is not a substitute for ARI risk context. |
-| Download then execute (`R103`) | `R103` | Approximate. APME searches preceding tasks in an enclosing play and checks whether the download destination string occurs in a command. ARI uses annotated executable files and location containment. APME's path/data-flow analysis is simpler. |
+| Download then execute (`R103`) | `R103` | Approximate. APME searches preceding tasks in an enclosing play and checks whether the downloaded destination is the path executed by a command. ARI uses annotated executable files and location containment. APME's matching is boundary-based path identity with a shell-aware execution-position check (interpreters, interpreter-specific launch calls, pipes, here-documents, launchers and `find -exec`), not full containment analysis. |
 | Unauthorized download source (`R104`) | `R104` | Corresponding check exists; source authorization context and matching behavior should be treated as APME-specific. |
 | Outbound/inbound transfer (`R105`/`R106`) | `R105`/`R106` | Corresponding checks exist. APME's inbound check specifically requires a templated source; it is not a report of every inbound transfer. |
 | Insecure package option (`R107`) | `R107` | Corresponding check exists for mapped package modules/options. |

@@ -193,6 +193,13 @@ class TestModuleRiskMapping:
         profile = RiskProfile(risk_type="test", fields={"src": "url"})
         assert resolve_field({}, profile, "src") is None
 
+    def test_resolve_field_keeps_list(self) -> None:
+        """List values stay words when requested, and stringify otherwise."""
+        profile = RiskProfile(risk_type="test", field_chains={"cmd": ("_raw_params", "argv")})
+        options: YAMLDict = {"argv": ["/tmp/run.sh", "--flag"]}
+        assert resolve_field(options, profile, "cmd") == "['/tmp/run.sh', '--flag']"
+        assert resolve_field(options, profile, "cmd", keep_list=True) == ["/tmp/run.sh", "--flag"]
+
     def test_uri_method_gate(self) -> None:
         """URI profile has a method gate."""
         p = get_risk_profile("ansible.builtin.uri")
