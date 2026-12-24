@@ -22,6 +22,7 @@ from apme_engine.graph.variable_helpers import (
     collect_timed_strings,
     enclosing_play_ids,
     extract_bare_refs,
+    extract_default_guarded_refs,
     extract_jinja_refs,
 )
 from apme_engine.graph.variable_provenance import VariableProvenanceResolver
@@ -180,8 +181,14 @@ class UndefinedVariableGraphRule(GraphRule):
                 file=(node.file_path, node.line_start),
             )
 
-        pre_non_magic = {r for r in pre_refs if r not in _MAGIC_VARS and not r.startswith("ansible_")}
-        post_non_magic = {r for r in post_refs if r not in _MAGIC_VARS and not r.startswith("ansible_")}
+        # A reference reached directly through ``| default(...)`` cannot be
+        # undefined for that use; the fallback expression itself is still
+        # checked, as is anything an intermediate filter evaluates first.
+        default_guarded = extract_default_guarded_refs(pre_templates, pre_bare + post_bare)
+        pre_non_magic = {r for r in pre_refs if r not in _MAGIC_VARS and not r.startswith("ansible_")} - default_guarded
+        post_non_magic = {
+            r for r in post_refs if r not in _MAGIC_VARS and not r.startswith("ansible_")
+        } - default_guarded
         if not pre_non_magic and not post_non_magic:
             return GraphRuleResult(
                 verdict=False,

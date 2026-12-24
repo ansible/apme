@@ -13,6 +13,7 @@ from apme_engine.graph.content_graph import (
     NodeScope,
     NodeType,
 )
+from apme_engine.graph.rule_base import GraphRuleResult
 from apme_engine.graph.rules.L039_undefined_variable_graph import (
     UndefinedVariableGraphRule,
 )
@@ -187,6 +188,20 @@ def _undef_vars(results: list[dict[str, object]], idx: int = 0) -> list[str]:
     return cast(list[str], results[idx]["undefined_vars"])
 
 
+def _run_rule_results(graph: ContentGraph) -> list[GraphRuleResult]:
+    """Run L039 against a graph and return its violation results.
+
+    Args:
+        graph: ContentGraph to scan.
+
+    Returns:
+        List of failing GraphRuleResult objects with rule metadata attached.
+    """
+    rule = UndefinedVariableGraphRule()
+    report = scan(graph, [rule], owned_only=False)
+    return [rr for nr in report.node_results for rr in nr.rule_results if rr.verdict]
+
+
 # ---- Undefined variable detection ----
 
 
@@ -286,6 +301,254 @@ class TestDefined:
         )
         results = _run(g)
         assert results == []
+
+
+# ---- Explicit defaults ----
+
+
+class TestDefaultFilter:
+    """L039 treats an explicit Jinja ``default`` as a definition for that use."""
+
+    def test_optional_var_with_default_not_flagged(self) -> None:
+        """An undefined variable read through ``default`` is optional.
+
+        Tests:
+            ``fixture_optional`` is only read through ``default('blue')``.
+        """
+        g, _ = _make_graph(
+            task_module_options={"msg": "{{ fixture_optional | default('blue') }}"},
+        )
+        assert _run(g) == []
+
+    def test_intermediate_filter_not_guarded(self) -> None:
+        """A filter between the value and ``default`` evaluates it first.
+
+        Tests:
+            ``fixture_optional`` is consumed by ``upper`` before ``default``.
+        """
+        g, _ = _make_graph(
+            task_module_options={"msg": "{{ fixture_optional | upper | default('BLUE') }}"},
+        )
+        results = _run(g)
+        assert len(results) == 1
+        assert _undef_vars(results) == ["fixture_optional"]
+
+    def test_intermediate_filter_argument_not_guarded(self) -> None:
+        """Arguments of a filter running before ``default`` stay exposed.
+
+        Tests:
+            ``pattern_var`` is an argument to ``regex_search``, which evaluates
+            before ``default``; ``fixture_optional`` is its input.
+        """
+        g, _ = _make_graph(
+            task_module_options={"msg": "{{ fixture_optional | regex_search(pattern_var) | default('x') }}"},
+        )
+        results = _run(g)
+        assert len(results) == 1
+        assert _undef_vars(results) == ["fixture_optional", "pattern_var"]
+
+    def test_default_alias_not_flagged(self) -> None:
+        """The ``d`` alias of ``default`` protects the same way.
+
+        Tests:
+            ``fixture_optional`` is read through ``d('blue')``.
+        """
+        g, _ = _make_graph(
+            task_module_options={"msg": "{{ fixture_optional | d('blue') }}"},
+        )
+        assert _run(g) == []
+
+    def test_default_in_when_not_flagged(self) -> None:
+        """Bare ``when`` expressions get the same default protection.
+
+        Tests:
+            ``optional_flag`` is read through ``default(false)``.
+        """
+        g, _ = _make_graph(task_when="optional_flag | default(false)")
+        assert _run(g) == []
+
+    def test_default_argument_still_flagged(self) -> None:
+        """The fallback expression is evaluated, so it must be defined.
+
+        Tests:
+            ``fallback_var`` is an argument to ``default`` and has no definition.
+        """
+        g, _ = _make_graph(
+            task_module_options={"msg": "{{ fixture_optional | default(fallback_var) }}"},
+        )
+        results = _run_rule_results(g)
+        assert len(results) == 1
+        result = results[0]
+        assert result.rule is not None
+        assert result.rule.rule_id == "L039"
+        assert result.file == ("site.yml", 10)
+        assert result.detail is not None
+        assert result.detail["undefined_vars"] == ["fallback_var"]
+
+    def test_attribute_access_with_default_not_flagged(self) -> None:
+        """Ansible's undefined self-propagates through attribute access.
+
+        Tests:
+            ``fixture_optional`` is read via ``.color`` inside ``default``.
+        """
+        g, _ = _make_graph(
+            task_module_options={"msg": "{{ fixture_optional.color | default('blue') }}"},
+        )
+        assert _run(g) == []
+
+    def test_item_access_with_default_not_flagged(self) -> None:
+        """Ansible's undefined self-propagates through item access.
+
+        Tests:
+            ``fixture_optional`` is read via ``['color']`` inside ``default``.
+        """
+        g, _ = _make_graph(
+            task_module_options={"msg": "{{ fixture_optional['color'] | default('blue') }}"},
+        )
+        assert _run(g) == []
+
+    def test_unguarded_attribute_access_still_flagged(self) -> None:
+        """Attribute access without a fallback stays eligible.
+
+        Tests:
+            ``fixture_optional`` is read via ``.color`` with no ``default``.
+        """
+        g, _ = _make_graph(
+            task_module_options={"msg": "{{ fixture_optional.color }}"},
+        )
+        results = _run(g)
+        assert len(results) == 1
+        assert _undef_vars(results) == ["fixture_optional"]
+
+    def test_attribute_access_in_default_argument_still_flagged(self) -> None:
+        """Attribute access in the fallback expression is evaluated eagerly.
+
+        Tests:
+            ``fixture_optional`` is read via ``.color`` as an argument to
+            ``default``.
+        """
+        g, _ = _make_graph(
+            task_module_options={"msg": "{{ other_var | default(fixture_optional.color) }}"},
+        )
+        results = _run(g)
+        assert len(results) == 1
+        assert _undef_vars(results) == ["fixture_optional"]
+
+    def test_mixed_bare_condition_not_guarded(self) -> None:
+        """An unguarded use outside a ``{{ }}`` block is still checked.
+
+        Tests:
+            ``when`` uses ``optional_flag`` through ``default`` in a block and
+            bare after ``and``.
+        """
+        g, _ = _make_graph(task_when="{{ optional_flag | default(false) }} and optional_flag")
+        results = _run(g)
+        assert len(results) == 1
+        assert _undef_vars(results) == ["optional_flag"]
+
+    def test_malformed_expression_not_guarded(self) -> None:
+        """A malformed use stays eligible even if another use is guarded.
+
+        Tests:
+            The second ``fixture_optional`` expression cannot be parsed.
+        """
+        g, _ = _make_graph(
+            task_module_options={
+                "msg": "{{ fixture_optional | default('blue') }}",
+                "other": "{{ fixture_optional + }}",
+            },
+        )
+        results = _run(g)
+        assert len(results) == 1
+        assert _undef_vars(results) == ["fixture_optional"]
+
+    def test_template_text_outside_block_is_literal(self) -> None:
+        """Only ``{{ }}`` blocks are Jinja in module arguments.
+
+        Tests:
+            ``fixture_optional`` is guarded inside the block; surrounding text
+            is literal and does not expose it.
+        """
+        g, _ = _make_graph(
+            task_module_options={"msg": "prefix {{ fixture_optional | default('blue') }} suffix"},
+        )
+        assert _run(g) == []
+
+    def test_unprotected_statement_use_not_guarded(self) -> None:
+        """A ``{% %}`` statement use is not excused by a guarded block use.
+
+        Tests:
+            ``fixture_optional`` is tested unguarded in ``{% if %}`` while a
+            later ``{{ ... | default(...) }}`` block guards the same name.
+        """
+        g, _ = _make_graph(
+            task_module_options={
+                "msg": "{% if fixture_optional %}on{% else %}off{% endif %} {{ fixture_optional | default('off') }}",
+            },
+        )
+        results = _run(g)
+        assert len(results) == 1
+        assert _undef_vars(results) == ["fixture_optional"]
+
+    def test_protected_statement_use_stays_guarded(self) -> None:
+        """A default-protected statement use keeps the name guarded.
+
+        Tests:
+            Both the ``{% if %}`` test and the output block read
+            ``fixture_optional`` through ``default``.
+        """
+        g, _ = _make_graph(
+            task_module_options={
+                "msg": "{% if fixture_optional | default(false) %}{{ fixture_optional | default('off') }}{% endif %}",
+            },
+        )
+        assert _run(g) == []
+
+    def test_loop_variable_is_not_treated_as_exposed(self) -> None:
+        """A ``{% for %}`` target binds a local name rather than reading it.
+
+        Tests:
+            ``fixture_item`` is the loop target and its block use is guarded,
+            so no unprotected reference remains.
+        """
+        g, _ = _make_graph(
+            task_module_options={
+                "msg": "{% for fixture_item in fixtures %}{{ fixture_item | default('x') }}{% endfor %}",
+            },
+        )
+        assert _run(g) == []
+
+    def test_malformed_template_not_guarded(self) -> None:
+        """A malformed template exposes its legacy references.
+
+        Tests:
+            The unterminated ``{% if %}`` makes the template unparseable, so
+            the guarded block use cannot silence ``fixture_optional``.
+        """
+        g, _ = _make_graph(
+            task_module_options={
+                "msg": "{{ fixture_optional | default('blue') }} {% if fixture_optional %}",
+            },
+        )
+        results = _run(g)
+        assert len(results) == 1
+        assert _undef_vars(results) == ["fixture_optional"]
+
+    def test_unprotected_use_of_defaulted_var_still_flagged(self) -> None:
+        """A defaulted use does not excuse an unprotected use of the same variable.
+
+        Tests:
+            ``fixture_optional`` appears both with and without a fallback.
+        """
+        g, _ = _make_graph(
+            task_module_options={
+                "msg": "{{ fixture_optional | default('blue') }}",
+                "other": "{{ fixture_optional }}",
+            },
+        )
+        results = _run(g)
+        assert len(results) == 1
+        assert "fixture_optional" in _undef_vars(results)
 
 
 # ---- Magic / special variables ----
