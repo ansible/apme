@@ -6,6 +6,7 @@ import sys
 import traceback
 
 from apme_engine.daemon.ansible_validator_server import serve
+from apme_engine.daemon.shutdown import serve_until_stopped
 
 
 async def _run(listen: str) -> None:
@@ -17,7 +18,7 @@ async def _run(listen: str) -> None:
     server = await serve(listen)
     sys.stderr.write(f"Ansible validator listening on {listen}\n")
     sys.stderr.flush()
-    await server.wait_for_termination()
+    await serve_until_stopped(server)
 
 
 def main() -> None:

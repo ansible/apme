@@ -12,6 +12,10 @@ grace periods overlap and the total budget only needs the longer one.
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import signal
+
+import grpc
 
 #: Grace given to active RPCs when a gRPC server is stopped for shutdown.
 #: Session streams get a chance to finish; anything still running afterwards
@@ -57,3 +61,46 @@ async def gather_stop_tasks(*tasks: asyncio.Task[object]) -> None:
         except asyncio.CancelledError:
             if not task.cancelled():
                 raise
+
+
+def install_sigterm_handler(
+    server: grpc.aio.Server,
+    loop: asyncio.AbstractEventLoop,
+) -> list[asyncio.Task[None]]:
+    """Stop the server gracefully on SIGTERM.
+
+    Without a handler the default SIGTERM action kills the process before
+    ``stop_sinks`` can drain in-flight reporting emissions (issue #537).  A
+    process that runs as PID 1 in a container has no default action at all:
+    it ignores SIGTERM until the runtime kills it.
+
+    Args:
+        server: Serving gRPC server to stop.
+        loop: Running event loop that owns the signal handler.
+
+    Returns:
+        Strong references to the stop tasks created by the handler.
+    """
+    stop_tasks: list[asyncio.Task[None]] = []
+
+    def _request_stop() -> None:
+        if stop_tasks:
+            return
+        stop_tasks.append(loop.create_task(server.stop(grace=STOP_GRACE_S), name="grpc-stop"))
+
+    with contextlib.suppress(NotImplementedError, RuntimeError):
+        loop.add_signal_handler(signal.SIGTERM, _request_stop)
+    return stop_tasks
+
+
+async def serve_until_stopped(server: grpc.aio.Server) -> None:
+    """Wait for a gRPC server to terminate, stopping it gracefully on SIGTERM.
+
+    Args:
+        server: Serving gRPC server.
+    """
+    stop_tasks = install_sigterm_handler(server, asyncio.get_running_loop())
+    try:
+        await server.wait_for_termination()
+    finally:
+        await gather_stop_tasks(*stop_tasks)

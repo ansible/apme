@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import os
 import runpy
+import signal
 from collections.abc import Callable
+from types import ModuleType
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -20,6 +23,7 @@ from apme_engine.daemon import (
     gitleaks_validator_main,
     native_validator_main,
     opa_validator_main,
+    shutdown,
     validator_grpc,
 )
 from apme_engine.daemon.launcher import DaemonState
@@ -174,8 +178,6 @@ class TestDaemonRun:
 
     async def test_sigterm_handler_stops_server(self) -> None:
         """SIGTERM stops the gRPC server so the sink drain can run (issue #537)."""
-        import signal
-
         loop = asyncio.get_running_loop()
         installed: dict[int, Callable[[], None]] = {}
 
@@ -185,18 +187,60 @@ class TestDaemonRun:
         server: MagicMock = MagicMock()
         server.stop = AsyncMock(return_value=None)
         with patch.object(loop, "add_signal_handler", side_effect=_capture):
-            stop_tasks = engine_main._install_sigterm_handler(server, loop)
+            stop_tasks = shutdown.install_sigterm_handler(server, loop)
 
         assert set(installed) == {signal.SIGTERM}
         assert stop_tasks == []
         installed[signal.SIGTERM]()
         assert len(stop_tasks) == 1
         await stop_tasks[0]
-        server.stop.assert_awaited_once_with(grace=engine_main.STOP_GRACE_S)
+        server.stop.assert_awaited_once_with(grace=shutdown.STOP_GRACE_S)
 
         # A repeated SIGTERM does not spawn a second stop task.
         installed[signal.SIGTERM]()
         assert len(stop_tasks) == 1
+
+    @pytest.mark.parametrize(
+        "module",
+        [
+            ansible_validator_main,
+            collection_health_main,
+            dep_audit_main,
+            gitleaks_validator_main,
+            native_validator_main,
+            opa_validator_main,
+        ],
+        ids=lambda module: module.__name__.rsplit(".", 1)[-1],
+    )
+    async def test_validator_run_stops_on_sigterm(self, module: ModuleType) -> None:
+        """SIGTERM stops a validator and lets ``_run`` return.
+
+        Args:
+            module: Validator entrypoint module.
+        """
+        stopped = asyncio.Event()
+
+        async def _stop(grace: float) -> None:
+            assert grace == shutdown.STOP_GRACE_S
+            stopped.set()
+
+        server: MagicMock = MagicMock()
+        server.stop = AsyncMock(side_effect=_stop)
+        server.wait_for_termination = AsyncMock(side_effect=stopped.wait)
+        loop = asyncio.get_running_loop()
+        try:
+            with patch.object(module, "serve", new=AsyncMock(return_value=server)):
+                run_task = asyncio.create_task(module._run("127.0.0.1:0"))
+                while not server.wait_for_termination.await_count:
+                    if run_task.done():
+                        run_task.result()
+                        pytest.fail("_run returned without waiting for termination")
+                    await asyncio.sleep(0)
+                os.kill(os.getpid(), signal.SIGTERM)
+                await asyncio.wait_for(run_task, timeout=5)
+        finally:
+            loop.remove_signal_handler(signal.SIGTERM)
+        server.stop.assert_awaited_once()
 
     async def test_engine_run_stops_sinks_when_shutdown_cancelled(self) -> None:
         """Cancellation during shutdown still stops the sinks (issue #537)."""
@@ -217,7 +261,7 @@ class TestDaemonRun:
                     new=AsyncMock(return_value=server),
                 ),
                 patch(
-                    "apme_engine.daemon.engine_main._install_sigterm_handler",
+                    "apme_engine.daemon.engine_main.install_sigterm_handler",
                     return_value=[stop_task],
                 ),
                 patch(
@@ -254,7 +298,7 @@ class TestDaemonRun:
                 new=AsyncMock(return_value=server),
             ),
             patch(
-                "apme_engine.daemon.engine_main._install_sigterm_handler",
+                "apme_engine.daemon.engine_main.install_sigterm_handler",
                 return_value=[stop_task],
             ),
             patch(

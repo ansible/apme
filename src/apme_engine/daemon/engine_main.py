@@ -1,45 +1,12 @@
 """Run the Engine daemon gRPC server."""
 
 import asyncio
-import contextlib
 import os
-import signal
 import sys
-
-import grpc
 
 from apme_engine.daemon.engine_server import serve
 from apme_engine.daemon.event_emitter import stop_sinks
-from apme_engine.daemon.shutdown import STOP_GRACE_S as STOP_GRACE_S
-from apme_engine.daemon.shutdown import gather_stop_tasks
-
-
-def _install_sigterm_handler(
-    server: grpc.aio.Server,
-    loop: asyncio.AbstractEventLoop,
-) -> list[asyncio.Task[None]]:
-    """Stop the server gracefully on SIGTERM so the sink drain can run.
-
-    Without a handler the default SIGTERM action kills the process before
-    ``stop_sinks`` can drain in-flight reporting emissions (issue #537).
-
-    Args:
-        server: Serving gRPC server to stop.
-        loop: Running event loop that owns the signal handler.
-
-    Returns:
-        Strong references to the stop tasks created by the handler.
-    """
-    stop_tasks: list[asyncio.Task[None]] = []
-
-    def _request_stop() -> None:
-        if stop_tasks:
-            return
-        stop_tasks.append(loop.create_task(server.stop(grace=STOP_GRACE_S), name="engine-stop"))
-
-    with contextlib.suppress(NotImplementedError, RuntimeError):
-        loop.add_signal_handler(signal.SIGTERM, _request_stop)
-    return stop_tasks
+from apme_engine.daemon.shutdown import gather_stop_tasks, install_sigterm_handler
 
 
 async def _run(listen: str) -> None:
@@ -51,7 +18,7 @@ async def _run(listen: str) -> None:
     server = await serve(listen)
     sys.stderr.write(f"Engine daemon listening on {listen}\n")
     sys.stderr.flush()
-    stop_tasks = _install_sigterm_handler(server, asyncio.get_running_loop())
+    stop_tasks = install_sigterm_handler(server, asyncio.get_running_loop())
     try:
         await server.wait_for_termination()
     finally:
