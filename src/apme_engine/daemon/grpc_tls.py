@@ -30,6 +30,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import threading
 from pathlib import Path
 
 import grpc
@@ -45,6 +46,10 @@ _CLIENT_KEY_ENV = "APME_ENGINE_CLIENT_TLS_KEY_FILE"
 
 _insecure_warned = False
 _client_tls_warned = False
+
+_ClientTlsCacheKey = tuple[tuple[str, int | None, int | None, int | None], ...]
+_client_credentials_cache: tuple[_ClientTlsCacheKey, grpc.ChannelCredentials | None] | None = None
+_client_credentials_lock = threading.Lock()
 
 
 class EngineTlsConfigError(RuntimeError):
@@ -117,8 +122,39 @@ def engine_server_credentials() -> grpc.ServerCredentials | None:
     return server_credentials
 
 
+def _client_tls_cache_key() -> _ClientTlsCacheKey:
+    """Build a cache key for the configured client TLS files.
+
+    Returns:
+        A tuple of (environment value, mtime_ns, size, inode) for each
+        client TLS variable. Missing or unreadable files have None stats,
+        so they are never confused with a previously cached file.
+    """
+    key: list[tuple[str, int | None, int | None, int | None]] = []
+    for env in (_CLIENT_CA_ENV, _CLIENT_CERT_ENV, _CLIENT_KEY_ENV):
+        raw = os.environ.get(env, "")
+        stripped = raw.strip()
+        mtime_ns: int | None = None
+        size: int | None = None
+        inode: int | None = None
+        if stripped:
+            try:
+                stat_result = os.stat(stripped)
+            except OSError:
+                pass
+            else:
+                mtime_ns = stat_result.st_mtime_ns
+                size = stat_result.st_size
+                inode = stat_result.st_ino
+        key.append((raw, mtime_ns, size, inode))
+    return tuple(key)
+
+
 def engine_client_credentials() -> grpc.ChannelCredentials | None:
     """Build client-side TLS credentials for channels to the Engine.
+
+    Credentials are cached per environment/file state so repeated channel
+    creation does not re-read and re-parse the same PEM files.
 
     Returns:
         Credentials when any client TLS variable is set, otherwise None
@@ -128,16 +164,26 @@ def engine_client_credentials() -> grpc.ChannelCredentials | None:
         EngineTlsConfigError: When only one half of the client pair is
             set, or a configured file cannot be read.
     """
-    ca = _read_pem(_CLIENT_CA_ENV)
-    cert = _read_pem(_CLIENT_CERT_ENV)
-    key = _read_pem(_CLIENT_KEY_ENV)
-    if ca is None and cert is None and key is None:
-        return None
-    if (cert is None) != (key is None):
-        msg = f"Both {_CLIENT_CERT_ENV} and {_CLIENT_KEY_ENV} must be set for mutual TLS"
-        raise EngineTlsConfigError(msg)
-    channel_credentials = grpc.ssl_channel_credentials(root_certificates=ca, private_key=key, certificate_chain=cert)
-    return channel_credentials
+    global _client_credentials_cache  # noqa: PLW0603
+    cache_key = _client_tls_cache_key()
+    with _client_credentials_lock:
+        cached = _client_credentials_cache
+        if cached is not None and cached[0] == cache_key:
+            return cached[1]
+        ca = _read_pem(_CLIENT_CA_ENV)
+        cert = _read_pem(_CLIENT_CERT_ENV)
+        key = _read_pem(_CLIENT_KEY_ENV)
+        if ca is None and cert is None and key is None:
+            _client_credentials_cache = (cache_key, None)
+            return None
+        if (cert is None) != (key is None):
+            msg = f"Both {_CLIENT_CERT_ENV} and {_CLIENT_KEY_ENV} must be set for mutual TLS"
+            raise EngineTlsConfigError(msg)
+        channel_credentials = grpc.ssl_channel_credentials(
+            root_certificates=ca, private_key=key, certificate_chain=cert
+        )
+        _client_credentials_cache = (cache_key, channel_credentials)
+        return channel_credentials
 
 
 def _uses_tls(address: str) -> bool:
@@ -262,10 +308,11 @@ def log_insecure_engine_warning() -> None:
 
 
 def reset_tls_config_state() -> None:
-    """Reset the one-shot TLS warnings (test helper).
+    """Reset the one-shot TLS warnings and cached credentials (test helper).
 
     Intended for tests that exercise both configured and unconfigured states.
     """
-    global _insecure_warned, _client_tls_warned  # noqa: PLW0603
+    global _insecure_warned, _client_tls_warned, _client_credentials_cache  # noqa: PLW0603
     _insecure_warned = False
     _client_tls_warned = False
+    _client_credentials_cache = None

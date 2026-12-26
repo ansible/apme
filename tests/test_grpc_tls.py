@@ -275,6 +275,74 @@ def test_full_config_builds_credentials(monkeypatch: pytest.MonkeyPatch, tmp_pat
     assert engine_client_credentials() is not None
 
 
+def test_client_credentials_cache_reuses_and_invalidates(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Client credentials are cached until env, files, or reset state change.
+
+    Args:
+        monkeypatch: Pytest monkeypatch utility.
+        tmp_path: Per-test temporary directory.
+    """
+    bundle = CertBundle(tmp_path)
+    _clear_tls_env(monkeypatch)
+    monkeypatch.setenv(_CLIENT_CA_ENV, str(bundle.ca))
+    reset_tls_config_state()
+    with patch(
+        "apme_engine.daemon.grpc_tls.grpc.ssl_channel_credentials",
+        wraps=grpc.ssl_channel_credentials,
+    ) as build:
+        first = engine_client_credentials()
+        assert first is not None
+        assert engine_client_credentials() is first
+        assert build.call_count == 1
+
+        bundle.ca.write_bytes(bundle.ca.read_bytes() + b"\n")
+        changed = engine_client_credentials()
+        assert changed is not None
+        assert changed is not first
+        assert build.call_count == 2
+
+        assert engine_client_credentials() is changed
+        assert build.call_count == 2
+        reset_tls_config_state()
+        rebuilt = engine_client_credentials()
+        assert rebuilt is not None
+        assert rebuilt is not changed
+        assert build.call_count == 3
+
+
+async def test_aio_engine_channel_reuses_cached_credentials(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Async channel creation reuses cached credentials across channels.
+
+    Args:
+        monkeypatch: Pytest monkeypatch utility.
+        tmp_path: Per-test temporary directory.
+    """
+    bundle = CertBundle(tmp_path)
+    _clear_tls_env(monkeypatch)
+    monkeypatch.setenv(_CLIENT_CA_ENV, str(bundle.ca))
+    reset_tls_config_state()
+    seen: list[grpc.ChannelCredentials] = []
+
+    def fake_secure_channel(address: str, credentials: grpc.ChannelCredentials, options: object = None) -> object:
+        seen.append(credentials)
+        return object()
+
+    with (
+        patch(
+            "apme_engine.daemon.grpc_tls.grpc.ssl_channel_credentials",
+            wraps=grpc.ssl_channel_credentials,
+        ) as build,
+        patch(
+            "apme_engine.daemon.grpc_tls.grpc.aio.secure_channel",
+            side_effect=fake_secure_channel,
+        ),
+    ):
+        await aio_engine_channel("127.0.0.1:1")
+        await aio_engine_channel("127.0.0.1:2")
+    assert build.call_count == 1
+    assert seen[0] is seen[1]
+
+
 def test_unix_targets_bypass_tls(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Unix-socket targets open plain channels even with TLS configured.
 
