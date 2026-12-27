@@ -20,6 +20,7 @@ def _make_task(
     *,
     module: str = "debug",
     module_options: YAMLDict | None = None,
+    options: YAMLDict | None = None,
     name: str | None = None,
     file_path: str = "site.yml",
     line_start: int = 10,
@@ -56,6 +57,7 @@ def _make_task(
         name=name,
         module=module,
         module_options=module_options or {},
+        options=options or {},
         scope=NodeScope.OWNED,
     )
     g.add_node(pb)
@@ -235,6 +237,34 @@ class TestL046NoFreeFormGraphRule:
         result = rule.process(g, tid)
         assert result is not None
         assert result.verdict is True
+
+    def test_no_violation_command_with_task_args(self, rule: NoFreeFormGraphRule) -> None:
+        """Explicit task-level args make a free-form command acceptable.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        mo: YAMLDict = {"_raw": "/usr/bin/printf fixture"}
+        g, tid = _make_task(
+            module="ansible.builtin.command",
+            module_options=mo,
+            options={"args": {"chdir": "/tmp"}},
+        )
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is False
+
+    def test_no_violation_command_with_cmd_option(self, rule: NoFreeFormGraphRule) -> None:
+        """Structured cmd option on command module is not free-form.
+
+        Args:
+            rule: Rule instance under test.
+        """
+        mo: YAMLDict = {"cmd": "/usr/bin/printf fixture"}
+        g, tid = _make_task(module="ansible.builtin.command", module_options=mo)
+        result = rule.process(g, tid)
+        assert result is not None
+        assert result.verdict is False
 
     def test_no_violation_structured_args(self, rule: NoFreeFormGraphRule) -> None:
         """No violation for properly structured module args.
