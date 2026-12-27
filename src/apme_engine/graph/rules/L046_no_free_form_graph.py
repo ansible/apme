@@ -100,8 +100,10 @@ class NoFreeFormGraphRule(GraphRule):
             raw = raw.get("_raw", "")
 
         resolved = node.module
+        task_args = node.options.get("args") if isinstance(node.options, dict) else None
+        has_explicit_args = isinstance(task_args, dict) and bool(task_args)
         is_free_form = False
-        if isinstance(raw, str) and raw.strip():
+        if isinstance(raw, str) and raw.strip() and not has_explicit_args:
             is_free_form = resolved in _COMMAND_MODULES or bool(_KV_PATTERN.search(raw))
 
         if not is_free_form:
