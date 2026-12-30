@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
+import asyncio
 import ctypes
 import json
 import socket
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 from pytest import MonkeyPatch
 
 from apme_engine.daemon.launcher import (
+    _VALIDATOR_SERVICES,
+    _start_validator_service,
     daemon_status,
 )
 
@@ -227,3 +230,54 @@ def test_concurrent_start_daemon_single_fork(tmp_path: Path, monkeypatch: Monkey
 
     assert not errors
     assert fork_count == 1
+
+
+@pytest.mark.parametrize(
+    ("service_name", "module_path", "expected_label"),
+    [
+        ("native", "apme_engine.daemon.native_validator_server", "Native validator"),
+        ("opa", "apme_engine.daemon.opa_validator_server", "OPA validator"),
+        ("ansible", "apme_engine.daemon.ansible_validator_server", "Ansible validator"),
+        ("gitleaks", "apme_engine.daemon.gitleaks_validator_server", "Gitleaks validator"),
+        ("collection_health", "apme_engine.daemon.collection_health_server", "Collection Health validator"),
+        ("dep_audit", "apme_engine.daemon.dep_audit_server", "Dep Audit validator"),
+    ],
+)
+def test_start_validator_service_dispatches_typed_lazy_loader(
+    monkeypatch: MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    service_name: str,
+    module_path: str,
+    expected_label: str,
+) -> None:
+    """_start_validator_service lazily imports each validator's typed serve().
+
+    Args:
+        monkeypatch: Pytest monkeypatch fixture.
+        capsys: Pytest stderr capture fixture.
+        service_name: Validator key in ``_VALIDATOR_SERVICES``.
+        module_path: Fully qualified validator server module path.
+        expected_label: Expected display label written to stderr.
+    """
+    fake_server = MagicMock(name=f"{service_name}-server")
+    received: list[str] = []
+
+    async def _fake_serve(address: str) -> MagicMock:
+        received.append(address)
+        return fake_server
+
+    monkeypatch.setattr(f"{module_path}.serve", _fake_serve)
+    address = "127.0.0.1:50999"
+
+    server = asyncio.run(_start_validator_service(service_name, address))
+
+    assert service_name in _VALIDATOR_SERVICES
+    assert server is fake_server
+    assert received == [address]
+    assert capsys.readouterr().err == f"  {expected_label} on {address}\n"
+
+
+def test_start_validator_service_unknown_key_raises_key_error() -> None:
+    """_start_validator_service raises KeyError for an unknown validator name."""
+    with pytest.raises(KeyError):
+        asyncio.run(_start_validator_service("nonexistent", "127.0.0.1:50999"))

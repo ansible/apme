@@ -12,7 +12,6 @@ import contextlib
 import ctypes
 import errno
 import fcntl
-import importlib
 import ipaddress
 import json
 import logging
@@ -21,7 +20,7 @@ import signal
 import socket
 import sys
 import time
-from collections.abc import Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from importlib.metadata import version as pkg_version
@@ -855,17 +854,104 @@ def _daemon_child_exit_code(services: dict[str, str]) -> int:
         return 1
 
 
-_VALIDATOR_SERVICES: dict[str, tuple[str, str]] = {
-    "native": ("apme_engine.daemon.native_validator_server", "Native validator"),
-    "opa": ("apme_engine.daemon.opa_validator_server", "OPA validator"),
-    "ansible": ("apme_engine.daemon.ansible_validator_server", "Ansible validator"),
-    "gitleaks": ("apme_engine.daemon.gitleaks_validator_server", "Gitleaks validator"),
-    "collection_health": ("apme_engine.daemon.collection_health_server", "Collection Health validator"),
-    "dep_audit": ("apme_engine.daemon.dep_audit_server", "Dep Audit validator"),
+type _ValidatorStarter = Callable[[str], Awaitable[grpc.aio.Server]]
+
+
+async def _serve_native(address: str) -> grpc.aio.Server:
+    """Lazily import and start the Native validator gRPC server.
+
+    Args:
+        address: Listen address for the gRPC server.
+
+    Returns:
+        The running Native validator gRPC server.
+    """
+    from apme_engine.daemon import native_validator_server
+
+    return await native_validator_server.serve(address)
+
+
+async def _serve_opa(address: str) -> grpc.aio.Server:
+    """Lazily import and start the OPA validator gRPC server.
+
+    Args:
+        address: Listen address for the gRPC server.
+
+    Returns:
+        The running OPA validator gRPC server.
+    """
+    from apme_engine.daemon import opa_validator_server
+
+    return await opa_validator_server.serve(address)
+
+
+async def _serve_ansible(address: str) -> grpc.aio.Server:
+    """Lazily import and start the Ansible validator gRPC server.
+
+    Args:
+        address: Listen address for the gRPC server.
+
+    Returns:
+        The running Ansible validator gRPC server.
+    """
+    from apme_engine.daemon import ansible_validator_server
+
+    return await ansible_validator_server.serve(address)
+
+
+async def _serve_gitleaks(address: str) -> grpc.aio.Server:
+    """Lazily import and start the Gitleaks validator gRPC server.
+
+    Args:
+        address: Listen address for the gRPC server.
+
+    Returns:
+        The running Gitleaks validator gRPC server.
+    """
+    from apme_engine.daemon import gitleaks_validator_server
+
+    return await gitleaks_validator_server.serve(address)
+
+
+async def _serve_collection_health(address: str) -> grpc.aio.Server:
+    """Lazily import and start the Collection Health validator gRPC server.
+
+    Args:
+        address: Listen address for the gRPC server.
+
+    Returns:
+        The running Collection Health validator gRPC server.
+    """
+    from apme_engine.daemon import collection_health_server
+
+    return await collection_health_server.serve(address)
+
+
+async def _serve_dep_audit(address: str) -> grpc.aio.Server:
+    """Lazily import and start the Dep Audit validator gRPC server.
+
+    Args:
+        address: Listen address for the gRPC server.
+
+    Returns:
+        The running Dep Audit validator gRPC server.
+    """
+    from apme_engine.daemon import dep_audit_server
+
+    return await dep_audit_server.serve(address)
+
+
+_VALIDATOR_SERVICES: dict[str, tuple[_ValidatorStarter, str]] = {
+    "native": (_serve_native, "Native validator"),
+    "opa": (_serve_opa, "OPA validator"),
+    "ansible": (_serve_ansible, "Ansible validator"),
+    "gitleaks": (_serve_gitleaks, "Gitleaks validator"),
+    "collection_health": (_serve_collection_health, "Collection Health validator"),
+    "dep_audit": (_serve_dep_audit, "Dep Audit validator"),
 }
 
 
-async def _start_validator_service(name: str, address: str) -> object:
+async def _start_validator_service(name: str, address: str) -> grpc.aio.Server:
     """Start a gRPC validator service by name and report its listen address.
 
     Args:
@@ -873,11 +959,10 @@ async def _start_validator_service(name: str, address: str) -> object:
         address: Listen address for the gRPC server.
 
     Returns:
-        The running server object (module-specific type).
+        The running gRPC server instance.
     """
-    module_path, label = _VALIDATOR_SERVICES[name]
-    module = importlib.import_module(module_path)
-    server = await module.serve(address)
+    starter, label = _VALIDATOR_SERVICES[name]
+    server = await starter(address)
     sys.stderr.write(f"  {label} on {address}\n")
     return server
 
@@ -977,7 +1062,7 @@ async def _run_daemon(services: dict[str, str]) -> None:
 
     from apme_engine.daemon.engine_server import serve as engine_serve
 
-    servers = []
+    servers: list[grpc.aio.Server] = []
 
     # Set validator env vars so Engine knows where to fan out
     env_map = {
