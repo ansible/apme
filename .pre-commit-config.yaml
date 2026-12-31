@@ -25,7 +25,7 @@ repos:
           - types-PyYAML==6.0.12.20261223
           - cryptography>=50.0.2
   - repo: https://github.com/astral-sh/uv-pre-commit
-    rev: 0.13.9
+    rev: 0.13.10
     hooks:
       - id: uv-lock
   - repo: https://github.com/jsh9/pydoclint
