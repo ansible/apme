@@ -19,7 +19,7 @@
     "@apme/backstage-plugin": "*",
     "@backstage/frontend-plugin-api": "0.18.2",
     "@backstage/core-plugin-api": "1.13.0",
-    "@backstage/ui": "0.17.1",
+    "@backstage/ui": "0.20.0",
     "@backstage/core-components": "0.18.16",
     "@backstage/plugin-app-react": "0.2.6",
     "react": "18.3.1",
